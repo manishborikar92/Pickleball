@@ -52,10 +52,10 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 
 | # | Subsystem / Area | Feature / Requirement | Status | Source Reference |
 |---|---|---|---|---|
-| 1 | **Admin Auth & Lifecycle** | Admin Account Provisioning (Invite-Only) | **Missing** | `docs/product/01-PROJECT-OVERVIEW.md` §2, `docs/product/02-BUSINESS-LOGIC.md` §1.4 |
-| 2 | **Admin Auth & Lifecycle** | Admin Account Activation & Password Setup Flow | **Missing** | `docs/product/02-BUSINESS-LOGIC.md` §1.4, `docs/specs/02-API-SPECIFICATION.md` §11 |
-| 3 | **Admin Auth & Lifecycle** | Admin Password Reset Request & Confirmation | **Missing** | `docs/product/01-PROJECT-OVERVIEW.md` §2, `docs/specs/02-API-SPECIFICATION.md` §11 |
-| 4 | **Admin Auth & Lifecycle** | Admin Forced Password Change Flow | **Missing** | `docs/product/03-UI-UX-SPECIFICATION.md` §6.5, `docs/specs/02-API-SPECIFICATION.md` §11 |
+| 1 | **Admin Auth & Lifecycle** | Admin Account Provisioning (Invite-Only) | **Implemented** (live Resend verification pending) | `docs/product/02-BUSINESS-LOGIC.md` §2.5, `docs/specs/02-API-SPECIFICATION.md` §3 |
+| 2 | **Admin Auth & Lifecycle** | Admin Account Activation & Password Setup Flow | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §2.5, `docs/specs/02-API-SPECIFICATION.md` §3 |
+| 3 | **Admin Auth & Lifecycle** | Admin Password Reset Request & Confirmation | **Implemented** (live Resend verification pending) | `docs/product/03-UI-UX-SPECIFICATION.md` §6.3–6.4, `docs/specs/02-API-SPECIFICATION.md` §3 |
+| 4 | **Admin Auth & Lifecycle** | Admin Forced Password Change Flow | **Implemented** | `docs/product/03-UI-UX-SPECIFICATION.md` §6.5, `docs/specs/02-API-SPECIFICATION.md` §3 |
 | 5 | **Booking & Access Control** | Court Access PIN Generation & Display | **Partial** | `docs/product/02-BUSINESS-LOGIC.md` §5.2, `docs/specs/01-DATABASE-SCHEMA.md` Domain A |
 | 6 | **Booking & Access Control** | Admin Booking Slots & Schedule Management (Hours, Exceptions, Walk-Ins, Blocks) | **Partial** | `docs/product/02-BUSINESS-LOGIC.md` §3–4, `docs/specs/02-API-SPECIFICATION.md` §11 |
 | 7 | **Notifications & Messaging** | Scheduled WhatsApp Booking Reminders (T-24h / T-2h) | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §8, `docs/adrs/ADR-011-notifications-module.md` |
@@ -86,29 +86,29 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 #### Item 1.1: Admin Account Provisioning (Invite-Only Flow)
 * **Source Documentation Reference(s):**
   * `docs/product/01-PROJECT-OVERVIEW.md` Section 2 ("Built at Launch — Admin credential-based auth")
-  * `docs/product/02-BUSINESS-LOGIC.md` Section 1.4 ("Admin Account Lifecycle")
+  * `docs/product/02-BUSINESS-LOGIC.md` Section 2.5 ("Admin Auth")
   * `docs/product/03-UI-UX-SPECIFICATION.md` Section 7 ("Admin Account Management")
-  * `docs/specs/02-API-SPECIFICATION.md` Section 11 (`POST /admin/users` / `POST /auth/admin/provision`)
-  * `docs/ai/03-IMPLEMENTATION-STATUS.md` Section 2.2 ("Provisioning Engine — Planned")
-* **Current Implementation Status:** Missing
+  * `docs/specs/02-API-SPECIFICATION.md` Section 3 (`POST /auth/admin/invitations`)
+  * `docs/ai/03-IMPLEMENTATION-STATUS.md` Section 2.2
+* **Current Implementation Status:** Implemented and verified locally.
 * **Brief Description of Documentation Specification:** Admin accounts are created strictly via invitation by a `super_admin`. The system generates an invitation token, sets the account status to `invited`, and sends an email invitation (using **Resend** as the email provider) containing a 72-hour activation link.
-* **Brief Description of Codebase Reality:** `server/src/modules/auth/auth.routes.js` only exposes `POST /auth/admin/login`, `POST /auth/refresh`, `POST /auth/logout`, and `POST /auth/logout-all`. The seed script (`server/prisma/seed.mjs`) creates an initial admin account only when seed environment variables are supplied. No HTTP endpoint exists for inviting or provisioning admin accounts.
-* **The Exact Gap That Remains:** Missing backend endpoint (`POST /admin/users` or `POST /auth/admin/provision`), invitation token generator, transactional email dispatch service (using **Resend**), and frontend UI action in the admin dashboard.
+* **Brief Description of Codebase Reality:** Venue super admins can invite and resend from `/admin/users`. The backend creates the invited credential, assignment, token digest, and email job atomically. The explicit first-install seed is limited to initial super admin bootstrap.
+* **The Exact Gap That Remains:** Verified live sender configuration and an authorized Resend delivery check.
 * **Dependent Files / Modules / Areas:**
-  * Backend: `server/src/modules/auth/auth.routes.js`, `server/src/modules/auth/auth.service.js`
+  * Backend: `server/src/modules/auth/auth.routes.js`, `server/src/modules/auth/admin-lifecycle.service.js`
   * Frontend: `web/src/app/(admin)/admin/users/`
 
 ---
 
 #### Item 1.2: Admin Account Activation & Password Setup Flow
 * **Source Documentation Reference(s):**
-  * `docs/product/02-BUSINESS-LOGIC.md` Section 1.4 ("Activation window (72 hours)")
+  * `docs/product/02-BUSINESS-LOGIC.md` Section 2.5 ("Activation window (72 hours)")
   * `docs/product/03-UI-UX-SPECIFICATION.md` Section 6.1–6.2 ("Admin Activation Screen")
-  * `docs/specs/02-API-SPECIFICATION.md` Section 11 (`POST /auth/admin/activate`)
-* **Current Implementation Status:** Missing
+  * `docs/specs/02-API-SPECIFICATION.md` Section 3 (`POST /auth/admin/activate`)
+* **Current Implementation Status:** Implemented and verified locally.
 * **Brief Description of Documentation Specification:** An invited admin receives a token link via activation email (using **Resend**) (`/admin/activate?token=...`), enters a new password, and submits to `POST /auth/admin/activate`. If the 72-hour window has passed, the server responds with HTTP `400 INVALID_ACTIVATION_TOKEN`.
-* **Brief Description of Codebase Reality:** No activation route or controller exists in `server/src/modules/auth/`, and no `/admin/activate` page component exists under `web/src/app/(auth)/`.
-* **The Exact Gap That Remains:** Missing `POST /auth/admin/activate` backend route/service logic and missing `/admin/activate` frontend page component.
+* **Brief Description of Codebase Reality:** The API consumes a purpose-checked token atomically with password setup and activation. The browser flow returns the administrator to sign-in.
+* **The Exact Gap That Remains:** Live invitation delivery verification is tracked in Item 1.1.
 * **Dependent Files / Modules / Areas:**
   * Backend: `server/src/modules/auth/auth.routes.js`, `server/src/modules/auth/auth.controller.js`
   * Frontend: `web/src/app/(auth)/`
@@ -119,12 +119,12 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 * **Source Documentation Reference(s):**
   * `docs/product/01-PROJECT-OVERVIEW.md` Section 2
   * `docs/product/03-UI-UX-SPECIFICATION.md` Section 6.3–6.4 ("Forgot Password & Reset Password Screens")
-  * `docs/specs/02-API-SPECIFICATION.md` Section 11 (`POST /auth/admin/forgot-password`, `POST /auth/admin/reset-password`)
-  * `docs/ai/03-IMPLEMENTATION-STATUS.md` Section 2.2 ("Reset Flows — Planned")
-* **Current Implementation Status:** Missing
+  * `docs/specs/02-API-SPECIFICATION.md` Section 3 (`POST /auth/admin/forgot-password`, `POST /auth/admin/reset-password`)
+  * `docs/ai/03-IMPLEMENTATION-STATUS.md` Section 2.2
+* **Current Implementation Status:** Implemented and verified locally.
 * **Brief Description of Documentation Specification:** Admins can request a password reset (`POST /auth/admin/forgot-password`), which sends a 1-hour reset token via email (using **Resend**). The admin navigates to `/admin/reset-password?token=...` and submits a new password (`POST /auth/admin/reset-password`).
-* **Brief Description of Codebase Reality:** Neither endpoint exists in `server/src/modules/auth/auth.routes.js`. No reset UI forms exist in `web/src/app/(auth)/`.
-* **The Exact Gap That Remains:** Missing `POST /auth/admin/forgot-password` and `POST /auth/admin/reset-password` backend APIs, email dispatch handler (using **Resend**), and frontend reset request/confirm screens.
+* **Brief Description of Codebase Reality:** Both screens and APIs are built. The recovery request has a generic response. Reset revokes prior sessions and rejects replay, expiry, and token substitution.
+* **The Exact Gap That Remains:** Authorized live Resend delivery verification.
 * **Dependent Files / Modules / Areas:**
   * Backend: `server/src/modules/auth/auth.routes.js`, `server/src/modules/auth/auth.service.js`
   * Frontend: `web/src/app/(auth)/`
@@ -134,15 +134,14 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 #### Item 1.4: Admin Forced Password Change Flow
 * **Source Documentation Reference(s):**
   * `docs/product/03-UI-UX-SPECIFICATION.md` Section 6.5 ("Force Password Change Screen")
-  * `docs/specs/02-API-SPECIFICATION.md` Section 11 (`POST /auth/admin/change-password`)
-  * `docs/product/04-FUTURE-WORK.md` Section 3
-* **Current Implementation Status:** Missing
+  * `docs/specs/02-API-SPECIFICATION.md` Section 3 (`POST /auth/admin/change-password`)
+* **Current Implementation Status:** Implemented and verified locally.
 * **Brief Description of Documentation Specification:** When `next_step: "force_password_change"` is returned upon admin login, all admin routes redirect to `/admin/change-password`. The screen submits current password, new password, and confirmation to `POST /auth/admin/change-password`. On success, the flag is cleared and the admin is redirected to `/admin`.
-* **Brief Description of Codebase Reality:** `POST /auth/admin/change-password` is not registered in `server/src/modules/auth/auth.routes.js`.
-* **The Exact Gap That Remains:** Missing `POST /auth/admin/change-password` API endpoint and password change route guard/screen on the frontend.
+* **Brief Description of Codebase Reality:** The browser and backend both enforce forced-change state. Successful change issues a new session and invalidates prior access and refresh credentials.
+* **The Exact Gap That Remains:** None in the locally validated forced-change workflow.
 * **Dependent Files / Modules / Areas:**
   * Backend: `server/src/modules/auth/auth.routes.js`, `server/src/modules/auth/auth.controller.js`
-  * Frontend: `web/src/app/(admin)/`
+  * Frontend: `web/src/app/(auth)/admin/change-password/`, `web/src/lib/dal/session.js`
 
 ---
 
@@ -476,8 +475,8 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
   * `docs/plans/web-modernization/06-implementation-plan.md` Phases 6–7
 * **Current Implementation Status:** Partial / Deferred
 * **Brief Description of Documentation Specification:** Phases 6–7 of the web modernization plan specify setting up Prettier, Husky, lint-staged, a `tsc --noEmit` type-check gate script, Playwright E2E test suite, and GitHub Actions CI workflow files.
-* **Brief Description of Codebase Reality:** `web/package.json` includes ESLint and native `node:test` unit test scripts. However, no `.prettierrc`, no Husky hooks, no `playwright.config.js`, and no GitHub Actions `.github/workflows/` files exist in the repository.
-* **The Exact Gap That Remains:** Missing Prettier/Husky/lint-staged configuration, Playwright E2E suite, `tsc` typecheck script, and CI pipeline definition.
+* **Brief Description of Codebase Reality:** The web app includes ESLint, native `node:test`, and Playwright coverage for the admin account lifecycle against the production build and a local API.
+* **The Exact Gap That Remains:** Prettier/Husky/lint-staged configuration, broader E2E coverage, a standalone `tsc` typecheck script, and a CI pipeline definition.
 * **Dependent Files / Modules / Areas:**
   * Workspace Root & Web: `web/package.json`, `.github/workflows/`
 

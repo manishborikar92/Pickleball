@@ -6,7 +6,7 @@ The Express.js REST API server is the core business logic engine, database coord
 
 ## 1. Responsibilities
 
-- **Authentication & Sessions**: Manages customer OTP delivery (WhatsApp) and verification, and admin credential logins. Handles JSON Web Token (JWT) session creation, verification, and rotation.
+- **Authentication & Sessions**: Manages customer OTP and admin password sessions, venue-scoped invitations, activation, recovery, and forced password change. The scheduler dispatches the encrypted Resend outbox. See the [admin lifecycle setup](../docs/operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
 - **Database Coordination**: Abstracts PostgreSQL queries using Prisma ORM. Encapsulates connection pools and atomic database-level unique constraint checks (partial unique index).
 - **Validation**: Guards all endpoints via Joi schema validations, rejecting dirty payloads before processing.
 - **Integrations**: Connects to WhatsApp Business API and PhonePe gateway, and handles webhook security validation.
@@ -48,6 +48,8 @@ All server code resides in `server/src/`:
    ```bash
    npm run prisma:seed
    ```
+
+For the initial super admin, provide `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` through the environment before seeding. Subsequent application users are invited by an authorized venue super admin.
 3. Generate the Prisma client build:
    ```bash
    npm run prisma:generate

@@ -130,6 +130,15 @@ test('authenticate verifies JWTs and sets req.auth principal', async () => {
   assert.equal(response.body.data.auth.subject, 'user_123');
 });
 
+test('production CORS lets server-side clients without an Origin reach the API', async () => {
+  const app = createApp({ configOverrides: { isProduction: true } });
+  const response = await request(app).post('/api/v1/auth/admin/forgot-password')
+    .send({ email: 'local@example.com' });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers['access-control-allow-origin'], undefined);
+  assert.equal(response.headers['cache-control'], 'no-store');
+});
+
 test('authenticate rejects tokens for revoked sessions', async () => {
   const secret = 'test-access-secret-with-enough-length';
   const token = jwt.sign(
@@ -186,7 +195,7 @@ test('requireVenuePermission permits authorized users and rejects unauthorized u
     configureRoutes(router) {
       router.get(
         '/admin/:venueId/pricing',
-        authenticate(),
+        authenticate({ validateSession: async () => ({ authMethod: 'admin_password' }) }),
         requireVenuePermission({
           permission: 'edit_pricing',
           venueResolver: (req) => req.params.venueId,
@@ -236,7 +245,7 @@ test('requireVenuePermission rejects requests without venue context', async () =
     configureRoutes(router) {
       router.get(
         '/admin/pricing',
-        authenticate(),
+        authenticate({ validateSession: async () => ({ authMethod: 'admin_password' }) }),
         requireVenuePermission({
           permission: 'edit_pricing',
           venueResolver: () => null,

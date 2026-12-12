@@ -1,10 +1,21 @@
 import { ApiResponse } from '../../utils/api-response.js';
 import { asyncHandler } from '../../utils/api-error.js';
+import { DEFAULT_CUSTOMER_PERMISSIONS, Roles } from '../../shared/auth-constants.js';
+
+const scopeProfile = (user, principal) => {
+  if (principal.authMethod === 'customer_otp') {
+    return { ...user, role: Roles.CUSTOMER, permissions: DEFAULT_CUSTOMER_PERMISSIONS, venue_roles: [] };
+  }
+  if (principal.authMethod === 'admin_password') {
+    return { ...user, force_password_change: principal.forcePasswordChange };
+  }
+  return user;
+};
 
 export const createUsersController = ({ userService }) => ({
   currentUser: asyncHandler(async (req, res) => {
     const user = await userService.getCurrentUser(req.auth.subject);
-    res.json(ApiResponse.success(user));
+    res.json(ApiResponse.success(scopeProfile(user, req.auth)));
   }),
 
   updateProfile: asyncHandler(async (req, res) => {
@@ -13,7 +24,7 @@ export const createUsersController = ({ userService }) => ({
       name: req.validated.body.name,
     });
 
-    res.json(ApiResponse.success(user, 'Profile updated'));
+    res.json(ApiResponse.success(scopeProfile(user, req.auth), 'Profile updated'));
   }),
 
   myBookings: asyncHandler(async (req, res) => {
@@ -39,6 +50,6 @@ export const createUsersController = ({ userService }) => ({
       name: req.validated.body.name,
     });
 
-    res.json(ApiResponse.success(result, 'Onboarding completed'));
+    res.json(ApiResponse.success({ ...result, user: scopeProfile(result.user, req.auth) }, 'Onboarding completed'));
   }),
 });

@@ -19,6 +19,7 @@ import { cache } from "react";
 import { apiRequest } from "@/lib/dal/httpClient";
 import { canAccessRoute, hasPermission } from "@/lib/rbac";
 import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
+import { ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-navigation";
 
 /**
  * @typedef {Object} SessionUser
@@ -32,6 +33,7 @@ import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
  * @property {string} role                 - Effective role returned by /users/me.
  * @property {string[]} permissions        - Permission keys from /users/me.
  * @property {Array<{venueId: string, venueName: string, role: string}>} venueRoles
+ * @property {boolean} forcePasswordChange
  */
 
 /**
@@ -83,6 +85,7 @@ export const verifySession = cache(async function verifySession() {
       role: data.role,
       permissions,
       venueRoles,
+      forcePasswordChange: data.force_password_change === true,
     };
   } catch {
     return null;
@@ -104,6 +107,11 @@ export async function requireUser(pathname) {
   if (!session) {
     const loginBase = isAdminRoute ? "/admin/login" : "/login";
     redirect(`${loginBase}?next=${encodeURIComponent(pathname)}`);
+  }
+
+  if (isAdminRoute && session.role === CUSTOMER_ROLE) redirect("/admin/login");
+  if (session.forcePasswordChange && pathname !== ADMIN_CHANGE_PASSWORD_PATH) {
+    redirect(ADMIN_CHANGE_PASSWORD_PATH);
   }
 
   // Onboarding gate for customers who have not set a name yet.
@@ -152,6 +160,11 @@ export async function requirePermission(permission) {
   if (!session) {
     const err = new Error("Authentication required");
     err.code = "unauthorized";
+    throw err;
+  }
+  if (session.forcePasswordChange) {
+    const err = new Error("Change your password to continue");
+    err.code = "FORCE_PASSWORD_CHANGE_REQUIRED";
     throw err;
   }
   if (permission && !hasPermission(session.role, permission)) {

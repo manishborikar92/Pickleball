@@ -19,7 +19,7 @@ We classify codebase features using the following lifecycle states:
 | Data Access Layer + Authz Boundary | **Built** | `docs/plans/web-modernization/` | `web/src/lib/dal` |
 | Server Actions (mutations, route-independent) | **Built** | `docs/plans/web-modernization/` | `web/src/lib/actions` |
 | Customer Profiles & Self-Service Update | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/profile` |
-| Admin Auth (Credentials) | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` |
+| Admin Authentication & Lifecycle | **Built** (live Resend verification pending) | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/app/(auth)/admin` |
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
 | Payment Abstraction | **Built** | `docs/adrs/ADR-004-booking-lifecycle-payments.md` | `server/src/modules/payments` |
@@ -45,11 +45,14 @@ We classify codebase features using the following lifecycle states:
 - [x] **Onboarding Signal Consistency**: Authentication and profile serialization derive `onboarding_complete` from the current `onboarding_completed_at` completion signal; protected onboarding routes require both a profile name and completion timestamp.
 - [x] **Profile Update Verification**: Backend route, validation, authorization, service delegation, timestamp preservation, onboarding-state authorization, OpenAPI/Postman coverage, accessible dashboard composition, session refresh, and frontend route/schema coverage are tested in the users/OpenAPI suites and `web/tests/profile.test.js`.
 
-### 2.2 Admin Authentication & Management (Partial)
-- [x] **Email & Password Guards**: Restricts dashboard panels to admins.
-- [x] **Lockout Logic**: Temporarily blocks admin credentials after 10 consecutive invalid logins.
-- [ ] **Provisioning Engine**: Invite-only registration flow. (*Planned*)
-- [ ] **Reset Flows**: Password reset token mailers. (*Planned*)
+### 2.2 Admin Authentication & Management
+- [x] **Email & Password Guards**: Persisted session method prevents OTP sessions from exercising venue admin privileges. Login, refresh, and protected API checks enforce credential and session state.
+- [x] **Lockout Logic**: Ten consecutive invalid logins lock the credential for 30 minutes.
+- [x] **Provisioning and Activation**: Venue super admins invite and resend in `/admin/users` via `POST /auth/admin/invitations`. The 72-hour link sets the first password and consumes the digest atomically.
+- [x] **Password Recovery**: Generic queued request, one-hour purpose-specific token, and atomic password update and prior-session revocation. Both web screens are implemented.
+- [x] **Forced Change**: Authoritative API and web guards restrict ordinary access until the password is changed. Change issues a replacement session and redirects to `/admin`.
+- [x] **Local validation**: PostgreSQL migration/race and API tests, full regression suite, and production-build browser lifecycle with simulated email.
+- [ ] **Live mail verification**: Configure the verified Resend sender and run an authorized provider delivery check. Broader account listing and suspension management remain planned.
 
 ### 2.3 Booking & Scheduling Engine (Built)
 - [x] **Hours Template Manager**: Core venue/court/schedule models.

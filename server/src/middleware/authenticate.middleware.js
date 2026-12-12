@@ -2,7 +2,9 @@ import jwt from 'jsonwebtoken';
 
 import defaultConfig from '../config/env.js';
 import { getPrisma } from '../lib/prisma.js';
-import { UnauthorizedError } from '../utils/api-error.js';
+import { ForbiddenError, UnauthorizedError } from '../utils/api-error.js';
+import { ADMIN_ROLES } from '../shared/auth-constants.js';
+import { canUseAdminCredential, isActiveSession } from '../modules/auth/session.repository.js';
 
 const extractBearerToken = (req) => {
   const authorization = req.get('authorization');
@@ -22,7 +24,7 @@ const resolveSessionId = (decoded) => decoded.sid || null;
 
 const validateDatabaseSession = async ({ config, decoded }) => {
   if (!config.database?.enabled) {
-    return true;
+    return !['production', 'staging'].includes(config.env);
   }
 
   const sessionId = resolveSessionId(decoded);
@@ -37,16 +39,40 @@ const validateDatabaseSession = async ({ config, decoded }) => {
       status: true,
       expiresAt: true,
       revokedAt: true,
+      authMethod: true,
+      user: {
+        select: {
+          deletedAt: true,
+          adminCredential: {
+            select: { status: true, deletedAt: true, passwordHash: true, forcePasswordChange: true },
+          },
+          venueRoles: {
+            where: { role: { name: { in: [...ADMIN_ROLES] } } },
+            select: { roleId: true },
+            take: 1,
+          },
+        },
+      },
     },
   });
 
-  return Boolean(
-    session
-    && session.userId === decoded.sub
-    && session.status === 'active'
-    && !session.revokedAt
-    && session.expiresAt > new Date(),
-  );
+  if (!isActiveSession(session, new Date()) || session.userId !== decoded.sub || session.user.deletedAt) {
+    return false;
+  }
+  const credential = session.user.adminCredential;
+  if (session.authMethod === 'admin_password'
+    && (!canUseAdminCredential(credential) || !session.user.venueRoles.length)) return false;
+  return {
+    authMethod: session.authMethod,
+    forcePasswordChange: session.authMethod === 'admin_password' && credential.forcePasswordChange,
+  };
+};
+
+export const requireAdminSession = (req, _res, next) => {
+  if (req.auth?.authMethod !== 'admin_password') {
+    return next(new ForbiddenError('Admin password sign-in required', { code: 'ADMIN_SESSION_REQUIRED' }));
+  }
+  return next();
 };
 
 export const authenticate = (options = {}) => async (req, _res, next) => {
@@ -57,9 +83,14 @@ export const authenticate = (options = {}) => async (req, _res, next) => {
       ...(config.auth.issuer ? { issuer: config.auth.issuer } : {}),
       ...(config.auth.audience ? { audience: config.auth.audience } : {}),
     };
-    const decoded = jwt.verify(token, config.auth.accessTokenSecret, verifyOptions);
+    let decoded;
+    try {
+      decoded = jwt.verify(token, config.auth.accessTokenSecret, verifyOptions);
+    } catch {
+      throw new UnauthorizedError('Invalid or expired token');
+    }
     const sessionValidator = options.validateSession || validateDatabaseSession;
-    const sessionActive = await sessionValidator({
+    const session = await sessionValidator({
       sessionId: resolveSessionId(decoded),
       userId: decoded.sub,
       decoded,
@@ -67,14 +98,19 @@ export const authenticate = (options = {}) => async (req, _res, next) => {
       config,
     });
 
-    if (!sessionActive) {
+    if (!session) {
       throw new UnauthorizedError('Session is no longer active');
+    }
+    if (session.forcePasswordChange && !options.allowForcedPasswordChange) {
+      throw new ForbiddenError('Change your password to continue', { code: 'FORCE_PASSWORD_CHANGE_REQUIRED' });
     }
 
     let principal = {
       subject: decoded.sub,
       sessionId: resolveSessionId(decoded),
       claims: decoded,
+      authMethod: session.authMethod || 'customer_otp',
+      forcePasswordChange: Boolean(session.forcePasswordChange),
     };
 
     if (typeof options.resolveUser === 'function') {
@@ -92,10 +128,6 @@ export const authenticate = (options = {}) => async (req, _res, next) => {
     req.auth = principal;
     return next();
   } catch (error) {
-    if (error instanceof UnauthorizedError) {
-      return next(error);
-    }
-
-    return next(new UnauthorizedError('Invalid or expired token'));
+    return next(error);
   }
 };

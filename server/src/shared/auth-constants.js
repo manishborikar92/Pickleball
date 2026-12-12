@@ -18,7 +18,8 @@ export const ROLE_PRIORITY = [
   Roles.CUSTOMER,
 ];
 
-export const isAdminRole = (role) => Boolean(role) && role !== Roles.CUSTOMER;
+export const ADMIN_ROLES = Object.freeze([Roles.SUPER_ADMIN, Roles.MANAGER, Roles.STAFF]);
+export const isAdminRole = (role) => ADMIN_ROLES.includes(role);
 
 export const resolveEffectiveRole = (roleNames = []) => {
   const uniqueRoles = [...new Set(roleNames.filter((role) => typeof role === 'string' && role.length > 0))];

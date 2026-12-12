@@ -11,7 +11,7 @@ const instanceId = '77777777-7777-4777-8777-777777777777';
 const mechanismId = '66666666-6666-4666-8666-666666666666';
 
 const authMiddleware = (req, _res, next) => {
-  req.auth = { subject: userId, permissions: ['manage_bookings', 'edit_pricing'] };
+  req.auth = { subject: userId, authMethod: 'admin_password', permissions: ['manage_bookings', 'edit_pricing'] };
   next();
 };
 

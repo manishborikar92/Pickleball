@@ -12,6 +12,7 @@ const bookingId = '44444444-4444-4444-8444-444444444444';
 
 const authMiddleware = (req, _res, next) => {
   req.auth = {
+    authMethod: 'admin_password',
     subject: userId,
     permissions: ['view_own_bookings'],
   };

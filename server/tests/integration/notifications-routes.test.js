@@ -9,7 +9,7 @@ const userId = '33333333-3333-4333-8333-333333333333';
 const venueId = '11111111-1111-4111-8111-111111111111';
 
 const authMiddleware = (req, _res, next) => {
-  req.auth = { subject: userId, permissions: ['manage_venues', 'manage_bookings'] };
+  req.auth = { subject: userId, authMethod: 'admin_password', permissions: ['manage_venues', 'manage_bookings'] };
   next();
 };
 

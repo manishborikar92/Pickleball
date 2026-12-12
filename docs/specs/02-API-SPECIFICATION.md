@@ -158,6 +158,8 @@ Verifies the OTP, creates an auth session, sets the refresh-token cookie, and re
 
 These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) only. They use email + password credentials managed in the `admin_credentials` table. WhatsApp OTP is never involved.
 
+Lifecycle errors use the standard error envelope with a machine-readable code in `data.code`. New passwords require at least 8 characters, at most 72 UTF-8 bytes, and exact confirmation. Reset and change require a different password from the current one.
+
 ### `POST /auth/admin/login`
 
 *Public.* Authenticates an admin user with email and password.
@@ -174,12 +176,13 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
   "message": "Admin login successful",
   "data": {
     "access_token": "<jwt>",
-    "expires_in": 3600,
+    "expires_in": 900,
     "user": {
       "id": "<uuid>",
       "email": "manager@besanagpur.com",
       "name": "Ravi Kumar",
       "role": "manager",
+      "force_password_change": false,
       "permissions": ["edit_schedule", "edit_pricing", "manage_bookings", "issue_credits"]
     },
     "next_step": "admin_dashboard"
@@ -187,7 +190,7 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
 }
 ```
 
-**`next_step` values:** `admin_dashboard` (normal) or `force_password_change` (admin forced a reset).
+**`next_step` values:** `admin_dashboard` or `force_password_change`. A restricted session can use `GET /users/me`, refresh, change its password, and sign out. Other protected operations return `403 FORCE_PASSWORD_CHANGE_REQUIRED`.
 
 **Errors:**
 
@@ -198,16 +201,32 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
 | `ACCOUNT_LOCKED` | 423 | Too many failed attempts; includes `locked_until` in response body |
 | `ACCOUNT_NOT_ACTIVATED` | 403 | Activation email not yet completed |
 
-**Security:** Failed attempts are tracked per `admin_credentials` row. After 10 failures the account is locked for 30 minutes. Rate limiting (5 attempts per IP per 15 minutes) is applied at the middleware layer.
+**Security:** Failed attempts are tracked atomically per credential. After 10 failures the account is locked for 30 minutes. Login allows 10 requests per IP per minute, in addition to the global limiter.
+
+---
+
+### `POST /auth/admin/invitations`
+
+*Protected.* Requires an unrestricted admin password session and a current `super_admin` assignment at `venue_id`.
+
+**Body:**
+```json
+{
+  "name": "Ravi Kumar",
+  "email": "manager@besanagpur.com",
+  "venue_id": "<uuid>",
+  "role": "manager",
+  "resend": false
+}
+```
+
+`role` is `staff`, `manager`, or `super_admin`. `resend` defaults to false. HTTP `201` creates the invited account and queues the email. HTTP `200` returns a matching open invitation. HTTP `202` queues a replacement link after reissue or expiry. Explicit reissue of an open link has a five-minute cooldown. The previous link is revoked when the replacement is issued.
+
+The response data contains `user_id`, `status: "invited"`, `delivery` (`pending`, `accepted`, `failed`, or `cancelled`), and `expires_at`. Accepted indicates provider acceptance. Errors include `401`, `403`, `409 EMAIL_ALREADY_EXISTS`, `429`, and `503` when email is disabled. Issuance is capped at ten per actor per 15 minutes across API instances.
 
 ---
 
 ### `POST /auth/admin/activate`
-
-> [!WARNING]
-> **Implementation Status: Planned API Contract / Not Yet Implemented**
-> This endpoint is a planned future contract for the administrator onboarding lifecycle. It is not currently implemented in the live backend.
-> **Dependency:** Requires configuration of the production email provider and integration with the admin-management/invitation slice before it can be exposed.
 
 *Public (activation token acts as credential).* Sets the initial password for a newly provisioned admin account.
 
@@ -224,27 +243,18 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
 ```json
 {
   "success": true,
-  "message": "Success",
-  "data": {
-    "access_token": "<jwt>",
-    "user": { "id": "<uuid>", "name": "Ravi Kumar", "email": "manager@besanagpur.com" },
-    "next_step": "admin_dashboard"
-  }
+  "message": "Admin account activated",
+  "data": { "next_step": "admin_login" }
 }
 ```
 
-**Errors:** `400 INVALID_ACTIVATION_TOKEN` (token wrong or expired), `400 PASSWORD_MISMATCH`, `400 PASSWORD_TOO_WEAK`.
+The 72-hour token is consumed atomically with password setup. Errors include `400 INVALID_ACTIVATION_TOKEN` for malformed, expired, revoked, reused, or wrong-purpose tokens, plus `400 PASSWORD_MISMATCH` and `400 PASSWORD_TOO_WEAK` for password validation.
 
 ---
 
-### `POST /auth/admin/reset-password/request`
+### `POST /auth/admin/forgot-password`
 
-> [!WARNING]
-> **Implementation Status: Planned API Contract / Not Yet Implemented**
-> This endpoint is a planned future contract for admin self-service password recovery. It is not currently implemented in the live backend.
-> **Dependency:** Requires configuration of the production email provider to dispatch password reset tokens.
-
-*Public.* Requests a password reset email. Always returns `200` regardless of whether the email is found (prevents account enumeration).
+*Public.* Queues reset requests before account lookup. Well-formed requests get the same `200` whether the address is unknown, ineligible, duplicated, or eventually sent. Malformed emails receive `400`, IP limit responses use `429`, and disabled email returns `503` uniformly.
 
 **Body:**
 ```json
@@ -255,21 +265,14 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
 ```json
 {
   "success": true,
-  "message": "Success",
-  "data": {
-    "message": "If that email is associated with an admin account, a reset link has been sent."
-  }
+  "message": "If that email belongs to an eligible admin account, a reset link will be sent.",
+  "data": {}
 }
 ```
 
 ---
 
-### `POST /auth/admin/reset-password/confirm`
-
-> [!WARNING]
-> **Implementation Status: Planned API Contract / Not Yet Implemented**
-> This endpoint is a planned future contract for completing admin self-service password recovery. It is not currently implemented in the live backend.
-> **Dependency:** Requires configuration of the production email provider to generate and verify password reset tokens.
+### `POST /auth/admin/reset-password`
 
 *Public (reset token acts as credential).* Sets a new password using a valid reset token.
 
@@ -286,25 +289,16 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
 ```json
 {
   "success": true,
-  "message": "Success",
-  "data": {
-    "access_token": "<jwt>",
-    "user": { "id": "<uuid>", "name": "Ravi Kumar" },
-    "next_step": "admin_dashboard"
-  }
+  "message": "Password reset",
+  "data": { "next_step": "admin_login" }
 }
 ```
 
-**Errors:** `400 INVALID_RESET_TOKEN` (token wrong or expired after 1 hour), `400 PASSWORD_MISMATCH`, `400 PASSWORD_TOO_WEAK`.
+The one-hour token is consumed atomically with password replacement, lockout and forced-change clearance, and session and refresh-token revocation. Errors include `400 INVALID_RESET_TOKEN`, `400 PASSWORD_MISMATCH`, `400 PASSWORD_TOO_WEAK`, and `400 PASSWORD_UNCHANGED`.
 
 ---
 
 ### `POST /auth/admin/change-password`
-
-> [!WARNING]
-> **Implementation Status: Planned API Contract / Not Yet Implemented**
-> This endpoint is a planned future contract for admin credential updates (including forced password changes). It is not currently implemented in the live backend.
-> **Dependency:** Bypassed in the current phase as seed administrators are set directly to `active` status. Will be implemented when self-serve admin settings are introduced.
 
 *Protected (JWT + admin session).* Allows a logged-in admin user to change their own password. Required when `next_step = "force_password_change"`.
 
@@ -317,9 +311,9 @@ These endpoints serve non-customer roles (`super_admin`, `manager`, `staff`) onl
 }
 ```
 
-**Response `200`:** Updated user object inside success envelope. Clears `force_password_change` flag.
+**Response `200`:** Same session response and refresh cookie as admin login, with `next_step: "admin_dashboard"`. The transaction clears `force_password_change`, revokes prior sessions and lifecycle tokens, and persists the replacement session.
 
-**Errors:** `400 INVALID_CURRENT_PASSWORD`, `400 PASSWORD_MISMATCH`, `400 PASSWORD_TOO_WEAK`.
+**Errors:** `400 INVALID_CURRENT_PASSWORD`, `400 PASSWORD_MISMATCH`, `400 PASSWORD_TOO_WEAK`, `400 PASSWORD_UNCHANGED`, `401`, `403 ADMIN_SESSION_REQUIRED`, and `429`.
 
 ---
 
@@ -1255,30 +1249,16 @@ All admin endpoints require a valid JWT. The `Permission` column specifies the e
 
 ### Admin Account Management
 
-All endpoints require `super_admin` role (checked via `requirePermission('manage_courts')`).
+Invitation and resend use [`POST /auth/admin/invitations`](#post-authadmininvitations) in Section 3. The remaining administrative account operations below are proposed and their authorization is subject to design review.
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
 | `GET` | `/admin/accounts` | `manage_courts` | List all admin accounts with status |
-| `POST` | `/admin/accounts` | `manage_courts` | Provision a new admin account (triggers activation email) |
 | `PATCH` | `/admin/accounts/:id` | `manage_courts` | Update name, email, or venue role assignment |
 | `POST` | `/admin/accounts/:id/suspend` | `manage_courts` | Suspend account (blocks future logins immediately) |
 | `POST` | `/admin/accounts/:id/activate` | `manage_courts` | Re-activate a suspended account |
-| `POST` | `/admin/accounts/:id/resend-activation` | `manage_courts` | Resend activation email with a new token |
 | `POST` | `/admin/accounts/:id/force-password-reset` | `manage_courts` | Sets `force_password_change = true`; sends reset email |
 | `POST` | `/admin/accounts/:id/unlock` | `manage_courts` | Unlock a locked account before the 30-minute window expires |
-
-**Provision admin body:**
-```json
-{
-  "email": "manager@besanagpur.com",
-  "name": "Ravi Kumar",
-  "role": "manager",
-  "venue_id": "<uuid>"
-}
-```
-
-On success: creates `users` record (name pre-set), `admin_credentials` record (`status: pending_activation`), `venue_user_roles` record, sends activation email. Returns `201` with the created admin profile.
 
 ### Reward Engine Management
 
@@ -1606,26 +1586,19 @@ All errors follow a consistent structure:
 | `ACCOUNT_LOCKED` | 423 | Admin account locked after too many failed attempts |
 | `ACCOUNT_NOT_ACTIVATED` | 403 | Admin activation email not yet completed |
 | `FORCE_PASSWORD_CHANGE_REQUIRED` | 403 | Admin must change password before accessing protected routes |
+| `ADMIN_SESSION_REQUIRED` | 403 | The operation requires an admin password session |
 | `INVALID_ACTIVATION_TOKEN` | 400 | Activation token is wrong or expired (72h window) |
 | `INVALID_RESET_TOKEN` | 400 | Password reset token is wrong or expired (1h window) |
 | `PASSWORD_TOO_WEAK` | 400 | Password does not meet minimum requirements |
 | `PASSWORD_MISMATCH` | 400 | `password` and `password_confirm` do not match |
+| `PASSWORD_UNCHANGED` | 400 | Reset or change must use a different password |
+| `INVALID_CURRENT_PASSWORD` | 400 | Current password failed verification |
 | `EMAIL_ALREADY_EXISTS` | 409 | Admin provision: email already in use |
 | `OTP_INVALID` | 400 | Wrong OTP entered |
 | `OTP_EXPIRED` | 410 | OTP TTL has passed |
 | `OTP_RATE_LIMITED` | 429 | Too many OTP requests |
 | `ONBOARDING_INCOMPLETE` | 403 | JWT is valid but `users.name` is NULL; user must complete `/auth/onboarding` before accessing this resource |
 | `INVALID_NAME` | 400 | Name failed validation (too short, empty, or too long) |
-| `INVALID_CREDENTIALS` | 401 | Email not found or password incorrect (intentionally vague to prevent account enumeration) |
-| `ACCOUNT_SUSPENDED` | 403 | Admin account suspended by an admin |
-| `ACCOUNT_LOCKED` | 423 | Too many failed login attempts; `locked_until` included in response body |
-| `ACCOUNT_NOT_ACTIVATED` | 403 | Admin account activation email not yet completed |
-| `FORCE_PASSWORD_CHANGE_REQUIRED` | 403 | Admin must change password before accessing any admin route |
-| `INVALID_ACTIVATION_TOKEN` | 400 | Activation token is wrong or has expired (72-hour window) |
-| `INVALID_RESET_TOKEN` | 400 | Password reset token is wrong or has expired (1-hour window) |
-| `PASSWORD_MISMATCH` | 400 | `password` and `password_confirm` fields do not match |
-| `PASSWORD_TOO_WEAK` | 400 | Password does not meet minimum requirements |
-| `EMAIL_ALREADY_EXISTS` | 409 | Email is already registered to another admin account |
 | `COUPON_INVALID` | 400 | Code not found, inactive, or wrong venue |
 | `COUPON_LIMIT_REACHED` | 400 | Max uses exceeded globally or per phone |
 | `BOOKING_EXPIRED` | 410 | 10-minute hold expired before payment |

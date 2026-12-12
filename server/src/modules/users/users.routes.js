@@ -8,7 +8,7 @@ import { myBookingsQuerySchema, onboardingSchema, profileUpdateSchema } from './
 
 export const createUsersRouter = ({
   userService,
-  authMiddleware = authenticate(),
+  authMiddleware,
   onboardingMiddleware = requireOnboarding(),
 } = {}) => {
   if (!userService) {
@@ -18,10 +18,12 @@ export const createUsersRouter = ({
   const router = Router();
   const controller = createUsersController({ userService });
 
-  router.get('/me', authMiddleware, controller.currentUser);
-  router.patch('/me', authMiddleware, onboardingMiddleware, validate(profileUpdateSchema), controller.updateProfile);
-  router.get('/me/bookings', authMiddleware, onboardingMiddleware, validate(myBookingsQuerySchema, 'query'), controller.myBookings);
-  router.get('/me/wallet', authMiddleware, onboardingMiddleware, controller.myWallet);
+  const requireAuth = authMiddleware || authenticate();
+  const requireProfile = authMiddleware || authenticate({ allowForcedPasswordChange: true });
+  router.get('/me', requireProfile, controller.currentUser);
+  router.patch('/me', requireAuth, onboardingMiddleware, validate(profileUpdateSchema), controller.updateProfile);
+  router.get('/me/bookings', requireAuth, onboardingMiddleware, validate(myBookingsQuerySchema, 'query'), controller.myBookings);
+  router.get('/me/wallet', requireAuth, onboardingMiddleware, controller.myWallet);
 
   return router;
 };

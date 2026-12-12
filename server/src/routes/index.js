@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { createHealthRouter } from '../modules/health/health.routes.js';
 import { createDefaultAuthRouter, createDefaultAuthService } from '../modules/auth/index.js';
+import { createAdminLifecycleService } from '../modules/auth/admin-lifecycle.service.js';
 import { createDefaultUsersRouter, createDefaultUsersService } from '../modules/users/index.js';
 import { createOpenApiRouter } from '../modules/openapi/openapi.routes.js';
 import { createDefaultBookingsService } from '../modules/bookings/index.js';
@@ -26,6 +27,7 @@ export const createRouter = ({ config, startedAt, configureRoutes } = {}) => {
   const userService = createDefaultUsersService();
   const venueService = createDefaultVenuesService();
   const authorizationService = createDefaultAuthService({ config });
+  const adminLifecycle = createAdminLifecycleService({ config });
 
   // Create payment provider ONCE and share across modules.
   const paymentProvider = createPaymentProviderFromEnv(config);
@@ -45,7 +47,7 @@ export const createRouter = ({ config, startedAt, configureRoutes } = {}) => {
   // Create venue permission middleware factory for admin routes
   const requireVenuePermission = createRequireVenuePermission({ authorizationService });
 
-  router.use('/auth', createDefaultAuthRouter({ config, userService, authService: authorizationService }));
+  router.use('/auth', createDefaultAuthRouter({ userService, authService: authorizationService, adminLifecycle }));
   router.use('/users', createDefaultUsersRouter({ userService }));
   router.use('/venues', createDefaultVenuesRouter({ venueService }));
   router.use('/bookings', createBookingsRouter({ bookingsService }));

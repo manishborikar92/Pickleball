@@ -166,7 +166,7 @@ async function parseResponse(response) {
     const status = response.status;
     throw new ApiError(payload?.message || `API request failed with ${status}`, {
       status,
-      code: codeForStatus(status),
+      code: typeof payload?.data?.code === "string" ? payload.data.code : codeForStatus(status),
     });
   }
   return { payload, setCookie: getSetCookieHeader(response.headers) };

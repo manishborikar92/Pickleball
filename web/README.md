@@ -20,12 +20,15 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 ### Route Groups
 - `(marketing)/` — Static/cached public pages (landing, about, terms, privacy, support)
 - `(booking)/` — Dynamic booking flow (venue selection, checkout, confirmation, pending, failed)
-- `(auth)/` — Authentication pages (login, onboarding, admin login)
+- `(auth)/` — Customer login and onboarding, plus admin login, activation, forgot password, reset password, and forced password change
 - `(dashboard)/` — Customer authenticated area (overview, bookings, wallet, rewards, profile)
 - `(admin)/` — Admin authenticated area (overview, bookings, schedule, pricing, courts, users, settings)
 
 ### Auth Architecture
 - **Session check**: Server layouts/pages call `verifySession()` (memoized via React `cache()`), which reads cookies and calls `/api/v1/users/me`
+- **Admin password changes**: Restricted sessions use `/admin/change-password` and API-authoritative force status. Venue super admins invite and resend from `/admin/users`.
+
+The Playwright lifecycle test runs against `npm run build` output on localhost. For the test build, set `API_BASE_URL` and `NEXT_PUBLIC_API_BASE_URL` to `http://127.0.0.1:5501`. Apply server migrations and seed the base roles in a disposable PostgreSQL database whose name ends in `_lifecycle` or `_test`. Point `LIFECYCLE_TEST_DATABASE_URL` at that loopback database, install Chromium with `npx playwright install chromium`, and run `npm run test:e2e`. The test API injects an in-memory email transport.
 - **No client-side auth context**: Session passed as props from server components
 - **Token refresh**: Proactive in `proxy.js` — an expired access token is refreshed at the edge before the render runs (it forwards the new cookies to the render and sets them on the browser response). As a fallback for client-invoked Server Actions, an expired token is also refreshed on a 401 inside the transport (`lib/dal/httpClient.js`).
 

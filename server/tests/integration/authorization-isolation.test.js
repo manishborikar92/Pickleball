@@ -6,6 +6,7 @@ import request from 'supertest';
 import createApp from '../../src/app.js';
 import { getPrisma } from '../../src/lib/prisma.js';
 import { Permissions } from '../../src/shared/auth-constants.js';
+import { createPasswordHash } from '../../src/modules/auth/auth.utils.js';
 
 test('Multi-tenant isolation: user with permission in Venue A cannot refund payments of Venue B', async () => {
   const prisma = getPrisma();
@@ -143,12 +144,19 @@ test('Multi-tenant isolation: user with permission in Venue A cannot refund paym
     });
 
     // 6. Set up real App with secret override
+    await prisma.adminCredential.create({
+      data: {
+        userId: adminUser.id, email: `isolation-${adminUser.id}@example.com`,
+        status: 'active', passwordHash: await createPasswordHash('Local-Test-Password!'),
+      },
+    });
     const secret = 'test-access-secret-with-at-least-32-characters';
     
     // Create an active DB session for the admin user to pass DB session validation
     session = await prisma.authSession.create({
       data: {
         userId: adminUser.id,
+        authMethod: 'admin_password',
         status: 'active',
         expiresAt: new Date(Date.now() + 1000 * 60 * 60),
       },

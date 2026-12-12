@@ -9,7 +9,6 @@ import {
   DEFAULT_CUSTOMER_ROLE,
   isAdminRole,
   Permissions,
-  Roles,
 } from '../../shared/auth-constants.js';
 import {
   createAccessToken,
@@ -20,6 +19,7 @@ import {
   verifyPasswordHash,
   verifyOtpHash,
 } from './auth.utils.js';
+import { canUseAdminCredential, isActiveSession } from './session.repository.js';
 
 const DEFAULT_LOCKOUT_MAX_ATTEMPTS = 10;
 const DEFAULT_LOCKOUT_DURATION_SECONDS = 30 * 60; // 30 minutes
@@ -38,23 +38,12 @@ const resolveOtpCode = (config) => {
   return String(crypto.randomInt(100000, 1000000));
 };
 
-const determineNextStep = ({ user, role = DEFAULT_CUSTOMER_ROLE }) => {
-  if (!user?.onboardingCompletedAt) {
-    return 'complete_onboarding';
-  }
-  if (isAdminRole(role)) {
-    return 'admin_dashboard';
-  }
-  return 'resume_booking';
-};
-
-const serializeUser = ({ user, role, permissions, isNewUser = false }) => ({
+const serializeCustomer = ({ user, isNewUser = false }) => ({
   id: user.id,
   phone: user.phone,
-  ...(user.adminCredential?.email ? { email: user.adminCredential.email } : {}),
   name: user.name,
-  role,
-  permissions,
+  role: DEFAULT_CUSTOMER_ROLE,
+  permissions: [Permissions.VIEW_OWN_BOOKINGS],
   is_new_user: isNewUser,
   onboarding_complete: Boolean(user?.onboardingCompletedAt),
 });
@@ -67,7 +56,24 @@ const serializeAdminUser = ({ credential }) => ({
   role: credential.role,
   permissions: credential.permissions || [],
   onboarding_complete: Boolean(credential.user?.onboardingCompletedAt),
+  force_password_change: Boolean(credential.forcePasswordChange),
 });
+
+export const createSessionPair = async ({
+  repository, config, userId, authMethod, ipAddress, userAgent, now, randomBytes,
+}) => {
+  const expiresAt = addSeconds(now, config.auth.refreshTokenTtlSeconds);
+  const token = createRefreshToken({ randomBytes });
+  const session = await repository.createSessionWithRefreshToken({
+    session: { userId, authMethod, expiresAt, ipAddress, userAgent },
+    refreshToken: { tokenHash: token.hash, expiresAt },
+  });
+  return {
+    access_token: createAccessToken({ userId, sessionId: session.id, config: config.auth, now }),
+    expires_in: config.auth.accessTokenTtlSeconds,
+    refreshToken: { id: session.refreshTokens[0].id, raw: token.raw },
+  };
+};
 
 export const createAuthService = ({
   repository,
@@ -76,11 +82,10 @@ export const createAuthService = ({
   clock = () => new Date(),
   randomBytes,
 }) => {
-  const issueTokenPair = async ({
+  const rotateTokenPair = async ({
     user,
     sessionId,
-    parentRefreshTokenId = null,
-    replaceRefreshTokenId = null,
+    replaceRefreshTokenId,
   }) => {
     const now = clock();
     const accessToken = createAccessToken({
@@ -95,15 +100,13 @@ export const createAuthService = ({
       sessionId,
       userId: user.id,
       tokenHash: refreshToken.hash,
-      parentTokenId: parentRefreshTokenId,
+      parentTokenId: replaceRefreshTokenId,
       expiresAt: addSeconds(now, config.auth.refreshTokenTtlSeconds),
     };
-    const savedRefreshToken = replaceRefreshTokenId
-      ? await repository.rotateRefreshToken({
-        currentTokenId: replaceRefreshTokenId,
-        nextToken: refreshTokenRecord,
-      })
-      : await repository.createRefreshToken(refreshTokenRecord);
+    const savedRefreshToken = await repository.rotateRefreshToken({
+      currentTokenId: replaceRefreshTokenId,
+      nextToken: refreshTokenRecord,
+    });
 
     return {
       access_token: accessToken,
@@ -191,26 +194,16 @@ export const createAuthService = ({
       const { user, isNewUser } = await repository.findOrCreateUserByPhone({
         phone: normalizedPhone,
       });
-      const authContext = await repository.getUserAuthContext(user.id);
-      const role = authContext.role || DEFAULT_CUSTOMER_ROLE;
-      const permissions = authContext.permissions.length > 0
-        ? authContext.permissions
-        : [Permissions.VIEW_OWN_BOOKINGS];
-      const session = await repository.createSession({
-        userId: user.id,
-        expiresAt: addSeconds(now, config.auth.refreshTokenTtlSeconds),
-        ipAddress,
-        userAgent,
-      });
-      const tokenPair = await issueTokenPair({
-        user,
-        sessionId: session.id,
-      });
+      if (user.deletedAt) throw new UnauthorizedError('Account is unavailable');
+      const tokenPair = await repository.withUserLock(user.id, (lockedRepository) => createSessionPair({
+        repository: lockedRepository, config, userId: user.id, authMethod: 'customer_otp',
+        ipAddress, userAgent, now, randomBytes,
+      }));
 
       return {
         ...tokenPair,
-        user: serializeUser({ user, role, permissions, isNewUser }),
-        next_step: determineNextStep({ user, role }),
+        user: serializeCustomer({ user, isNewUser }),
+        next_step: user.onboardingCompletedAt ? 'resume_booking' : 'complete_onboarding',
       };
     },
 
@@ -225,72 +218,58 @@ export const createAuthService = ({
         email: normalizedEmail,
       });
 
-      if (!credential) {
-        throw new UnauthorizedError('Invalid credentials');
+      if (!credential || credential.deletedAt || credential.user.deletedAt) {
+        throw new UnauthorizedError('Invalid credentials', { code: 'INVALID_CREDENTIALS' });
       }
 
       const now = clock();
       if (credential.status === 'suspended') {
-        throw new ForbiddenError('Account suspended');
+        throw new ForbiddenError('Account suspended', { code: 'ACCOUNT_SUSPENDED' });
       }
 
       if (credential.status === 'pending_activation') {
-        throw new ForbiddenError('Account not activated');
+        throw new ForbiddenError('Account not activated', { code: 'ACCOUNT_NOT_ACTIVATED' });
       }
 
-      if (credential.status === 'locked' && credential.lockedUntil) {
-        if (credential.lockedUntil > now) {
-          throw new AppError('Account locked', 423, {
-            locked_until: credential.lockedUntil,
-          });
-        }
-
-        await repository.unlockAdminCredential(credential.id);
-        credential.status = 'active';
-        credential.failedLoginAttempts = 0;
-        credential.lockedUntil = null;
-      }
+      const lockError = (current) => new AppError('Account locked', 423, {
+        code: 'ACCOUNT_LOCKED', locked_until: current.lockedUntil,
+      });
+      if (credential.status === 'locked' && credential.lockedUntil > now) throw lockError(credential);
 
       const passwordValid = await verifyPasswordHash(password, credential.passwordHash);
-      if (!passwordValid) {
-        const nextFailedCount = (credential.failedLoginAttempts || 0) + 1;
-        await repository.recordAdminLoginFailure({
-          id: credential.id,
-          lockedUntil: nextFailedCount >= DEFAULT_LOCKOUT_MAX_ATTEMPTS
-            ? addSeconds(now, DEFAULT_LOCKOUT_DURATION_SECONDS)
-            : null,
+      const result = await repository.withUserLock(credential.user.id, async (lockedRepository) => {
+        const current = await lockedRepository.findAdminCredentialByEmail({ email: normalizedEmail });
+        const checkedAt = clock();
+        if (!canUseAdminCredential(current) || current.id !== credential.id
+          || current.passwordHash !== credential.passwordHash) return null;
+        if (current.status === 'locked') {
+          if (current.lockedUntil > checkedAt) throw lockError(current);
+          await lockedRepository.unlockAdminCredential(current.id);
+          current.failedLoginAttempts = 0;
+        }
+        if (!passwordValid) {
+          await lockedRepository.recordAdminLoginFailure({
+            id: current.id,
+            lockedUntil: current.failedLoginAttempts + 1 >= DEFAULT_LOCKOUT_MAX_ATTEMPTS
+              ? addSeconds(checkedAt, DEFAULT_LOCKOUT_DURATION_SECONDS)
+              : null,
+          });
+          return null;
+        }
+        if (!isAdminRole(current.role)) throw new ForbiddenError('Admin role assignment required');
+        await lockedRepository.recordAdminLoginSuccess({ id: current.id, ipAddress });
+        const tokenPair = await createSessionPair({
+          repository: lockedRepository, config, userId: current.user.id, authMethod: 'admin_password',
+          ipAddress, userAgent, now: checkedAt, randomBytes,
         });
-        throw new UnauthorizedError('Invalid credentials');
-      }
-
-      const role = credential.role;
-      if (!role || role === Roles.CUSTOMER) {
-        throw new ForbiddenError('Admin role assignment required');
-      }
-
-      await repository.recordAdminLoginSuccess({
-        id: credential.id,
-        ipAddress,
+        return {
+          ...tokenPair,
+          user: serializeAdminUser({ credential: current }),
+          next_step: current.forcePasswordChange ? 'force_password_change' : 'admin_dashboard',
+        };
       });
-
-      const session = await repository.createSession({
-        userId: credential.user.id,
-        expiresAt: addSeconds(now, config.auth.refreshTokenTtlSeconds),
-        ipAddress,
-        userAgent,
-      });
-      const tokenPair = await issueTokenPair({
-        user: credential.user,
-        sessionId: session.id,
-      });
-
-      return {
-        ...tokenPair,
-        user: serializeAdminUser({ credential }),
-        next_step: credential.forcePasswordChange
-          ? 'force_password_change'
-          : 'admin_dashboard',
-      };
+      if (!result) throw new UnauthorizedError('Invalid credentials', { code: 'INVALID_CREDENTIALS' });
+      return result;
     },
 
     async refreshSession({ refreshToken }) {
@@ -308,6 +287,22 @@ export const createAuthService = ({
         throw new UnauthorizedError('Refresh token expired');
       }
 
+      const sessionProfile = async (tokenRecord) => {
+        const context = await repository.getUserAuthContext(tokenRecord.userId);
+        if (!context.user || context.user.deletedAt) throw new UnauthorizedError('Account is unavailable');
+        if (tokenRecord.session.authMethod === 'admin_password') {
+          const credential = context.user.adminCredential;
+          if (!canUseAdminCredential(credential) || !isAdminRole(context.role)) {
+            throw new UnauthorizedError('Admin session is no longer active');
+          }
+          return {
+            user: serializeAdminUser({ credential: { ...credential, ...context } }),
+            next_step: credential.forcePasswordChange ? 'force_password_change' : 'admin_dashboard',
+          };
+        }
+        return { user: serializeCustomer({ user: context.user }) };
+      };
+
       const handleGracePeriod = async (tokenRecord) => {
         const currentNow = clock();
         const timeSinceRevocation = currentNow.getTime() - tokenRecord.revokedAt.getTime();
@@ -317,17 +312,12 @@ export const createAuthService = ({
         const isLegitimateConcurrentRefresh =
           tokenRecord.replacedByTokenId !== null &&
           tokenRecord.replacedByTokenId !== undefined &&
-          tokenRecord.session?.status === 'active' &&
+          isActiveSession(tokenRecord.session, currentNow) &&
           timeSinceRevocation >= -clockSkewToleranceMs &&
           timeSinceRevocation <= gracePeriodMs;
 
-        const authContext = await repository.getUserAuthContext(tokenRecord.userId);
-        const role = authContext.role || DEFAULT_CUSTOMER_ROLE;
-        const permissions = authContext.permissions.length > 0
-          ? authContext.permissions
-          : [Permissions.VIEW_OWN_BOOKINGS];
-
         if (isLegitimateConcurrentRefresh) {
+          const profile = await sessionProfile(tokenRecord);
           const accessToken = createAccessToken({
             userId: tokenRecord.userId,
             sessionId: tokenRecord.sessionId,
@@ -337,13 +327,14 @@ export const createAuthService = ({
           return {
             access_token: accessToken,
             expires_in: config.auth.accessTokenTtlSeconds,
-            user: serializeUser({ user: authContext.user, role, permissions }),
+            ...profile,
             skipCookieUpdate: true,
           };
         } else {
           if (tokenRecord.session?.status === 'active') {
             await repository.revokeSession({
               sessionId: tokenRecord.sessionId,
+              userId: tokenRecord.userId,
               reason: 'refresh_token_reuse',
             });
           }
@@ -357,27 +348,22 @@ export const createAuthService = ({
       }
 
       // For unrevoked tokens, we enforce that the parent session must be active.
-      if (existing.session?.status !== 'active') {
+      if (!isActiveSession(existing.session, now)) {
         throw new UnauthorizedError('Refresh token expired');
       }
 
-      const authContext = await repository.getUserAuthContext(existing.userId);
-      const role = authContext.role || DEFAULT_CUSTOMER_ROLE;
-      const permissions = authContext.permissions.length > 0
-        ? authContext.permissions
-        : [Permissions.VIEW_OWN_BOOKINGS];
+      const profile = await sessionProfile(existing);
 
       try {
-        const tokenPair = await issueTokenPair({
-          user: authContext.user,
+        const tokenPair = await rotateTokenPair({
+          user: profile.user,
           sessionId: existing.sessionId,
-          parentRefreshTokenId: existing.id,
           replaceRefreshTokenId: existing.id,
         });
 
         return {
           ...tokenPair,
-          user: serializeUser({ user: authContext.user, role, permissions }),
+          ...profile,
         };
       } catch (err) {
         if (err.message === 'TOKEN_ALREADY_ROTATED') {
@@ -399,9 +385,9 @@ export const createAuthService = ({
         return;
       }
 
-      await repository.revokeRefreshToken({ id: existing.id });
       await repository.revokeSession({
         sessionId: existing.sessionId,
+        userId: existing.userId,
         reason: 'logout_current',
       });
     },

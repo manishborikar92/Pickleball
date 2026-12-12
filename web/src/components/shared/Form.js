@@ -28,7 +28,7 @@ export function FormField({
   return (
     <div className={cn("grid gap-1.5", className)}>
       {label && (
-        <label className="text-sm font-bold text-muted flex items-center justify-between">
+        <label htmlFor={typeof children === "function" ? generatedId : undefined} className="text-sm font-bold text-muted flex items-center justify-between">
           <span>
             {label}
             {required && <span className="ml-1 text-accent">*</span>}
@@ -162,7 +162,7 @@ export function FormAlert({ type = "error", message, className = "" }) {
 
   return (
     <div
-      role="alert"
+      role={isError ? "alert" : "status"}
       className={cn(
         "flex items-center gap-2 rounded-lg border p-3 text-sm transition-all",
         isError

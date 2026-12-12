@@ -1,6 +1,8 @@
 import { getPrisma } from '../../lib/prisma.js';
 import { flattenAuthContext } from '../../shared/auth-context.js';
 import { includeUserAuthContext } from '../../shared/auth-includes.js';
+import { isActiveSession, lockAuthUser, revokeSessions } from './session.repository.js';
+import { UnauthorizedError } from '../../utils/api-error.js';
 
 export const createAuthRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
@@ -113,26 +115,37 @@ export const createAuthRepository = ({ prisma } = {}) => {
     });
   },
 
-  async createSession(record) {
-    return db().authSession.create({
-      data: record,
+  async withUserLock(userId, work) {
+    return db().$transaction(async (tx) => {
+      await lockAuthUser(tx, userId);
+      return work(createAuthRepository({ prisma: tx }));
     });
   },
 
-  async createRefreshToken(record) {
-    return db().refreshToken.create({
-      data: record,
+  async createSessionWithRefreshToken({ session, refreshToken }) {
+    return db().authSession.create({
+      data: {
+        ...session,
+        refreshTokens: { create: { ...refreshToken, userId: session.userId } },
+      },
+      include: { refreshTokens: { select: { id: true } } },
     });
   },
 
   async rotateRefreshToken({ currentTokenId, nextToken }) {
     return db().$transaction(async (tx) => {
+      await lockAuthUser(tx, nextToken.userId);
+      const now = new Date();
+      const session = await tx.authSession.findUnique({ where: { id: nextToken.sessionId } });
+      if (!isActiveSession(session, now) || session.userId !== nextToken.userId) {
+        throw new UnauthorizedError('Session is no longer active');
+      }
       const updated = await tx.refreshToken.updateMany({
         where: {
           id: currentTokenId,
           revokedAt: null,
         },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: now },
       });
 
       if (updated.count === 0) {
@@ -140,7 +153,7 @@ export const createAuthRepository = ({ prisma } = {}) => {
       }
 
       const created = await tx.refreshToken.create({
-        data: nextToken,
+        data: { ...nextToken, expiresAt: session.expiresAt },
       });
 
       await tx.refreshToken.update({
@@ -159,61 +172,29 @@ export const createAuthRepository = ({ prisma } = {}) => {
     });
   },
 
-  async revokeRefreshToken({ id, replacedByTokenId = null }) {
-    return db().refreshToken.update({
-      where: { id },
-      data: {
-        revokedAt: new Date(),
-        replacedByTokenId,
-      },
-    });
-  },
-
-  async revokeSession({ sessionId, reason }) {
-    await db().refreshToken.updateMany({
-      where: {
-        sessionId,
-        revokedAt: null,
-      },
-      data: { revokedAt: new Date() },
-    });
-
-    return db().authSession.update({
-      where: { id: sessionId },
-      data: {
-        status: 'revoked',
-        revokedAt: new Date(),
-        revokeReason: reason,
-      },
+  async revokeSession({ sessionId, userId, reason }) {
+    return db().$transaction(async (tx) => {
+      await lockAuthUser(tx, userId);
+      return revokeSessions(tx, { sessionId, reason });
     });
   },
 
   async revokeAllUserSessions({ userId, reason }) {
-    await db().refreshToken.updateMany({
-      where: {
-        userId,
-        revokedAt: null,
-      },
-      data: { revokedAt: new Date() },
-    });
-
-    return db().authSession.updateMany({
-      where: {
-        userId,
-        status: 'active',
-      },
-      data: {
-        status: 'revoked',
-        revokedAt: new Date(),
-        revokeReason: reason,
-      },
+    return db().$transaction(async (tx) => {
+      await lockAuthUser(tx, userId);
+      return revokeSessions(tx, { userId, reason });
     });
   },
 
   async getUserAuthContext(userId) {
     const user = await db().user.findUnique({
       where: { id: userId },
-      include: includeUserAuthContext,
+      include: {
+        ...includeUserAuthContext,
+        adminCredential: {
+          select: { email: true, status: true, deletedAt: true, forcePasswordChange: true, passwordHash: true },
+        },
+      },
     });
 
     return flattenAuthContext(user);

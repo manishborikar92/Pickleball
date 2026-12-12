@@ -170,6 +170,18 @@ This single command automatically:
 
 ---
 
+## Admin lifecycle email
+
+The invitation and recovery endpoints use a separate transactional sender. Keep `ADMIN_AUTH_EMAIL_MODE=disabled` until the production configuration and live check are authorized. The API returns a service-unavailable response for email initiation in this mode.
+
+1. Verify the sender domain in Resend and configure its sending DNS records. Use a restricted send-only `RESEND_API_KEY` and set `ADMIN_AUTH_EMAIL_FROM` to an address on the verified domain. Disable click and open tracking for the authentication sender.
+2. Set `FRONTEND_BASE_URL` to the public HTTPS origin without a path, and include that exact origin in `ALLOWED_ORIGINS`. Keep tokens out of proxy logs, access analytics, and referrers on `/admin/activate` and `/admin/reset-password`.
+3. Provide `ADMIN_AUTH_OUTBOX_KEY` as an independently generated 32-byte secret encoded in 64 hex characters. Store it in the secret manager and share it across the API and scheduler instances. Drain pending jobs before rotating it. After an emergency rotation, reissue outstanding invitations and let admins request new resets.
+4. Apply the [admin lifecycle migration](03-DATABASE-OPERATIONS.md#admin-lifecycle-migration) during the coordinated rollout. Keep the in-process scheduler enabled on at least one API instance. Configure ingress rate limits for authenticated and public lifecycle traffic with the deployed proxy trust settings.
+5. Set `ADMIN_AUTH_EMAIL_MODE=resend` in the authorized environment. Monitor `admin:email_accepted`, `admin:email_failed`, `admin:email_queue_error`, and scheduler health. Acceptance is a provider outcome. Verify actual delivery through Resend or an approved recipient before relying on it. Use a replacement invitation after the cooldown if the first link needs to be retired.
+
+The optional first-install seed reads `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` from the environment. It creates the first super admin with a temporary password, requires a password change on first login, and skips bootstrap once a super admin is assigned. Remove those bootstrap secrets after successful first sign-in and password change. Provision later admins from `/admin/users`.
+
 ## Step 5 — Deploy Backend & Database via Dokploy
 
 ### 5.1 Connect GitHub

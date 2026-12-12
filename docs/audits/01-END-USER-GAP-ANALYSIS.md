@@ -182,6 +182,8 @@ graph TD
    * *Rationale:* Essential to prevent users from attempting checkout on expired/taken slots, and coordinates client-server timing. Delivered as a hold-first checkout with a live countdown, sessionStorage-backed payment resume, and graceful expiry handling.
 2. **Unique `merchantOrderId` Generation on Payment Retry** — ✅ Implemented 2026-07-21
    * *Rationale:* Prevents PhonePe API HTTP 400 rejection on payment retries by appending a unique attempt counter suffix to `merchantOrderId`.
+3. **Admin account lifecycle** — Implemented and verified locally 2026-12-12. Venue super admins can invite and resend, and admins can activate, reset a password, and complete a required password change.
+   * *Remaining:* Deploy the coordinated schema and server change, configure the verified Resend sender, and run the authorized live delivery check. See [ADR-013](../adrs/ADR-013-admin-account-lifecycle.md).
 
 ---
 

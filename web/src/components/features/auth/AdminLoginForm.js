@@ -3,9 +3,10 @@
 import { useActionState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFormStatus } from "react-dom";
+import Link from "next/link";
 import { Button, Card, FormField, Input, FormAlert } from "@/components/shared";
 import { signInAdminAction } from "@/lib/actions/auth";
-import { safeNext } from "@/lib/safeNext";
+import { adminDestination } from "@/lib/admin-navigation";
 import { Lock, Mail, Shield } from "lucide-react";
 
 /**
@@ -21,7 +22,7 @@ import { Lock, Mail, Shield } from "lucide-react";
  */
 export function AdminLoginForm() {
   const searchParams = useSearchParams();
-  const next = safeNext(searchParams.get("next"), "/admin/overview");
+  const next = adminDestination(searchParams.get("next"));
   const [state, formAction] = useActionState(signInAdminAction, { success: false, error: "" });
 
   return (
@@ -40,31 +41,36 @@ export function AdminLoginForm() {
         <input type="hidden" name="next" value={next} />
 
         <FormField label="Email" required>
-          <Input
+          {(id) => <Input
+            id={id}
             name="email"
             type="email"
             autoComplete="email"
             icon={Mail}
             placeholder="manager@besanagpur.com"
             required
-          />
+          />}
         </FormField>
 
         <FormField label="Password" required>
-          <Input
+          {(id) => <Input
+            id={id}
             name="password"
             type="password"
             autoComplete="current-password"
             icon={Lock}
             placeholder="Enter password"
             required
-          />
+          />}
         </FormField>
 
         <FormAlert type="error" message={state?.error} />
 
         <SubmitButton />
       </form>
+      <Link href="/admin/forgot-password" className="mt-5 inline-block text-sm font-semibold text-accent underline">
+        Forgot your password?
+      </Link>
     </Card>
   );
 }

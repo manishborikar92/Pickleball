@@ -22,4 +22,6 @@ Use short-lived JWT access tokens plus opaque refresh tokens stored in HTTP-only
 
 ## Consequences
 
+[ADR-013](ADR-013-admin-account-lifecycle.md) adds session authentication method, current credential checks, and transactional revocation on password mutation. Both normal and grace refresh require an active, unexpired parent session.
+
 The API specification and business-logic docs must be updated to replace the old token lifecycle. Frontend route guards must hydrate auth state from backend-backed sessions, not demo cookies. Session tables become part of the launch schema.

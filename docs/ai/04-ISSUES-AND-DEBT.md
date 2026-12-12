@@ -1,5 +1,7 @@
 # 04-ISSUES-AND-DEBT
 
+Admin lifecycle implementation and local validation are complete. Live Resend delivery, ingress log redaction, and the coordinated database rollout remain operational checks. See the [setup guide](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
+
 This document logs active codebase issues, test suite statuses, environment sandbox behaviors, planned refactoring operations, and technical compromises (debt).
 
 ---

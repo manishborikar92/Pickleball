@@ -104,7 +104,12 @@ test('review request waits (releases back to scheduled) when the booking is not 
   const rows = [claimedRow({ id: 'n4', type: NotificationType.REVIEW_REQUEST, bookingStatus: 'confirmed' })];
   const repository = makeRepository({ rows });
   const deliveries = [];
-  const service = createNotificationsService({ repository, transport: makeTransport({ deliveries }), config: baseConfig });
+  const service = createNotificationsService({
+    repository,
+    transport: makeTransport({ deliveries }),
+    config: baseConfig,
+    clock: () => new Date('2026-08-10T03:30:00.000Z'),
+  });
 
   const result = await service.dispatchDueNotifications();
 

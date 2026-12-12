@@ -8,7 +8,7 @@ export const requestLogger = (req, res, next) => {
     const meta = {
       requestId: req.id,
       method: req.method,
-      path: req.originalUrl,
+      path: req.route?.path ? `${req.baseUrl}${req.route.path}` : req.path.split('?')[0],
       statusCode: res.statusCode,
       durationMs: Number(durationMs.toFixed(2)),
       ip: req.ip,

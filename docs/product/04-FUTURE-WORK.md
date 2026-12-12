@@ -6,7 +6,7 @@
 - Complete application domain modules: `auth`, `venues`, `bookings`, `payments`, `users` (wallet), `reviews`, `rewards`, `notifications`.
 - Customer OTP authentication with environment-selected OTP providers.
 - Access tokens, refresh tokens, refresh-token rotation, current-device logout, all-device logout, and session revocation.
-- Admin login foundation using `admin_credentials`, bcrypt password verification, status checks, lockout tracking, and the shared session/token lifecycle.
+- Admin password authentication, venue-scoped invitations, activation, email recovery, and forced password change. Live Resend delivery requires configuration and an approved smoke test.
 - Customer onboarding through `POST /auth/onboarding`.
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
 - Booking availability, hold lock concurrency, waiver, PhonePe payment, wallet credits, reviews, and reward engine APIs.
@@ -22,17 +22,13 @@
 
 - WhatsApp Business API production credentials, approved utility templates (`reminder_t24`, `reminder_t2h`, `review_request`), phone-number ID, and setting `NOTIFICATIONS_TRANSPORT_MODE=live` (~30 days out).
 - Production OTP delivery monitoring and alerting.
-- Production email provider for admin activation and password-reset flows.
+- Verified Resend sender, secrets, scheduler, and an approved live delivery check for admin invitation and recovery email.
 - PhonePe production credentials and live merchant endpoint deployment.
 - Cloudflare R2 credentials and storage provider implementation for court/review images.
 - Production deployment environment, secrets, domains, HTTPS, and backup/restore procedures.
 
 ## Required Future Codebase Updates
 
-- Admin provisioning endpoint and UI (`super_admin` invite flow).
-- Admin activation endpoint backed by email delivery.
-- Admin reset-password request/confirm endpoints backed by email delivery.
-- Admin change-password endpoint and forced-password-change guard.
 - Admin coupon management CRUD API and frontend panel (`/admin/pricing`).
 - Admin dynamic pricing rules CRUD API and frontend panel.
 - Production observability upgrades: structured log sink, uptime checks, error monitoring, audit events, and security alerts.
@@ -41,5 +37,5 @@
 ## Known Residual Risks
 
 - The development database contains the new schema and launch seed data. The first admin account is only created when seed admin environment variables are supplied.
-- Customer auth and admin login are implemented; the remaining admin lifecycle depends on the email/provider slice.
+- Admin lifecycle tests exercise a simulated email transport. See the setup guide for the remaining live delivery and rollout checks.
 - `npm audit` reports moderate vulnerabilities in the current dependency tree; they should be reviewed before production hardening.

@@ -2,7 +2,7 @@ const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|cookie|api[_
 
 const shouldDropKey = (key) => {
   const normalized = key.toLowerCase().replace(/[-_]/g, '');
-  if (normalized === 'accesstoken' || normalized === 'sandboxotp') {
+  if (normalized === 'accesstoken' || normalized === 'sandboxotp' || normalized === 'forcepasswordchange') {
     return false;
   }
   return (

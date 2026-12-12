@@ -130,22 +130,18 @@ Maps a user to a role within a specific venue. A user may hold different roles a
 
 ### `admin_credentials`
 
-Stores email + password credentials for non-customer users (`super_admin`, `manager`, `staff`). Customers never have rows in this table. Admin users never use OTP for login. The two auth systems share the `users` table as the identity root but are entirely separate in credential management.
+Stores email + password credentials for non-customer users (`super_admin`, `manager`, `staff`). The two auth systems share the `users` identity root. Only admin password sessions can use venue admin privileges.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `user_id` | UUID | FK → users.id, UNIQUE, NOT NULL | One credential record per admin user |
-| `email` | VARCHAR(255) | UNIQUE, NOT NULL | Login identifier for the admin panel |
-| `password_hash` | TEXT | NOT NULL | bcrypt hash, cost factor 12. Never logged or stored in plain text. |
-| `status` | VARCHAR(30) | NOT NULL, default 'pending_activation' | Enum: `pending_activation`, `active`, `suspended`, `locked` |
-| `activation_token_hash` | TEXT | | bcrypt hash of the single-use activation token. Cleared after activation. |
-| `activation_token_expires_at` | TIMESTAMPTZ | | Activation links expire after 72 hours |
-| `password_reset_token_hash` | TEXT | | bcrypt hash of the single-use password reset token. Cleared after use. |
-| `password_reset_expires_at` | TIMESTAMPTZ | | Reset links expire after 1 hour |
+| `email` | VARCHAR(255) | UNIQUE, NOT NULL, normalized lowercase | Login identifier for the admin panel |
+| `password_hash` | TEXT | Nullable | bcrypt hash, cost factor 12. An invited account starts without a password. |
+| `status` | AdminStatus | NOT NULL, default 'pending_activation' | `pending_activation` (invited), `active`, `suspended`, `locked` |
 | `failed_login_attempts` | SMALLINT | NOT NULL, default 0 | Reset to 0 on successful login |
 | `locked_until` | TIMESTAMPTZ | | Set when failed attempts reach 10; locked for 30 minutes |
-| `force_password_change` | BOOLEAN | NOT NULL, default false | If true, admin must change password before any protected route is accessible |
+| `force_password_change` | BOOLEAN | NOT NULL, default false | Restricts the admin password session to profile, refresh, password change, and sign out |
 | `last_login_at` | TIMESTAMPTZ | | |
 | `last_login_ip` | INET | | |
 | `password_changed_at` | TIMESTAMPTZ | | Updated on every successful password change |
@@ -161,6 +157,14 @@ active             → (10 failed login attempts)                → locked
 locked             → (30-min lockout expires OR admin resets)  → active
 suspended          → (admin re-activates)                      → active
 ```
+
+### `admin_lifecycle_tokens`
+
+One row per invitation or reset token. The credential UUID foreign key cascades on deletion. The 64-character, purpose-bound SHA-256 digest is unique and indexed. Purpose is `invitation` (72 hours) or `password_reset` (one hour). `created_at`, `expires_at`, `consumed_at`, and `revoked_at` record validity. SQL checks bound expiry and prevent simultaneous consumed and revoked states. A partial unique index allows one unconsumed, unrevoked token per credential and purpose. `issued_by` identifies the invitation actor and supports the per-actor issuance limit.
+
+### `admin_auth_emails`
+
+PostgreSQL outbox for Resend messages and encrypted reset request addresses. The unique nullable token FK links prepared messages. A unique HMAC dedupe key suppresses repeated reset requests in five-minute buckets, and issuance on the credential has a rolling five-minute cooldown. The status and due-time index supports `FOR UPDATE SKIP LOCKED` claims with lease IDs, deadlines, and attempt counts. Encrypted payloads exist only while pending. Terminal states are `accepted`, `failed`, and `cancelled`. Acceptance records the Resend API outcome. The scheduler removes old metadata and expired tokens after a seven-day retention period.
 
 ---
 
@@ -182,6 +186,8 @@ Tracks OTP sends and verification attempts for rate-limiting and audit.
 ---
 
 ### `auth_sessions`
+
+`auth_method` stores `customer_otp` or `admin_password`. The lifecycle migration revokes active legacy sessions with an admin credential or venue admin assignment because earlier sessions did not record how authentication occurred.
 
 Tracks browser/device sessions for refresh-token lifecycle, revocation, audit, and logout-all behavior.
 

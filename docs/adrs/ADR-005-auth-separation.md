@@ -25,6 +25,8 @@ The runtime `hasPermission` methods are kept clean, while deprecated middleware 
 
 ## Consequences
 
+[ADR-013](ADR-013-admin-account-lifecycle.md) requires a password-authenticated session for admin capabilities. The existing venue-role checks still determine authorization at the target venue.
+
 *   **Benefits**:
     *   Simplified dependency chains: down-stream domain modules (like payments) query authorization capabilities without coupling to authentication session management.
     *   Enhanced maintainability: identity parsing rules can evolve (e.g. migrating to OAuth/OpenID Connect) without impacting business role checking logic.

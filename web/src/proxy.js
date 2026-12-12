@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth";
 import { getSetCookieHeader } from "@/lib/httpHeaders";
 import { safeNext } from "@/lib/safeNext";
+import { PUBLIC_ADMIN_PATHS } from "@/lib/admin-navigation";
 
 // ── Cookie helpers (NextResponse context) ──
 
@@ -86,6 +87,9 @@ async function refreshTokens(refreshToken) {
 
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
+  if (PUBLIC_ADMIN_PATHS.has(pathname) && pathname !== "/admin/login") {
+    return NextResponse.next();
+  }
 
   let accessToken = request.cookies.get(COOKIE_NAMES.ACCESS_TOKEN)?.value || "";
   let refreshToken = request.cookies.get(COOKIE_NAMES.REFRESH_TOKEN)?.value || "";
@@ -131,6 +135,9 @@ export async function proxy(request) {
   function redirectWithCookies(url) {
     const response = NextResponse.redirect(url);
     if (tokensRefreshed && newTokens) setTokenCookies(response, newTokens);
+    if (!hasToken && (request.cookies.has(COOKIE_NAMES.ACCESS_TOKEN) || request.cookies.has(COOKIE_NAMES.REFRESH_TOKEN))) {
+      clearAllAuthCookies(response);
+    }
     return response;
   }
 
@@ -146,7 +153,7 @@ export async function proxy(request) {
   if (pathname.startsWith("/admin") && pathname !== "/admin/login" && (!hasToken || !hasAdminRole)) {
     const adminLoginUrl = new URL("/admin/login", request.url);
     adminLoginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(adminLoginUrl);
+    return redirectWithCookies(adminLoginUrl);
   }
 
   // Unboarded customers → onboarding
@@ -178,11 +185,6 @@ export async function proxy(request) {
     if (nextParam) loginUrl.searchParams.set("next", nextParam);
     return NextResponse.redirect(loginUrl);
   }
-  if (pathname === "/admin/login" && hasToken && hasAdminRole) {
-    const target = safeNext(request.nextUrl.searchParams.get("next"), "/admin/overview");
-    return redirectWithCookies(new URL(target, request.url));
-  }
-
   // ── Pass through with updated cookies ──
   // CSP/HSTS/security headers are applied globally in next.config.mjs (a single
   // static, SRI-backed policy — see src/lib/csp.js). The proxy stays focused on

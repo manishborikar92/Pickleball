@@ -5,7 +5,7 @@ import { Card, EmptyState, FormField, Input } from "@/components/shared";
 import { ManagerSurface } from "./ManagerSurface";
 import { SimpleRows } from "./SimpleRows";
 
-export function UsersManager() {
+export function UsersManager({ invitation }) {
   const [query, setQuery] = useState("");
 
   const results = useMemo(
@@ -26,7 +26,8 @@ export function UsersManager() {
       title="Users"
       description="Search by phone and inspect booking history, wallet, and credit activity."
     >
-      <div className="space-y-4 md:space-y-0 md:h-full md:min-h-0 md:overflow-hidden flex flex-col md:gap-4">
+      <div className="space-y-4 md:space-y-0 md:h-full md:min-h-0 md:overflow-y-auto flex flex-col md:gap-4">
+        {invitation}
         <Card className="p-5 sm:p-6 shrink-0">
           <FormField label="Search by phone number">
             <Input

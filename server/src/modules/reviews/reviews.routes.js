@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { authenticate } from '../../middleware/authenticate.middleware.js';
+import { authenticate, requireAdminSession } from '../../middleware/authenticate.middleware.js';
 import { requireOnboarding } from '../../middleware/require-onboarding.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { createReviewsController } from './reviews.controller.js';
@@ -64,6 +64,7 @@ export const createReviewsRouter = ({
   router.patch(
     '/:reviewId',
     authMiddleware,
+    requireAdminSession,
     // Permission check handled in the service layer (needs the review's venueId)
     validate(reviewIdParamsSchema, 'params'),
     validate(updateReviewPublishSchema),

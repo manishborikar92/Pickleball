@@ -13,6 +13,6 @@ export const createDefaultAuthService = ({ config } = {}) => {
   });
 };
 
-export const createDefaultAuthRouter = ({ userService, authService } = {}) => {
-  return createAuthRouter({ authService, userService });
+export const createDefaultAuthRouter = ({ userService, authService, adminLifecycle } = {}) => {
+  return createAuthRouter({ authService, adminLifecycle, userService });
 };

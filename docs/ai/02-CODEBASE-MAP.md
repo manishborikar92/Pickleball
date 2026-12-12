@@ -43,7 +43,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
         ├── app/                   # Next.js Page routes (grouped by domain) — routing/composition only
         │   ├── (marketing)/       # Static/cached public pages (landing, about, terms, privacy, support)
         │   ├── (booking)/         # Dynamic booking flow (venue selection, checkout, confirmation)
-        │   ├── (auth)/            # Auth views (login, onboarding, admin login)
+        │   ├── (auth)/            # Customer auth and admin login, activation, recovery, change password
         │   ├── (dashboard)/       # Customer authenticated views (overview, bookings, wallet, rewards)
         │   └── (admin)/           # Admin dashboards (overview, bookings, schedule, pricing, rewards, courts, users, settings)
         ├── components/            # Reusable UI React components (features, layout, shared, seo)
@@ -64,7 +64,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
 
 ### 2.1 Backend Modules (`server/src/modules/`)
 - **Database Client Layer (`server/src/lib/prisma.js`)**: Configures the connection pool, handles transaction logging, and logs query metrics. *Owner: Database Architect*.
-- **Authentication Module (`server/src/modules/auth/`)**: Handles OTP dispatch via WhatsApp API, credential verification, and JSON Web Token (JWT) session cookies. *Owner: Security Engineer*.
+- **Authentication Module (`server/src/modules/auth/`)**: Handles WhatsApp OTP, admin credential lifecycle, persisted session method, and JWT session cookies. `admin-lifecycle.service.js` owns invitation, recovery, password changes, and the Resend outbox worker. *Owner: Security Engineer*.
 - **User Profile & Wallet Module (`server/src/modules/users/`)**: Manages user onboard states, user profile fields, and wallet ledger logs. *Owner: Core Developer*.
 - **Reviews Module (`server/src/modules/reviews/`)**: Owns all `/reviews` routes — submission for completed bookings, public venue listings with rating summaries, the owner's own-review lookup, and permission-gated moderation. Reviews depend one-way on bookings (eligibility gate) and never the reverse. *Owner: Core Developer*.
 - **Rewards Module (`server/src/modules/rewards/`)**: Owns all `/rewards` routes — customer instance listing and atomic reveal, voucher redemption, mechanism management (`edit_pricing`), and moderation (`manage_bookings`). Its issuance service is injected into the bookings repository so instances are created inside the booking-confirmation transaction (ADR-010). *Owner: Core Developer*.
@@ -111,7 +111,7 @@ This matrix establishes bidirectional mapping between product specifications and
 | :--- | :--- | :--- | :--- | :--- |
 | **Venues & Courts** | `docs/product/01-PROJECT-OVERVIEW.md` | `Venue`, `Court` | `server/src/modules/venues` | `web/src/components/features/admin` |
 | **Customer Auth** | `docs/product/02-BUSINESS-LOGIC.md` | `User`, `OtpRequest` | `server/src/modules/auth` | `web/src/components/features/auth` |
-| **Admin Auth** | `docs/product/02-BUSINESS-LOGIC.md` | `AdminCredential` | `server/src/modules/auth` | `web/src/app/(auth)/admin/login` |
+| **Admin Auth & Lifecycle** | `docs/product/02-BUSINESS-LOGIC.md` | `AdminCredential`, `AdminLifecycleToken`, `AdminAuthEmail`, `AuthSession` | `server/src/modules/auth` | `web/src/app/(auth)/admin` and dashboard `/admin/users` |
 | **Scheduling Engine** | `docs/product/02-BUSINESS-LOGIC.md` | `Schedule`, `ScheduleException` | `server/src/modules/venues` | `web/src/components/features/booking` |
 | **Slot Locking** | `docs/product/02-BUSINESS-LOGIC.md` | `BookingSlot`, `Booking` | `server/src/modules/bookings` | `web/src/app/(booking)/venues/[slug]/book` |
 | **PhonePe Payments**| `docs/integrations/02-PAYMENT-INTEGRATION.md`| `Payment` | `server/src/modules/payments` | `web/src/app/(booking)/booking/redirect` |

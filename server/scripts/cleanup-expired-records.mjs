@@ -2,12 +2,14 @@
 import { buildConfig } from '../src/config/env.js';
 import { disconnectPrisma } from '../src/lib/prisma.js';
 import { createDefaultAuthService } from '../src/modules/auth/index.js';
+import { createAdminLifecycleService } from '../src/modules/auth/admin-lifecycle.service.js';
 import { createDefaultBookingsService } from '../src/modules/bookings/index.js';
 import { createDefaultVenuesService } from '../src/modules/venues/index.js';
 
 const config = buildConfig();
 const venueService = createDefaultVenuesService();
 const authService = createDefaultAuthService({ config });
+const adminLifecycle = createAdminLifecycleService({ config });
 const bookingsService = createDefaultBookingsService({ venueService });
 
 try {
@@ -16,6 +18,8 @@ try {
   console.log(`Deleted ${purgeResult.deletedOtps} expired OTP requests.`);
   console.log(`Deleted ${purgeResult.deletedSessions} revoked sessions.`);
   console.log(`Deleted ${purgeResult.deletedTokens} revoked refresh tokens.`);
+  const { deletedAdminEmails, deletedAdminLifecycleTokens } = await adminLifecycle.purge();
+  console.log(`Deleted ${deletedAdminEmails} old admin email jobs and ${deletedAdminLifecycleTokens} expired lifecycle tokens.`);
 
   // Expire pending booking holds (higher limit for manual backfill).
   const expiredBookings = await bookingsService.expirePendingHolds({
@@ -33,8 +37,7 @@ try {
   console.log(`Swept ${sweptBookings.swept_count} bookings to completed status (updated ${sweptBookings.updated_count} records).`);
 } catch (error) {
   console.error("Error running database cleanup:", error);
-  process.exit(1);
+  process.exitCode = 1;
 } finally {
   await disconnectPrisma();
-  process.exit(0);
 }

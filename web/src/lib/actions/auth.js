@@ -17,7 +17,7 @@ import { verifySession } from "@/lib/dal/session";
 import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
 import { extractCookieValue, resolveRole } from "@/lib/auth";
 import { setSessionCookies, clearSessionCookies } from "@/lib/cookies";
-import { safeNext } from "@/lib/safeNext";
+import { adminDestination, ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-navigation";
 import { phoneSchema, otpSchema, nameSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
 
@@ -160,7 +160,8 @@ async function revokeAndClear() {
 export async function signInAdminAction(_prevState, formData) {
   const email = String(formData?.get("email") || "");
   const password = String(formData?.get("password") || "");
-  const next = safeNext(String(formData?.get("next") || ""), "/admin/overview");
+  const next = adminDestination(formData?.get("next"));
+  let forcePasswordChange = false;
 
   try {
     const { payload, setCookie } = await apiRequest("/api/v1/auth/admin/login", {
@@ -178,13 +179,20 @@ export async function signInAdminAction(_prevState, formData) {
       user: payload.data.user,
       role,
     });
+    forcePasswordChange = payload.data.next_step === "force_password_change";
   } catch (error) {
-    const message = error?.status === 401
+    const messages = {
+      ACCOUNT_LOCKED: "Too many unsuccessful attempts. Wait 30 minutes or reset your password.",
+      ACCOUNT_NOT_ACTIVATED: "Activate your account using the link in your invitation email.",
+      ACCOUNT_SUSPENDED: "This account is suspended. Contact your administrator.",
+      RATE_LIMITED: "Too many sign-in attempts. Please try again shortly.",
+    };
+    const message = messages[error?.code] || (error?.status === 401 || error?.status === 400
       ? "Invalid email or password."
-      : "Unable to sign in right now. Please try again.";
+      : "Unable to sign in right now. Please try again.");
     return { success: false, error: message };
   }
 
   // redirect() throws NEXT_REDIRECT; keep it OUTSIDE the try so it propagates.
-  redirect(next);
+  redirect(forcePasswordChange ? ADMIN_CHANGE_PASSWORD_PATH : next);
 }

@@ -84,22 +84,21 @@ function createMemoryRepository(clock = () => fixedNow) {
       credential.status = 'active';
       return credential;
     },
-    async createSession({ userId, expiresAt, ipAddress, userAgent }) {
+    async withUserLock(_userId, work) {
+      return work(this);
+    },
+    async createSessionWithRefreshToken({ session: record, refreshToken }) {
       const session = {
         id: nextId('session'),
-        userId,
         status: 'active',
-        expiresAt,
-        ipAddress,
-        userAgent,
+        ...record,
       };
+      const token = {
+        id: nextId('refresh'), revokedAt: null, sessionId: session.id, userId: record.userId, ...refreshToken,
+      };
+      refreshTokens.set(token.id, token);
       sessions.set(session.id, session);
-      return session;
-    },
-    async createRefreshToken(record) {
-      const refreshToken = { id: nextId('refresh'), revokedAt: null, ...record };
-      refreshTokens.set(refreshToken.id, refreshToken);
-      return refreshToken;
+      return { ...session, refreshTokens: [token] };
     },
     async rotateRefreshToken({ currentTokenId, nextToken }) {
       const current = refreshTokens.get(currentTokenId);
@@ -121,17 +120,14 @@ function createMemoryRepository(clock = () => fixedNow) {
         session,
       };
     },
-    async revokeRefreshToken({ id, replacedByTokenId = null }) {
-      const token = refreshTokens.get(id);
-      token.revokedAt = fixedNow;
-      token.replacedByTokenId = replacedByTokenId;
-      return token;
-    },
     async revokeSession({ sessionId, reason }) {
       const session = sessions.get(sessionId);
       session.status = 'revoked';
       session.revokedAt = fixedNow;
       session.revokeReason = reason;
+      for (const token of refreshTokens.values()) {
+        if (token.sessionId === sessionId && !token.revokedAt) token.revokedAt = fixedNow;
+      }
       return session;
     },
     async revokeAllUserSessions({ userId, reason }) {
@@ -144,8 +140,9 @@ function createMemoryRepository(clock = () => fixedNow) {
       }
     },
     async getUserAuthContext(userId) {
+      const adminCredential = [...adminCredentials.values()].find((item) => item.user.id === userId);
       const user = [...users.values()].find((item) => item.id === userId)
-        || [...adminCredentials.values()].find((item) => item.user.id === userId)?.user;
+        || (adminCredential && { ...adminCredential.user, adminCredential });
       const context = authContexts.get(userId);
       if (context) {
         return { user, ...context };
@@ -606,7 +603,7 @@ test('refreshSession blocks refresh attempt after session is revoked', async () 
   // Attempt refresh - should fail
   await assert.rejects(
     () => service.refreshSession({ refreshToken: verified.refreshToken.raw }),
-    /Refresh token expired/
+    /Refresh token has been revoked/
   );
 });
 

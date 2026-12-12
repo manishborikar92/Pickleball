@@ -1,7 +1,8 @@
 /* eslint-disable no-console */
 import 'dotenv/config';
 import { getPrisma } from '../src/lib/prisma.js';
-import { createPasswordHash, normalizeIndianPhone } from '../src/modules/auth/auth.utils.js';
+import { createPasswordHash } from '../src/modules/auth/auth.utils.js';
+import { adminLoginSchema } from '../src/modules/auth/auth.validators.js';
 
 const prisma = getPrisma();
 
@@ -148,74 +149,30 @@ async function seedVenue() {
 }
 
 async function seedAdmin(venue) {
-  const args = process.argv.slice(2);
-  const getArg = (flag, defaultValue) => {
-    const index = args.indexOf(flag);
-    if (index !== -1 && args[index + 1]) {
-      return args[index + 1];
+  const email = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_BOOTSTRAP_PASSWORD;
+  if (!email && !password) return;
+  if (adminLoginSchema.validate({ email, password }).error || Buffer.byteLength(password) > 72) {
+    throw new Error('Provide a valid ADMIN_BOOTSTRAP_EMAIL and an ADMIN_BOOTSTRAP_PASSWORD of 8 or more characters and at most 72 bytes');
+  }
+
+  const passwordHash = await createPasswordHash(password);
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended('admin-bootstrap', 0))`;
+    const role = await tx.role.findUniqueOrThrow({ where: { name: 'super_admin' } });
+    if (await tx.venueUserRole.count({ where: { roleId: role.id } })) return false;
+    if (await tx.adminCredential.findUnique({ where: { email } })) {
+      throw new Error('Bootstrap email already belongs to an admin account');
     }
-    return defaultValue;
-  };
-
-  const email = getArg('--email', 'admin@baselinearena.in').trim().toLowerCase();
-  const password = getArg('--password', 'SecurePass123!');
-  const name = getArg('--name', 'Platform Admin');
-  const rawPhone = getArg('--phone', '+919970409410');
-  const phone = normalizeIndianPhone(rawPhone) || null;
-
-  const role = await prisma.role.findUniqueOrThrow({ where: { name: 'super_admin' } });
-  const existingCredential = await prisma.adminCredential.findUnique({ where: { email } });
-  const user = existingCredential
-    ? await prisma.user.update({
-      where: { id: existingCredential.userId },
-      data: {
-        name,
-        phone,
-        isPhoneVerified: Boolean(phone),
-        onboardingCompletedAt: new Date(),
-      },
-    })
-    : await prisma.user.create({
-      data: {
-        name,
-        phone,
-        isPhoneVerified: Boolean(phone),
-        onboardingCompletedAt: new Date(),
-      },
+    const now = new Date();
+    const user = await tx.user.create({ data: { name: 'Platform Admin', onboardingCompletedAt: now } });
+    await tx.adminCredential.create({
+      data: { userId: user.id, email, passwordHash, status: 'active', forcePasswordChange: true, passwordChangedAt: now },
     });
-
-  await prisma.adminCredential.upsert({
-    where: { email },
-    update: {
-      passwordHash: await createPasswordHash(password),
-      status: 'active',
-      forcePasswordChange: false,
-    },
-    create: {
-      userId: user.id,
-      email,
-      passwordHash: await createPasswordHash(password),
-      status: 'active',
-      forcePasswordChange: false,
-    },
+    await tx.venueUserRole.create({ data: { userId: user.id, venueId: venue.id, roleId: role.id } });
+    return true;
   });
-
-  await prisma.venueUserRole.upsert({
-    where: {
-      userId_venueId: {
-        userId: user.id,
-        venueId: venue.id,
-      },
-    },
-    update: { roleId: role.id },
-    create: {
-      userId: user.id,
-      venueId: venue.id,
-      roleId: role.id,
-    },
-  });
-
-  console.log(`Seeded admin user: ${email}`);
+  console.log(created ? 'Initial super admin created. Password change required on sign-in.' : 'Super admin bootstrap skipped.');
 }
 
 async function seedRewardMechanism(venue) {

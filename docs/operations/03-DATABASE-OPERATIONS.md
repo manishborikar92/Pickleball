@@ -123,6 +123,14 @@ If a database uses a private or internal CA, trust is established without compro
 
 ## 4. Database Migrations
 
+### Admin lifecycle migration
+
+`20261212120000_admin_account_lifecycle` creates the credential token and email outbox tables, records session authentication method, and enforces normalized email uniqueness. Preflight checks stop the migration on case-normalized email collisions or populated legacy token digests. Review collisions and retire legacy tokens through an approved data migration before retrying. Existing passwords are preserved.
+
+Take a verified backup and stop older API instances before applying this migration. The obsolete inline token fields are removed, so older Prisma clients cannot use the contracted schema. Start the compatible server after the migration completes, then validate the web login against it. Legacy active sessions attached to an admin credential or venue admin role are revoked, including their refresh tokens. Those users sign in again with a password. Customer-only sessions are retained.
+
+Migration validation uses a disposable PostgreSQL database. The new upgrade test applies the prior migrations to an isolated test schema, checks both preflight failures, and verifies credential preservation and selective revocation. Restore the backup with the matching API version if a schema rollback is necessary.
+
 ### Canonical Migration Architecture
 Canonical Prisma migrations reside in `server/prisma/migrations/`. These files represent the immutable historical record of database schema changes and must **never** be squashed, rebased, or deleted without explicit team alignment.
 

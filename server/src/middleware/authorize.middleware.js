@@ -11,6 +11,9 @@ export const createRequireVenuePermission = ({ authorizationService } = {}) => {
       if (!req.auth?.subject) {
         throw new UnauthorizedError('Authentication required');
       }
+      if (req.auth.authMethod !== 'admin_password') {
+        throw new PermissionDeniedError('Admin password sign-in required', { code: 'ADMIN_SESSION_REQUIRED' });
+      }
 
       if (!authorizationService) {
         throw new ConfigurationError('authorizationService is required for requireVenuePermission');

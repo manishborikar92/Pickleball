@@ -8,6 +8,7 @@ import logger from './utils/logger.js';
 
 // Module factories for the scheduler service graph.
 import { createDefaultAuthService } from './modules/auth/index.js';
+import { createAdminLifecycleService } from './modules/auth/admin-lifecycle.service.js';
 import { createDefaultBookingsService } from './modules/bookings/index.js';
 import { createDefaultPaymentsService } from './modules/payments/index.js';
 import { createDefaultVenuesService } from './modules/venues/index.js';
@@ -66,6 +67,7 @@ export const startServer = async () => {
   // is shared. Services are stateless factories, so duplication is safe.
   const venueService = createDefaultVenuesService();
   const authService = createDefaultAuthService({ config });
+  const adminLifecycle = createAdminLifecycleService({ config });
   const paymentProvider = createPaymentProviderFromEnv(config);
   const bookingsService = createDefaultBookingsService({ config, venueService, paymentProvider });
   const rewardsService = createDefaultRewardsService();
@@ -80,6 +82,8 @@ export const startServer = async () => {
   const scheduler = createScheduler({
     jobs: [
       { name: 'purge-expired-records', execute: () => authService.purgeExpiredRecords() },
+      { name: 'dispatch-admin-auth-email', execute: () => adminLifecycle.dispatch() },
+      { name: 'purge-admin-auth-records', execute: () => adminLifecycle.purge() },
       { name: 'expire-pending-holds', execute: () => bookingsService.expirePendingHolds() },
       { name: 'sweep-completed-bookings', execute: () => bookingsService.sweepCompletedBookings() },
       { name: 'sweep-expired-reward-instances', execute: () => rewardsService.sweepExpiredInstances() },

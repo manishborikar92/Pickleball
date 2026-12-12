@@ -57,6 +57,7 @@ const buildRequest = ({ path, method, operation, apiPrefix = '' }) => {
   const isAuthCallback = 
     (path.endsWith('/auth/otp/verify') && method.toLowerCase() === 'post') ||
     (path.endsWith('/auth/admin/login') && method.toLowerCase() === 'post') ||
+    (path.endsWith('/auth/admin/change-password') && method.toLowerCase() === 'post') ||
     (path.endsWith('/auth/refresh') && method.toLowerCase() === 'post');
 
   const testEvent = isAuthCallback ? [
@@ -164,6 +165,11 @@ export const createPostmanEnvironment = ({
   values: [
     { key: 'baseUrl', value: baseUrl, type: 'default', enabled: true },
     { key: 'accessToken', value: '', type: 'secret', enabled: true },
+    { key: 'adminEmail', value: '', type: 'default', enabled: true },
+    { key: 'venueId', value: '', type: 'default', enabled: true },
+    { key: 'adminPassword', value: '', type: 'secret', enabled: true },
+    { key: 'newAdminPassword', value: '', type: 'secret', enabled: true },
+    { key: 'adminLifecycleToken', value: '', type: 'secret', enabled: true },
   ],
 });
 

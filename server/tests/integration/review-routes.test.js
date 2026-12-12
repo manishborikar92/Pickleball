@@ -11,7 +11,7 @@ const bookingId = '44444444-4444-4444-8444-444444444444';
 const reviewId = '55555555-5555-4555-8555-555555555555';
 
 const authMiddleware = (req, _res, next) => {
-  req.auth = { subject: userId, permissions: ['manage_bookings'] };
+  req.auth = { subject: userId, authMethod: 'admin_password', permissions: ['manage_bookings'] };
   next();
 };
 

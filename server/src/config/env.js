@@ -58,6 +58,10 @@ const envSchema = Joi.object({
 
   // Browser return target for PhonePe payment redirects.
   FRONTEND_BASE_URL: Joi.string().uri().default('http://localhost:3000'),
+  ADMIN_AUTH_EMAIL_MODE: Joi.string().valid('disabled', 'resend').default('disabled'),
+  RESEND_API_KEY: Joi.string().allow('').default(''),
+  ADMIN_AUTH_EMAIL_FROM: Joi.string().email({ tlds: { allow: false } }).allow('').default(''),
+  ADMIN_AUTH_OUTBOX_KEY: Joi.string().hex().length(64).allow('').default(''),
   BOOKING_TAX_RATE: Joi.number().min(0).default(0.00),
 
   // Background scheduler — in-process periodic job runner.
@@ -150,6 +154,20 @@ export const buildConfig = (overrides = {}) => {
     }
   }
 
+  let adminEmailOrigin;
+  if (value.ADMIN_AUTH_EMAIL_MODE === 'resend') {
+    const url = new URL(value.FRONTEND_BASE_URL);
+    if (url.protocol !== 'https:' || url.href !== `${url.origin}/`
+      || !parseCsv(value.ALLOWED_ORIGINS).includes(url.origin)) {
+      throw new Error('Admin email requires FRONTEND_BASE_URL to be a trusted HTTPS origin');
+    }
+    if (!value.DATABASE_ENABLED || !value.RESEND_API_KEY || !value.ADMIN_AUTH_EMAIL_FROM
+      || !value.ADMIN_AUTH_OUTBOX_KEY || value.NODE_ENV === 'test') {
+      throw new Error('Resend mode requires database, sender, API key and outbox key configuration outside test');
+    }
+    adminEmailOrigin = url.origin;
+  }
+
   const config = {
     env: value.NODE_ENV,
     isProduction: value.NODE_ENV === 'production',
@@ -181,6 +199,13 @@ export const buildConfig = (overrides = {}) => {
       audience: value.JWT_AUDIENCE || undefined,
       refreshCookieName: value.REFRESH_COOKIE_NAME,
       refreshCookieDomain: value.REFRESH_COOKIE_DOMAIN || undefined,
+    },
+    adminEmail: {
+      mode: value.ADMIN_AUTH_EMAIL_MODE,
+      origin: adminEmailOrigin,
+      apiKey: value.RESEND_API_KEY,
+      from: value.ADMIN_AUTH_EMAIL_FROM,
+      outboxKey: value.ADMIN_AUTH_OUTBOX_KEY,
     },
     database: {
       enabled: value.DATABASE_ENABLED,

@@ -315,7 +315,7 @@ Protected routes are guarded in two layers: an optimistic edge pass in the proxy
 - Customer session without a name → redirect to `/onboarding?next=[pathname]`.
 - Fail-closed route→permission mapping; denial redirects to the area overview.
 - Deep-linked pages (`/booking/[id]`, `/review/[id]`) render in-page sign-in gates whose login links carry `?next=` instead of redirecting.
-- `force_password_change` flag on an admin → redirect to `/admin/change-password`. *(Planned — ships with the admin email flows.)*
+- `force_password_change` flag on an admin password session → redirect to `/admin/change-password`.
 
 ---
 
@@ -572,7 +572,7 @@ On desktop, the layout switches to a two-column arrangement: date/slot selection
 
 > [!NOTE]
 > **Implementation Status: Planned API Contracts / Not Yet Implemented**
-> The admin login page screen (`/admin/login`) and its underlying endpoint (`POST /auth/admin/login`) are fully implemented and functional. The remaining auth-related screens and pages (`/admin/activate`, `/admin/forgot-password`, `/admin/reset-password`, and `/admin/change-password`) are planned future contracts. They are currently inactive in the backend, awaiting configuration of the production email provider.
+> The admin login, activation, forgot-password, reset-password, and forced-change screens use the backend lifecycle APIs. Live invitation and reset email require Resend configuration.
 
 The admin panel is a separate authenticated surface at `/admin`. It uses credential-based auth entirely independent of the customer OTP flow.
 
@@ -608,14 +608,13 @@ The admin panel is a separate authenticated surface at `/admin`. It uses credent
 
 **Layout:**
 - "Set your password" heading.
-- Display of the email address for the account (fetched from the token lookup).
 - Password input + confirm password input.
-- Password strength indicator.
+- Password length guidance and inline validation.
 - "Activate Account" button.
 
 **Behaviour:**
 - On submit: calls `POST /auth/admin/activate { token, password, password_confirm }`.
-- On success: JWT stored, redirect to `/admin`.
+- On success: show confirmation and a link to admin sign-in.
 - `INVALID_ACTIVATION_TOKEN` → "This activation link has expired or is invalid. Ask your administrator to resend the activation email."
 - `PASSWORD_TOO_WEAK` → Inline validation shown before submit.
 
@@ -630,8 +629,8 @@ The admin panel is a separate authenticated surface at `/admin`. It uses credent
 - Back to login link.
 
 **Behaviour:**
-- Calls `POST /auth/admin/reset-password/request { email }`.
-- Always shows: "If that email is registered, a reset link has been sent." (prevents account enumeration regardless of result).
+- Calls `POST /auth/admin/forgot-password { email }`.
+- Shows a generic acknowledgement for a well-formed request regardless of account existence or email outcome.
 
 ---
 
@@ -642,8 +641,8 @@ The admin panel is a separate authenticated surface at `/admin`. It uses credent
 **Layout:** Identical to the activation page — new password + confirm password inputs.
 
 **Behaviour:**
-- Calls `POST /auth/admin/reset-password/confirm { token, password, password_confirm }`.
-- On success: JWT stored, redirect to `/admin`.
+- Calls `POST /auth/admin/reset-password { token, password, password_confirm }`.
+- On success: show confirmation and a link to admin sign-in with the new password.
 - Expired token → friendly error with link to request a new reset.
 
 ---
@@ -665,7 +664,7 @@ Shown when `next_step: "force_password_change"` is returned after login. All oth
 
 ## 7. Admin Dashboard — Operational Screens
 
-The admin dashboard is a separate authenticated web application (accessible via `/admin`). It is not part of the customer-facing Next.js pages. Access requires a valid admin JWT with the appropriate `venue_user_roles` assignment.
+The admin dashboard is a separate authenticated route group within the Next.js application at `/admin`. Access requires a valid admin password session and the appropriate `venue_user_roles` assignment.
 
 | Screen | Status | Key Functions |
 |---|---|---|
@@ -675,6 +674,6 @@ The admin dashboard is a separate authenticated web application (accessible via 
 | **Pricing Manager** | Launch | Create/edit/deactivate pricing rules; manage coupons |
 | **Courts** | Launch | Edit court details, status (active/maintenance/offline), cover images |
 | **Users** | Launch | Look up customer by phone; view booking history, wallet balance, reward instance history |
-| **Admin Account Management** | Launch | Provision new admin accounts, manage status (activate/suspend/unlock), resend activation, force password reset |
+| **Admin Account Management** | Invitation and resend built | Venue super admins invite and resend from `/admin/users`. Account listing, suspend/unlock controls, and operator-initiated forced resets remain planned. |
 | **Settings** | Launch | Venue-level settings (rollover time, advance window, tax rate) |
 | **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |

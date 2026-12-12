@@ -35,6 +35,23 @@ enum AuthSessionStatus {
   expired
 }
 
+enum AuthMethod {
+  customer_otp
+  admin_password
+}
+
+enum AdminTokenPurpose {
+  invitation
+  password_reset
+}
+
+enum AdminEmailStatus {
+  pending
+  accepted
+  failed
+  cancelled
+}
+
 enum OtpPurpose {
   customer_login
 }
@@ -256,10 +273,6 @@ model AdminCredential {
   email                    String      @unique @db.VarChar(255)
   passwordHash             String?     @map("password_hash")
   status                   AdminStatus @default(pending_activation)
-  activationTokenHash      String?     @map("activation_token_hash")
-  activationTokenExpiresAt DateTime?   @map("activation_token_expires_at") @db.Timestamptz(6)
-  passwordResetTokenHash   String?     @map("password_reset_token_hash")
-  passwordResetExpiresAt   DateTime?   @map("password_reset_expires_at") @db.Timestamptz(6)
   failedLoginAttempts      Int         @default(0) @map("failed_login_attempts") @db.SmallInt
   lockedUntil              DateTime?   @map("locked_until") @db.Timestamptz(6)
   forcePasswordChange      Boolean     @default(false) @map("force_password_change")
@@ -272,9 +285,47 @@ model AdminCredential {
   deletedAt                DateTime?   @map("deleted_at") @db.Timestamptz(6)
   user                     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   creator                  User?       @relation("AdminCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  lifecycleTokens          AdminLifecycleToken[]
 
   @@index([status])
   @@map("admin_credentials")
+}
+
+model AdminLifecycleToken {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  credentialId String           @map("credential_id") @db.Uuid
+  purpose      AdminTokenPurpose
+  issuedBy     String?           @map("issued_by") @db.Uuid
+  digest       String            @unique @db.Char(64)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime          @map("expires_at") @db.Timestamptz(6)
+  consumedAt   DateTime?         @map("consumed_at") @db.Timestamptz(6)
+  revokedAt    DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  credential   AdminCredential   @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  email        AdminAuthEmail?
+
+  @@index([credentialId, purpose])
+  @@index([issuedBy, createdAt])
+  @@index([expiresAt])
+  @@map("admin_lifecycle_tokens")
+}
+
+model AdminAuthEmail {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenId       String?          @unique @map("token_id") @db.Uuid
+  dedupeKey     String?          @unique @map("dedupe_key") @db.VarChar(100)
+  payload       String?
+  status        AdminEmailStatus @default(pending)
+  attempts      Int              @default(0) @db.SmallInt
+  nextAttemptAt DateTime         @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  leaseId       String?          @map("lease_id") @db.Uuid
+  leaseUntil    DateTime?        @map("lease_until") @db.Timestamptz(6)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  token         AdminLifecycleToken? @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+  @@map("admin_auth_emails")
 }
 
 model OtpRequest {
@@ -297,6 +348,7 @@ model AuthSession {
   id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId        String            @map("user_id") @db.Uuid
   status        AuthSessionStatus @default(active)
+  authMethod    AuthMethod        @default(customer_otp) @map("auth_method")
   ipAddress     String?           @map("ip_address") @db.Inet
   userAgent     String?           @map("user_agent")
   lastSeenAt    DateTime          @default(now()) @map("last_seen_at") @db.Timestamptz(6)

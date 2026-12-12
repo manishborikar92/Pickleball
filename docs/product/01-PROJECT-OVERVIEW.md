@@ -19,7 +19,7 @@ This distinction is maintained throughout all documents. Features marked **"Defe
 - Schedule management with daily exceptions
 - Walk-in and admin-block entry
 - Digital waiver and no-cancellation acknowledgment
-- Admin credential-based auth (email + password) with account provisioning, activation, and password reset flows
+- Admin credential-based auth (email + password) with venue-scoped invitations, activation, password recovery, and enforced password changes
 - Reviews (stars + text; no photo upload at launch)
 - Reward Engine (scratch-card overlay auto-presents at confirm; voucher-only prizes with staff redemption — ADR-010)
 - Scheduled Notifications infrastructure (T-24h/T-2h reminders, post-session review requests via PostgreSQL outbox scheduler — ADR-011)

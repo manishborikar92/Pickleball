@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { authenticate } from '../../middleware/authenticate.middleware.js';
+import { authenticate, requireAdminSession } from '../../middleware/authenticate.middleware.js';
 import { requireOnboarding } from '../../middleware/require-onboarding.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { createRewardsController } from './rewards.controller.js';
@@ -64,6 +64,7 @@ export const createRewardsRouter = ({
   router.patch(
     '/mechanisms/:mechanismId',
     authMiddleware,
+    requireAdminSession,
     // Permission check handled in the service layer (needs the mechanism's venueId)
     validate(mechanismIdParamsSchema, 'params'),
     validate(updateMechanismSchema),
@@ -88,6 +89,7 @@ export const createRewardsRouter = ({
   router.patch(
     '/instances/:instanceId/expire',
     authMiddleware,
+    requireAdminSession,
     // Permission check handled in the service layer (needs the instance's venueId)
     validate(instanceIdParamsSchema, 'params'),
     controller.expireInstance
@@ -97,6 +99,7 @@ export const createRewardsRouter = ({
   router.patch(
     '/instances/:instanceId/redeem',
     authMiddleware,
+    requireAdminSession,
     validate(instanceIdParamsSchema, 'params'),
     validate(redeemVoucherSchema),
     controller.redeemVoucher

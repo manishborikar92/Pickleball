@@ -51,7 +51,7 @@ The platform uses **two entirely separate authentication systems** that coexist 
 | Roles | `customer` | `super_admin`, `manager`, `staff` |
 | Login identifier | Phone number | Email address |
 | Credential | WhatsApp OTP | Email + bcrypt password |
-| Account creation | Self-serve (OTP flow) | Admin-provisioned (script or admin panel) |
+| Account creation | Self-serve (OTP flow) | Invitation by a venue super admin. The seed can bootstrap the first super admin. |
 | Entry point | Booking page auth gate | `/admin/login` page |
 | Password reset | Not applicable | Email reset token (no OTP cost) |
 | `admin_credentials` row | Never created | Always required |
@@ -123,24 +123,23 @@ On `POST /auth/otp/verify`:
 ### 2.5 Admin Auth — Credential-Based Flow
 
 > [!NOTE]
-> **Implementation Status: Planned API Contracts / Not Yet Implemented**
-> The core login endpoint (`POST /auth/admin/login`) is fully functional. However, the administrative lifecycle endpoints (`POST /auth/admin/activate`, `POST /auth/admin/reset-password/*`, and `POST /auth/admin/change-password`) are planned future contracts and are not yet implemented in the live backend. They are pending configuration of the production email provider and full integration of the admin panel screens.
+> **Implementation Status:** The lifecycle APIs and screens are built. Live invitation and recovery mail require [Resend configuration](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
 
 #### Account Provisioning
 
-Admin accounts are never self-registered. A super admin creates them via the admin panel or a backend script:
+Admin accounts are invitation-only. A super admin uses the admin panel for a venue they administer:
 
 ```
-POST /admin/accounts { email, name, role_id, venue_id }
-  → Creates users record (name pre-set — no onboarding step for admins)
+POST /auth/admin/invitations { email, name, role, venue_id, resend }
+  → Creates users record with name pre-set
   → Creates admin_credentials record (status = 'pending_activation')
   → Assigns venue_user_roles record
-  → Generates activation_token (raw), stores activation_token_hash (bcrypt)
-  → Sends activation email with link:
+  → Generates an invitation token, stores a purpose-specific SHA-256 digest
+  → Queues a Resend activation email with link:
     https://[domain]/admin/activate?token=[raw_token]
 ```
 
-Activation tokens expire after **72 hours**. If expired, the super admin re-sends activation.
+Activation tokens expire after **72 hours**. A matching pending request returns the existing invitation. Resending after the cooldown or after expiry issues a new link and revokes the previous one.
 
 #### Account Activation (First-Time Password Set)
 
@@ -148,11 +147,11 @@ Activation tokens expire after **72 hours**. If expired, the super admin re-send
 Admin clicks email link → /admin/activate?token=xxx
   → Frontend shows password creation form
   → POST /auth/admin/activate { token, password, password_confirm }
-  → Backend bcrypt-verifies token against activation_token_hash
+  → Backend looks up the invitation digest and checks purpose, state, and expiry
   → If valid and not expired:
-      password_hash set, activation_token_hash cleared
+      password_hash set, invitation consumed, onboarding completed
       status → 'active', force_password_change = false
-      JWT issued → redirect to admin dashboard
+      Admin signs in with the new password
   → If expired: show "Link expired — contact your admin"
 ```
 
@@ -179,25 +178,22 @@ Admin navigates to /admin/login
 
 ```
 Admin clicks "Forgot password" on /admin/login
-  → Enters email → POST /auth/admin/reset-password/request { email }
-  → Backend:
-      Find admin_credentials by email
-      If not found: respond 200 (do not reveal whether email exists — security)
-      If found: generate reset_token (raw), store password_reset_token_hash (bcrypt)
-               set password_reset_expires_at = NOW() + 1 hour
-               Send reset email with link: /admin/reset-password?token=[raw_token]
-  → Always returns 200 with generic message
+  → Enters email → POST /auth/admin/forgot-password { email }
+  → Queues well-formed requests before account lookup and returns a generic 200
+  → Worker checks account eligibility and cooldown
+  → Issues a purpose-specific reset token valid for one hour
+  → Resend email link: /admin/reset-password?token=[raw_token]
 
 Admin clicks email link → /admin/reset-password?token=xxx
-  → Enters new password → POST /auth/admin/reset-password/confirm { token, password, password_confirm }
+  → Enters new password → POST /auth/admin/reset-password { token, password, password_confirm }
   → Backend:
-      Find admin_credentials where reset token hash matches AND expires_at > NOW()
+      Look up the reset token digest and check account eligibility and expiry
       If invalid/expired: 400 INVALID_RESET_TOKEN
       If valid:
-        Set new password_hash, clear reset token fields
+        Set new password_hash, consume the token, revoke outstanding tokens and sessions
         Set password_changed_at = NOW()
         force_password_change = false
-        JWT issued, next_step = "admin_dashboard"
+        Admin signs in with the new password
 ```
 
 **Note:** WhatsApp OTP is never used in the admin password reset flow. Reset is entirely email-based.
@@ -207,13 +203,13 @@ Admin clicks email link → /admin/reset-password?token=xxx
 | Control | Detail |
 |---|---|
 | Password hashing | bcrypt, cost factor 12 |
-| Minimum password length | 8 characters |
-| Rate limiting | 5 login attempts per IP per 15 minutes (Express rate limiter) |
+| Password length | At least 8 characters, up to 72 UTF-8 bytes for new passwords |
+| Rate limiting | 10 login requests per IP per minute, separate lifecycle limits, and database-backed invitation and reset cooldowns |
 | Account lockout | 10 failed attempts → locked for 30 minutes |
-| Token security | Activation and reset tokens stored as bcrypt hashes; raw tokens never persisted |
+| Token security | Separate purpose-bound SHA-256 digests. Encrypted email jobs clear their payload on terminal delivery outcomes. |
 | Token expiry | Activation: 72 hours; Password reset: 1 hour |
-| Force password change | Set on provision; must change before accessing any admin route |
-| Suspension | Immediate effect on new logins; active sessions can be revoked through the session tables |
+| Force password change | The bootstrap account has a temporary password and must change it before using the admin console. Invitation activation sets an initial password and clears the requirement. |
+| Suspension | Suspended credentials fail admin login, refresh, password recovery, and protected session checks. |
 | HTTPS | All admin auth endpoints HTTPS only in production |
 
 #### Account Deactivation / Suspension
@@ -234,7 +230,7 @@ Both customer OTP auth and admin password auth issue the same JWT format:
 { "sub": "<user_id>", "sid": "<session_id>", "exp": <epoch> }
 ```
 
-The `requireAuth` middleware verifies signature, expiry, and identity claims. It does not know or care how the token was obtained. Role and permission data are intentionally not trusted from JWT claims: all authorization resolution comes from the database at request time, while authentication responses serialize the effective role and permissions for clients.
+Authentication verifies the JWT and loads the persisted session. The session records whether it was created by customer OTP or admin password. Admin permissions require an eligible password session and a current venue assignment. Authentication responses expose the effective role and permissions for that session.
 
 ```
 requireAuth:
@@ -265,7 +261,9 @@ requireOnboarding:
 | Landing page, `/venues/[slug]/book`, availability API | | | | Fully public |
 | `POST /auth/otp/*` | | | | Customer OTP |
 | `POST /auth/admin/login` | | | | Admin credential endpoint |
-| `POST /auth/admin/activate`, `reset-password/*` | | | | Token-based only |
+| `POST /auth/admin/activate`, `/auth/admin/reset-password` | | | | Purpose-specific token required |
+| `POST /auth/admin/forgot-password` | | | | Generic acknowledgement for well-formed requests |
+| `POST /auth/admin/invitations` | ✓ | | ✓ | Unrestricted password session and venue `super_admin` role |
 | `/login` page | | | | Redirects away if already authenticated + onboarded |
 | `/onboarding` page | ✓ | | | Redirects away if the completed onboarding state is present |
 | `GET /users/me`, `POST /auth/onboarding` | ✓ | | | Auth but not onboarding required |
@@ -275,7 +273,7 @@ requireOnboarding:
 | `PATCH /users/me` | ✓ | ✓ | | Owner-scoped self-service name update; only `name` is accepted |
 | `/review/[id]` | ✓ | ✓ | | Booking owner also verified |
 | `/admin/login` page | | | | Redirects away if already admin-authenticated |
-| All `/admin/*` routes | ✓ | ✓ | ✓ | Admin only |
+| Ordinary `/admin/*` pages | ✓ | | ✓ | Eligible admin password session with forced change completed |
 
 ### 2.8 Edge Cases
 
@@ -300,13 +298,13 @@ An authenticated customer in the completed onboarding state may open `/dashboard
 Admin users have a `users.phone` if they want one (for future WhatsApp communications), but it is not required and is not used for auth. Admins never go through OTP.
 
 **Customer who later becomes an admin user:**
-Scenario: A user who booked as a customer is later promoted to an admin role. The same `users` record is used. A `admin_credentials` row is created for them. A `venue_user_roles` row is updated to a non-customer role. Their next customer OTP login will return `next_step: "admin_dashboard"` instead of `resume_booking`. They can still access their booking history via customer routes with the same JWT.
+Existing identities can have customer history and admin assignments. Their OTP sessions remain customer-scoped and their password sessions can use the admin console. Invitations create new identities and do not merge accounts by email.
 
 **Admin access to customer-facing routes:**
 Admin users have `onboarding_complete = true` when their provisioned user record contains both the name and completion timestamp. They can therefore also access customer-facing routes (`requireOnboarding` passes). This is by design — admins may need to test the booking flow.
 
 **Force password change blocking:**
-If `admin_credentials.force_password_change = true`, login returns `next_step: "force_password_change"`. The admin panel frontend redirects to the change-password screen. All other admin routes return `403 FORCE_PASSWORD_CHANGE_REQUIRED` until the password is updated.
+If `admin_credentials.force_password_change = true`, admin login and refresh report `next_step: "force_password_change"`. The frontend redirects to the change-password screen. The backend returns `403 FORCE_PASSWORD_CHANGE_REQUIRED` for ordinary protected operations while permitting session profile, refresh, password change, and logout. A successful password change verifies the current password, revokes prior sessions and issues a replacement session before the redirect to `/admin`.
 
 ---
 

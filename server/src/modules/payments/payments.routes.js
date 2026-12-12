@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { authenticate } from '../../middleware/authenticate.middleware.js';
+import { authenticate, requireAdminSession } from '../../middleware/authenticate.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { requireOnboarding } from '../../middleware/require-onboarding.middleware.js';
 import { createPaymentsController } from './payments.controller.js';
@@ -45,8 +45,8 @@ export const createPaymentsRouter = ({
     router.use('/webhooks', createPaymentsWebhookRouter({ bookingsService, reconciliationService, config }));
   }
 
-  router.post('/:paymentId/refund', authMiddleware, validate(paymentIdParamsSchema, 'params'), validate(refundBodySchema, 'body'), controller.refundPayment);
-  router.post('/:paymentId/refund/retry', authMiddleware, validate(paymentIdParamsSchema, 'params'), controller.retryRefund);
+  router.post('/:paymentId/refund', authMiddleware, requireAdminSession, validate(paymentIdParamsSchema, 'params'), validate(refundBodySchema, 'body'), controller.refundPayment);
+  router.post('/:paymentId/refund/retry', authMiddleware, requireAdminSession, validate(paymentIdParamsSchema, 'params'), controller.retryRefund);
 
   return router;
 };

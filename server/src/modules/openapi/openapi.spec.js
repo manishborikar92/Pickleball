@@ -1,3 +1,38 @@
+const lifecyclePassword = { type: 'string', format: 'password', example: '{{newAdminPassword}}' };
+const lifecycleConfirmation = {
+  token: { type: 'string', description: 'Single-use token from the email', example: '{{adminLifecycleToken}}' },
+  password: lifecyclePassword,
+  password_confirm: lifecyclePassword,
+};
+const lifecycleEmail = { type: 'string', format: 'email', example: '{{adminEmail}}' };
+
+const adminLifecycleOperation = ({ summary, description, properties, responses, authorized = false }) => ({
+  tags: ['Auth'],
+  summary,
+  description,
+  ...(authorized ? { security: [{ bearerAuth: [] }] } : {}),
+  requestBody: {
+    required: true,
+    content: {
+      'application/json': {
+        schema: {
+          type: 'object', properties, required: Object.keys(properties).filter((key) => key !== 'resend'),
+        },
+      },
+    },
+  },
+  responses: Object.fromEntries(Object.entries(responses).map(([status, description]) => [
+    status, {
+      description,
+      content: {
+        'application/json': {
+          schema: { $ref: `#/components/schemas/${Number(status) < 400 ? 'ApiSuccess' : 'ApiError'}` },
+        },
+      },
+    },
+  ])),
+});
+
 export const createOpenApiSpec = ({ config } = {}) => {
   const apiPrefix = config?.app?.apiPrefix || '/api/v1';
 
@@ -72,6 +107,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
                   items: { type: 'string', example: 'view_own_bookings' },
                 },
                 onboarding_complete: { type: 'boolean', example: true },
+                force_password_change: { type: 'boolean', description: 'Present for admin password sessions' },
                 is_new_user: { type: 'boolean', example: false },
               },
             },
@@ -86,6 +122,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
             phone: { type: 'string', nullable: true, example: '+919876543210' },
             name: { type: 'string', nullable: true, example: 'Asha Mehta' },
             onboarding_complete: { type: 'boolean', example: true },
+            force_password_change: { type: 'boolean', description: 'Present for admin password sessions' },
             role: { type: 'string', example: 'customer' },
             venue_roles: {
               type: 'array',
@@ -374,8 +411,8 @@ export const createOpenApiSpec = ({ config } = {}) => {
                   type: 'object',
                   required: ['email', 'password'],
                   properties: {
-                    email: { type: 'string', format: 'email', example: 'admin@baselinearena.in' },
-                    password: { type: 'string', format: 'password', example: 'SecurePass123!' },
+                    email: lifecycleEmail,
+                    password: { type: 'string', format: 'password', example: '{{adminPassword}}' },
                   },
                 },
               },
@@ -426,6 +463,65 @@ export const createOpenApiSpec = ({ config } = {}) => {
             },
           },
         },
+      },
+      '/auth/admin/invitations': {
+        post: adminLifecycleOperation({
+          summary: 'Invite an administrator',
+          description: 'Requires a super_admin password session at the requested venue. Creates an invited account and queues a 72-hour link.',
+          properties: {
+            email: lifecycleEmail,
+            name: { type: 'string', example: 'New Administrator' },
+            venue_id: { type: 'string', format: 'uuid', example: '{{venueId}}' },
+            role: { type: 'string', enum: ['staff', 'manager', 'super_admin'], example: 'staff' },
+            resend: { type: 'boolean', example: false },
+          },
+          authorized: true,
+          responses: {
+            200: 'Existing invitation', 201: 'Account created and invitation queued', 202: 'Replacement invitation queued',
+            400: 'Invalid input', 401: 'Invalid session', 403: 'Insufficient privilege or FORCE_PASSWORD_CHANGE_REQUIRED',
+            409: 'EMAIL_ALREADY_EXISTS', 429: 'Rate limited', 503: 'Admin email temporarily unavailable',
+          },
+        }),
+      },
+      '/auth/admin/activate': {
+        post: adminLifecycleOperation({
+          summary: 'Activate an invited admin account',
+          description: 'Consumes a 72-hour invitation token and sets the initial password. Sign in afterward.',
+          properties: lifecycleConfirmation,
+          responses: { 200: 'Account activated', 400: 'INVALID_ACTIVATION_TOKEN or password validation failed', 429: 'Rate limited' },
+        }),
+      },
+      '/auth/admin/forgot-password': {
+        post: adminLifecycleOperation({
+          summary: 'Request an admin password reset link',
+          description: 'Returns the same response for all validly formed addresses. Eligible accounts can receive a one-hour link.',
+          properties: { email: lifecycleEmail },
+          responses: { 200: 'Generic acknowledgement', 400: 'Invalid email format', 429: 'Rate limited', 503: 'Admin email temporarily unavailable' },
+        }),
+      },
+      '/auth/admin/reset-password': {
+        post: adminLifecycleOperation({
+          summary: 'Reset an admin password',
+          description: 'Consumes a one-hour reset token, updates the password, and revokes prior sessions. Sign in afterward.',
+          properties: lifecycleConfirmation,
+          responses: { 200: 'Password reset', 400: 'INVALID_RESET_TOKEN or password validation failed', 429: 'Rate limited' },
+        }),
+      },
+      '/auth/admin/change-password': {
+        post: adminLifecycleOperation({
+          summary: 'Change the signed-in admin password',
+          description: 'Also available to an admin forced to change passwords. Returns a new access token and refresh cookie.',
+          properties: {
+            current_password: { type: 'string', format: 'password', example: '{{adminPassword}}' },
+            new_password: lifecyclePassword,
+            new_password_confirm: lifecyclePassword,
+          },
+          authorized: true,
+          responses: {
+            200: 'Password changed and replacement session issued', 400: 'Invalid current or new password',
+            401: 'Invalid session', 403: 'Admin password session required', 429: 'Rate limited',
+          },
+        }),
       },
       [`/auth/refresh`]: {
         post: {
