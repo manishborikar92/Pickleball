@@ -1,0 +1,187 @@
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
+import logger from '../../utils/logger.js';
+import {
+  formatTime, intervalsOverlap, localDateTimeToUtc, minutesToTimeDate,
+  timeToMinutes, toDateOnly, toDateValue, venueLocalDateTime,
+} from '../bookings/booking-time.js';
+import { calendarAllowsInterval, resolveCourtCalendar } from './venue-calendar.js';
+
+const timeValue = (value) => minutesToTimeDate(timeToMinutes(value));
+const replace = (rows, id, next) => [...rows.filter((row) => row.id !== id), ...(next ? [next] : [])];
+const overlapsWeekday = (a, b) => a.isActive && b.isActive && a.dayOfWeek.some((day) => b.dayOfWeek.includes(day));
+const isTimedBlock = (row) => row.exceptionType === 'blocked';
+
+const serializeSchedule = (row) => ({
+  id: row.id,
+  court_id: row.courtId,
+  day_of_week: row.dayOfWeek,
+  open_time: formatTime(row.openTime),
+  close_time: formatTime(row.closeTime),
+  slot_duration_mins: row.slotDurationMins,
+  is_active: row.isActive,
+});
+
+const serializeException = (row) => ({
+  id: row.id,
+  court_id: row.courtId,
+  exception_date: toDateOnly(row.exceptionDate),
+  exception_type: row.exceptionType,
+  open_time: row.openTime && formatTime(row.openTime),
+  close_time: row.closeTime && formatTime(row.closeTime),
+  reason: row.reason,
+});
+
+const audit = ({ operation, venueId, actorId, requestId, resourceId }) => {
+  logger.info('Admin calendar changed', { operation, venueId, actorId, requestId, resourceId });
+};
+
+const assertFutureDate = (date, today) => {
+  if (date < today) throw new BadRequestError('Past exceptions can only be viewed', { code: 'EXCEPTION_IN_PAST' });
+};
+
+const assertCommitments = ({ rows, schedules, exceptions, nextSchedules, nextExceptions, timezone, now }) => {
+  const calendars = new Map();
+  for (const row of rows) {
+    const date = toDateOnly(row.slotDate);
+    if (localDateTimeToUtc(date, row.slotEndTime, timezone) <= now) continue;
+    const key = `${row.courtId}:${date}`;
+    if (!calendars.has(key)) {
+      const scope = { courtId: row.courtId, date };
+      calendars.set(key, [
+        resolveCourtCalendar({ ...scope, schedules, exceptions }),
+        resolveCourtCalendar({ ...scope, schedules: nextSchedules, exceptions: nextExceptions }),
+      ]);
+    }
+    const [before, after] = calendars.get(key);
+    if (calendarAllowsInterval(before, row.slotStartTime, row.slotEndTime)
+      && !calendarAllowsInterval(after, row.slotStartTime, row.slotEndTime)) {
+      throw new ConflictError('This calendar change conflicts with an existing booking or hold', {
+        code: 'CALENDAR_BOOKING_CONFLICT', booking_id: row.bookingId, court_id: row.courtId,
+        slot_date: date, start_time: formatTime(row.slotStartTime), end_time: formatTime(row.slotEndTime),
+      });
+    }
+  }
+};
+
+export const createAdminCalendarService = ({ repository, clock = () => new Date() }) => {
+  const validateCourt = async (tx, venueId, courtId) => {
+    if (courtId && !await repository.findCourt(tx, venueId, courtId)) {
+      throw new BadRequestError('Select a court at this venue', { code: 'INVALID_COURT' });
+    }
+  };
+
+  return {
+    async listSchedules({ venueId }) {
+      const venue = await repository.listSchedules(venueId);
+      const warnings = venue.schedules.filter((row, index) => venue.schedules.slice(0, index)
+        .some((prior) => prior.courtId === row.courtId && overlapsWeekday(prior, row)));
+      return {
+        venue_id: venue.id, timezone: venue.timezone, rollover_time: formatTime(venue.rolloverTime),
+        today: venueLocalDateTime(clock(), venue.timezone).date,
+        courts: venue.courts, schedules: venue.schedules.map(serializeSchedule),
+        overlapping_schedule_ids: warnings.map(({ id }) => id),
+      };
+    },
+
+    async listExceptions({ venueId, query }) {
+      const { rows, pagination } = await repository.listExceptions(venueId, query);
+      return { rows: rows.map(serializeException), pagination };
+    },
+
+    async saveSchedule({ venueId, actorId, requestId, id, input }) {
+      const saved = await repository.edit(venueId, async (tx, { timezone }) => {
+        const now = clock();
+        const startDate = toDateValue(venueLocalDateTime(now, timezone).date);
+        const all = await repository.findSchedules(tx, venueId, input.court_id);
+        const current = id && all.find((row) => row.id === id);
+        if (id && !current) throw new NotFoundError('Schedule not found');
+        const data = {
+          venueId, courtId: current?.courtId ?? input.court_id,
+          dayOfWeek: [...(input.day_of_week ?? current?.dayOfWeek ?? [])].sort((a, b) => a - b),
+          openTime: input.open_time ? timeValue(input.open_time) : current.openTime,
+          closeTime: input.close_time ? timeValue(input.close_time) : current.closeTime,
+          slotDurationMins: input.slot_duration_mins ?? current?.slotDurationMins ?? 60,
+          isActive: input.is_active ?? current?.isActive ?? true,
+        };
+        await validateCourt(tx, venueId, data.courtId);
+        const windowMins = timeToMinutes(data.closeTime) - timeToMinutes(data.openTime);
+        if (!data.dayOfWeek.length || windowMins <= 0 || (data.isActive && windowMins < data.slotDurationMins)) {
+          throw new BadRequestError('Set closing after opening and leave room for a full slot', { code: 'INVALID_OPERATING_HOURS' });
+        }
+        const schedules = all.filter((row) => row.courtId === data.courtId);
+        if (schedules.some((row) => row.id !== id && overlapsWeekday(row, data))) {
+          throw new ConflictError('This court already has active hours for one or more selected weekdays', { code: 'SCHEDULE_OVERLAP' });
+        }
+        const rows = await repository.findCommitments(tx, venueId, { startDate, courtIds: [data.courtId], now });
+        if (rows.length) {
+          const dates = [...new Set(rows.map((row) => toDateOnly(row.slotDate)))].map(toDateValue);
+          const exceptions = await repository.findExceptions(tx, venueId, startDate, dates);
+          assertCommitments({
+            rows, schedules, exceptions, timezone, now,
+            nextSchedules: replace(schedules, id, { ...data, id }), nextExceptions: exceptions,
+          });
+        }
+        return repository.saveSchedule(tx, id, data);
+      });
+      audit({ operation: id ? 'schedule:update' : 'schedule:create', venueId, actorId, requestId, resourceId: saved.id });
+      return serializeSchedule(saved);
+    },
+
+    async changeException({ venueId, actorId, requestId, id, input, remove = false }) {
+      const saved = await repository.edit(venueId, async (tx, { timezone }) => {
+        const now = clock();
+        const today = venueLocalDateTime(now, timezone).date;
+        const current = id && await repository.findException(tx, venueId, id);
+        if (id && !current) throw new NotFoundError('Exception not found');
+        if (current) assertFutureDate(toDateOnly(current.exceptionDate), today);
+        let data;
+        if (!remove) {
+          const date = input.exception_date ?? toDateOnly(current?.exceptionDate);
+          assertFutureDate(date, today);
+          data = {
+            venueId,
+            courtId: input.court_id === undefined ? current?.courtId ?? null : input.court_id,
+            exceptionDate: toDateValue(date),
+            exceptionType: input.exception_type ?? current?.exceptionType,
+            reason: input.reason === undefined ? current?.reason ?? null : input.reason,
+            openTime: input.open_time ? timeValue(input.open_time) : current?.openTime,
+            closeTime: input.close_time ? timeValue(input.close_time) : current?.closeTime,
+          };
+          await validateCourt(tx, venueId, data.courtId);
+          if (data.exceptionType === 'closed') {
+            if (input.open_time || input.close_time) throw new BadRequestError('A closure has no opening or closing time');
+            data.openTime = null;
+            data.closeTime = null;
+          } else if (!(timeToMinutes(data.openTime) < timeToMinutes(data.closeTime))) {
+            throw new BadRequestError('Enter an end time after the start time', { code: 'INVALID_EXCEPTION_HOURS' });
+          }
+        }
+        const scopes = [current, data].filter(Boolean);
+        const dates = [...new Set(scopes.map((row) => toDateOnly(row.exceptionDate)))].map(toDateValue);
+        const courtIds = scopes.every((row) => row.courtId) ? [...new Set(scopes.map((row) => row.courtId))] : undefined;
+        const exceptions = await repository.findExceptions(tx, venueId, undefined, dates);
+        if (data && exceptions.some((row) => row.id !== id && row.courtId === data.courtId
+          && toDateOnly(row.exceptionDate) === toDateOnly(data.exceptionDate)
+          && isTimedBlock(row) === isTimedBlock(data)
+          && (!isTimedBlock(data) || intervalsOverlap(row.openTime, row.closeTime, data.openTime, data.closeTime)))) {
+          throw new ConflictError('An overlapping exception already exists for this date and scope', { code: 'EXCEPTION_OVERLAP' });
+        }
+        const rows = await repository.findCommitments(tx, venueId, { dates, courtIds, now });
+        if (rows.length) {
+          const schedules = await repository.findSchedules(tx, venueId, courtIds?.length === 1 ? courtIds[0] : undefined);
+          assertCommitments({
+            rows, schedules, exceptions, timezone, now, nextSchedules: schedules,
+            nextExceptions: replace(exceptions, id, data && { ...data, id }),
+          });
+        }
+        if (remove) return repository.deleteException(tx, id);
+        return repository.saveException(tx, id, id ? data : { ...data, createdBy: actorId });
+      });
+      audit({
+        operation: remove ? 'exception:delete' : id ? 'exception:update' : 'exception:create',
+        venueId, actorId, requestId, resourceId: saved.id,
+      });
+      return remove ? null : serializeException(saved);
+    },
+  };
+};

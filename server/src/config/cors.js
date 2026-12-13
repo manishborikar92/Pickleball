@@ -1,5 +1,5 @@
 const DEFAULT_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
-const DEFAULT_HEADERS = ['Content-Type', 'Authorization', 'X-Request-Id'];
+const DEFAULT_HEADERS = ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'];
 
 export const createCorsOptions = (config) => ({
   origin(origin, callback) {

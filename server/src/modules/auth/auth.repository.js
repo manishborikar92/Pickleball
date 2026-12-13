@@ -3,6 +3,7 @@ import { flattenAuthContext } from '../../shared/auth-context.js';
 import { includeUserAuthContext } from '../../shared/auth-includes.js';
 import { isActiveSession, lockAuthUser, revokeSessions } from './session.repository.js';
 import { UnauthorizedError } from '../../utils/api-error.js';
+import { findOrCreatePhoneUser } from '../../shared/phone-user.js';
 
 export const createAuthRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
@@ -35,24 +36,13 @@ export const createAuthRepository = ({ prisma } = {}) => {
   },
 
   async findOrCreateUserByPhone({ phone }) {
-    const existing = await db().user.findUnique({ where: { phone } });
-    if (existing) {
-      const user = existing.isPhoneVerified
-        ? existing
-        : await db().user.update({
-          where: { id: existing.id },
-          data: { isPhoneVerified: true },
-        });
-      return { user, isNewUser: false };
-    }
-
-    const user = await db().user.create({
-      data: {
-        phone,
-        isPhoneVerified: true,
-      },
+    const result = await findOrCreatePhoneUser(db(), { phone, isPhoneVerified: true });
+    if (result.user.deletedAt || result.user.isPhoneVerified) return result;
+    const user = await db().user.update({
+      where: { id: result.user.id },
+      data: { isPhoneVerified: true },
     });
-    return { user, isNewUser: true };
+    return { ...result, user };
   },
 
   async findAdminCredentialByEmail({ email }) {

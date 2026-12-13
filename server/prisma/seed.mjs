@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { getPrisma } from '../src/lib/prisma.js';
 import { createPasswordHash } from '../src/modules/auth/auth.utils.js';
 import { adminLoginSchema } from '../src/modules/auth/auth.validators.js';
+import { withVenueCalendarLock } from '../src/modules/venues/venue-calendar-lock.js';
 
 const prisma = getPrisma();
 
@@ -12,7 +13,7 @@ const permissions = [
   ['edit_schedule', 'Manage schedules and exceptions'],
   ['manage_bookings', 'View and manage venue bookings'],
   ['issue_credits', 'Issue wallet credits'],
-  ['walk_in_entry', 'Create walk-in and admin-block bookings'],
+  ['walk_in_entry', 'Record walk-in bookings and cash payments'],
   ['view_own_bookings', 'View own bookings and wallet'],
   ['manage_venues', 'Manage venue-level settings'],
 ];
@@ -130,20 +131,19 @@ async function seedVenue() {
     await upsertCourt({ venueId: venue.id, name: 'Court 2', displayOrder: 2, amount: 550 }),
   ];
 
-  await prisma.schedule.deleteMany({ where: { venueId: venue.id } });
-  for (const court of courts) {
-    await prisma.schedule.create({
-      data: {
-        venueId: venue.id,
-        courtId: court.id,
-        dayOfWeek: [0, 1, 2, 3, 4, 5, 6],
-        openTime: time('07:00:00'),
-        closeTime: time('23:59:00'),
-        slotDurationMins: 60,
-        isActive: true,
-      },
-    });
-  }
+  await withVenueCalendarLock({ db: prisma, venueId: venue.id, edit: true }, async (tx) => {
+    const existing = await tx.schedule.findMany({ where: { venueId: venue.id }, select: { courtId: true } });
+    const scheduledCourts = new Set(existing.map(({ courtId }) => courtId));
+    await tx.schedule.createMany({ data: courts.filter((court) => !scheduledCourts.has(court.id)).map((court) => ({
+      venueId: venue.id,
+      courtId: court.id,
+      dayOfWeek: [0, 1, 2, 3, 4, 5, 6],
+      openTime: time('07:00:00'),
+      closeTime: time('23:59:00'),
+      slotDurationMins: 60,
+      isActive: true,
+    })) });
+  });
 
   return venue;
 }

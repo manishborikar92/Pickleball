@@ -23,7 +23,8 @@ export function FormField({
   children,
 }) {
   const generatedId = useId();
-  const child = typeof children === "function" ? children(generatedId) : children;
+  const errorId = error ? `${generatedId}-error` : undefined;
+  const child = typeof children === "function" ? children(generatedId, errorId) : children;
 
   return (
     <div className={cn("grid gap-1.5", className)}>
@@ -31,7 +32,7 @@ export function FormField({
         <label htmlFor={typeof children === "function" ? generatedId : undefined} className="text-sm font-bold text-muted flex items-center justify-between">
           <span>
             {label}
-            {required && <span className="ml-1 text-accent">*</span>}
+            {required && <span aria-hidden="true" className="ml-1 text-accent">*</span>}
           </span>
           {description && (
             <span className="text-[10px] font-medium tracking-normal text-muted/60 normal-case sm:text-xs">
@@ -42,7 +43,7 @@ export function FormField({
       )}
       {child}
       {error && (
-        <p className="text-xs font-semibold text-danger" role="alert">
+        <p id={errorId} className="text-xs font-semibold text-danger" role="alert">
           {error}
         </p>
       )}

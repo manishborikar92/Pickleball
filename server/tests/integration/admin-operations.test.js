@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import request from 'supertest';
+import { createAdminOperationsFixture, dateOffset, timeValue } from '../helpers/admin-operations-fixture.js';
+import { toDateValue } from '../../src/modules/bookings/booking-time.js';
+import { createBookingsRepository } from '../../src/modules/bookings/bookings.repository.js';
+import { createAuthRepository } from '../../src/modules/auth/auth.repository.js';
+
+const api = '/api/v1';
+const auth = (call, person) => call.set('Authorization', `Bearer ${person.token}`);
+const mutation = (call, person, key = randomUUID()) => auth(call, person).set('Idempotency-Key', key);
+const layout = { day_of_week: [0, 1, 2, 3, 4, 5, 6], open_time: '00:00', close_time: '23:59', slot_duration_mins: 60 };
+
+test('admin calendar and reservations enforce venue permissions and commit operational state', async (t) => {
+  const fixture = await createAdminOperationsFixture();
+  t.after(() => fixture.cleanUp());
+  const { prisma, venue, today } = fixture;
+  const http = request(fixture.app);
+  const base = `${api}/admin/venues/${venue.id}`;
+  const manager = await fixture.person('manager');
+  const staff = await fixture.person('staff');
+  const customer = await fixture.person(null, 'customer_otp');
+  const court = await fixture.court('Operations Court', { withSchedule: false });
+  const second = await fixture.court('Second Court');
+  const other = await createAdminOperationsFixture({ app: fixture.app });
+  t.after(() => other.cleanUp());
+  const foreignCourt = await other.court('Foreign Court');
+  const foreignSchedule = await prisma.schedule.findFirstOrThrow({ where: { courtId: foreignCourt.id } });
+  const dates = { today, tomorrow: dateOffset(today, 1), later: dateOffset(today, 21) };
+  const selection = (courtId, date, ...starts) => ({ court_ids: [courtId], slot_date: date, slot_start_times: starts });
+  const block = (courtId, date, ...starts) => ({ ...selection(courtId, date, ...starts), reason: 'Maintenance' });
+  const walkIn = () => ({
+    ...selection(court.id, today, '11:00'),
+    player_name: 'Walk-In Player', player_phone: fixture.newPhone(), payment_method: 'cash', amount_paid: 500,
+  });
+  const available = (date) => http.get(`${api}/venues/${venue.id}/availability`).query({ date });
+  const slotsAt = (result, id) => result.body.data.courts.find((row) => row.court_id === id).slots;
+
+  await t.test('calendar writes are scoped, strict and reflected in public availability', async () => {
+    await http.get(`${base}/schedules`).expect(401);
+    await auth(http.get(`${base}/schedules`), customer).expect(403);
+    await auth(http.get(`${base}/schedules`), staff).expect(403);
+    await auth(http.post(`${base}/schedules`), staff).send({ ...layout, court_id: court.id }).expect(403);
+    await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: foreignCourt.id }).expect(400);
+    await auth(http.patch(`${base}/schedules/${foreignSchedule.id}`), manager).send({ slot_duration_mins: 30 }).expect(404);
+    await auth(http.get(`${api}/admin/venues/${other.venue.id}/schedules`), manager).expect(403);
+    await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: court.id, admin: true }).expect(400);
+    const created = await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: court.id }).expect(201);
+    const id = created.body.data.id;
+    await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: court.id }).expect(409);
+    await auth(http.patch(`${base}/schedules/${id}`), manager).send({ close_time: '23:00' }).expect(200);
+    const list = await auth(http.get(`${base}/schedules`), manager).expect(200);
+    assert.equal(list.body.data.schedules.find((row) => row.id === id).close_time, '23:00');
+
+    const exception = { exception_date: dates.tomorrow, exception_type: 'blocked', court_id: court.id, open_time: '11:30', close_time: '12:15' };
+    await auth(http.post(`${base}/exceptions`), manager).send({ ...exception, exception_date: '2026-02-29' }).expect(400);
+    const duplicate = await Promise.all([
+      auth(http.post(`${base}/exceptions`), manager).send(exception),
+      auth(http.post(`${base}/exceptions`), manager).send(exception),
+    ]);
+    assert.deepEqual(duplicate.map(({ status }) => status).sort(), [201, 409]);
+    const exceptionId = duplicate.find(({ status }) => status === 201).body.data.id;
+    const before = slotsAt(await available(dates.tomorrow).expect(200), court.id);
+    assert.equal(before.find((slot) => slot.start_time === '11:00').status, 'blocked');
+    assert.equal(before.find((slot) => slot.start_time === '12:00').status, 'blocked');
+    await auth(http.patch(`${base}/exceptions/${exceptionId}`), manager).send({
+      exception_type: 'modified_hours', open_time: '10:00', close_time: '14:00',
+    }).expect(200);
+    const after = slotsAt(await available(dates.tomorrow).expect(200), court.id);
+    assert.equal(after[0].start_time, '10:00');
+    const exceptions = await auth(http.get(`${base}/exceptions`), manager).query({ from: dates.tomorrow, limit: 1 }).expect(200);
+    assert.equal(exceptions.body.meta.pagination.total, 1);
+    await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).expect(204);
+    await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).expect(404);
+    assert.equal(slotsAt(await available(dates.tomorrow).expect(200), court.id)[0].start_time, '00:00');
+  });
+
+  await t.test('walk-in commits player, slots, cash, and outbox, with replay and no gateway refund', async () => {
+    await prisma.notificationSetting.create({ data: { venueId: venue.id, reviewRequestsEnabled: true } });
+    const input = walkIn();
+    await auth(http.get(`${base}/bookings/availability`), staff).query({ date: today, kind: 'walk_in' }).expect(200);
+    await auth(http.get(`${base}/bookings/availability`), staff).query({ date: dates.tomorrow, kind: 'walk_in' }).expect(400);
+    await auth(http.post(`${base}/bookings/walk-in`), staff).send(input).expect(400);
+    const preview = await auth(http.post(`${base}/bookings/walk-in/price-preview`), staff)
+      .send(selection(court.id, today, '11:00')).expect(200);
+    assert.equal(preview.body.data.price_breakdown.total, 500);
+    const wrong = await mutation(http.post(`${base}/bookings/walk-in`), staff).send({ ...input, amount_paid: 499 }).expect(409);
+    assert.equal(wrong.body.data.code, 'CASH_QUOTE_CHANGED');
+    assert.equal(await prisma.user.count({ where: { phone: input.player_phone } }), 0);
+
+    const key = randomUUID();
+    const writes = await Promise.all([
+      mutation(http.post(`${base}/bookings/walk-in`), staff, key).send(input),
+      mutation(http.post(`${base}/bookings/walk-in`), staff, key).send(input),
+    ]);
+    assert.deepEqual(writes.map(({ status }) => status).sort(), [200, 201]);
+    const id = writes[0].body.data.id;
+    const saved = await prisma.booking.findUniqueOrThrow({
+      where: { id }, include: { slots: true, user: true, payments: true, notifications: true },
+    });
+    assert.equal(saved.createdBy, staff.user.id);
+    assert.equal(saved.user.isPhoneVerified, false);
+    assert.equal(saved.user.onboardingCompletedAt, null);
+    assert.equal(saved.slots[0].status, 'walk_in');
+    assert.equal(saved.payments[0].gateway, 'cash');
+    assert.deepEqual(saved.notifications.map((row) => row.type), ['review_request']);
+    await mutation(http.post(`${base}/bookings/walk-in`), staff, key).send({ ...input, notes: 'Changed' }).expect(409);
+    await auth(http.post(`${api}/payments/${saved.payments[0].id}/refund`), manager).send({ amount: 500 }).expect(409);
+    assert.equal(slotsAt(await available(today).expect(200), court.id).find((slot) => slot.start_time === '11:00').status, 'booked');
+    const closure = await auth(http.post(`${base}/exceptions`), manager).send({ exception_date: today, exception_type: 'closed' }).expect(409);
+    assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
+  });
+
+  await t.test('customer holds, court blocks and calendar edits cannot claim the same court time', async () => {
+    const input = selection(second.id, today, '13:00');
+    const candidates = await Promise.all([
+      auth(http.post(`${api}/bookings/hold`), customer).send({ ...input, venue_id: venue.id }),
+      mutation(http.post(`${base}/bookings/block`), staff).send({ ...input, reason: 'Service' }),
+      mutation(http.post(`${base}/bookings/walk-in`), staff).send({ ...walkIn(), ...input }),
+    ]);
+    assert.deepEqual(candidates.map(({ status }) => status).sort(), [201, 409, 409]);
+    assert.equal(await prisma.bookingSlot.count({ where: { courtId: second.id, slotDate: toDateValue(today), slotStartTime: timeValue('13:00') } }), 1);
+    const exception = { exception_date: dates.tomorrow, exception_type: 'closed', court_id: second.id };
+    const [edit, book] = await Promise.all([
+      auth(http.post(`${base}/exceptions`), manager).send(exception),
+      auth(http.post(`${api}/bookings/hold`), customer).send({ ...selection(second.id, dates.tomorrow, '14:00'), venue_id: venue.id }),
+    ]);
+    assert.deepEqual([edit.status, book.status].sort(), [201, 409]);
+    const longRange = await mutation(http.post(`${base}/bookings/block`), staff).send(block(second.id, dates.later, '14:00')).expect(201);
+    const { id } = longRange.body.data;
+    const saved = await prisma.booking.findUniqueOrThrow({ where: { id }, include: { payments: true, notifications: true, slots: true } });
+    assert.equal(saved.userId, staff.user.id);
+    assert.equal(saved.createdBy, staff.user.id);
+    assert.equal(saved.payments.length + saved.notifications.length, 0);
+    assert.equal(saved.slots[0].status, 'admin_block');
+    await auth(http.get(`${api}/bookings/${id}`), staff).expect(404);
+    const list = await auth(http.get(`${base}/bookings`), staff).query({ court_id: second.id, status: 'admin_block', from: dates.later }).expect(200);
+    assert.deepEqual(list.body.data.map((row) => row.id), [id]);
+  });
+
+  await t.test('an independent connection rejects differently aligned active intervals', async () => {
+    const slotDate = toDateValue(dates.tomorrow);
+    const create = (start, end) => prisma.$transaction(async (tx) => {
+      const slotStartTime = timeValue(start);
+      const slotEndTime = timeValue(end);
+      const booking = await tx.booking.create({ data: {
+        venueId: venue.id, userId: manager.user.id, slotDate, sessionStartTime: slotStartTime, sessionEndTime: slotEndTime,
+        sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1, baseAmount: 0, totalAmount: 0,
+        status: 'admin_block', bookingType: 'admin_block',
+      } });
+      await tx.bookingSlot.create({ data: {
+        bookingId: booking.id, courtId: court.id, slotDate, slotStartTime, slotEndTime, status: 'admin_block', unitPrice: 0,
+      } });
+    });
+    const results = await Promise.allSettled([create('16:00', '17:00'), create('16:30', '17:30')]);
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.match(JSON.stringify(results.find((result) => result.status === 'rejected').reason), /booking_slots_no_overlap|23P01/);
+  });
+
+  await t.test('rollback restores the old hold and all side effects if an admin reservation fails', async () => {
+    const repository = createBookingsRepository({
+      prisma, rewardIssuance: { issueForBooking: async () => { throw new Error('Test reward failure'); } },
+    });
+    const slotDate = toDateValue(today);
+    const slotStartTime = timeValue('16:00');
+    const slotEndTime = timeValue('17:00');
+    const baseBooking = {
+      venueId: venue.id, userId: customer.user.id, slotDate, sessionStartTime: slotStartTime, sessionEndTime: slotEndTime,
+      sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1, baseAmount: 500, totalAmount: 500,
+    };
+    const expired = await prisma.booking.create({ data: {
+      ...baseBooking, expiresAt: new Date(Date.now() - 10000), creditsApplied: 250,
+    } });
+    const slot = { courtId: court.id, slotDate, slotStartTime, slotEndTime, unitPrice: 500 };
+    await prisma.bookingSlot.create({ data: { ...slot, bookingId: expired.id, status: 'pending_payment' } });
+    const phone = fixture.newPhone();
+    await assert.rejects(repository.withReservation(venue.id, (tx) => repository.createAdminReservation({
+      tx, booking: { ...baseBooking, status: 'walk_in', bookingType: 'walk_in' },
+      slotUnits: [{ ...slot, status: 'walk_in' }], player: { name: 'Rollback Player', phone }, currency: 'INR', now: new Date(),
+    })), /Test reward failure/);
+    assert.equal(await prisma.user.count({ where: { phone } }), 0);
+    assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: expired.id } })).status, 'pending_payment');
+    assert.equal(await prisma.walletTransaction.count({ where: { bookingId: expired.id } }), 0);
+    assert.equal(await prisma.bookingSlot.count({ where: { courtId: court.id, slotDate, slotStartTime } }), 1);
+    await mutation(http.post(`${base}/bookings/block`), staff).send(block(court.id, today, '16:00')).expect(201);
+    assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: expired.id } })).status, 'expired');
+    assert.equal(await prisma.walletTransaction.count({ where: { bookingId: expired.id } }), 1);
+  });
+
+  await t.test('a late sandbox payment racing an admin block never resurrects the hold or duplicates a credit', async () => {
+    const payer = await fixture.person(null, 'customer_otp');
+    await prisma.user.update({ where: { id: payer.user.id }, data: { walletCredits: 250 } });
+    const checkout = { ...selection(court.id, today, '18:00'), venue_id: venue.id };
+    const hold = await auth(http.post(`${api}/bookings/hold`), payer).send(checkout).expect(201);
+    const bookingId = hold.body.data.booking_id;
+    await auth(http.post(`${api}/bookings/${bookingId}/waiver`), payer).send({
+      time_acknowledged: true, policy_accepted: true,
+    }).expect(200);
+    await auth(http.post(`${api}/bookings/${bookingId}/initiate-payment`), payer).send({ use_wallet_credits: true }).expect(200);
+    const payment = await prisma.payment.findFirstOrThrow({ where: { bookingId, gateway: 'sandbox' } });
+    await prisma.booking.update({ where: { id: bookingId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const repository = createBookingsRepository({ prisma });
+    const paid = repository.confirmProviderPayment({ bookingId, paymentId: payment.id, now: new Date(), payload: {} });
+    const blocked = mutation(http.post(`${base}/bookings/block`), staff).send(block(court.id, today, '18:00')).expect(201);
+    await Promise.all([paid, blocked]);
+    await Promise.all([repository.restoreWalletCredits({ bookingId }), repository.restoreWalletCredits({ bookingId })]);
+    const stored = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { payments: true, slots: true } });
+    assert.equal(stored.status, 'expired');
+    assert.equal(stored.slots[0].status, 'expired');
+    assert.equal(stored.payments[0].status, 'success');
+    assert.equal(Number(stored.creditsApplied), 0);
+    assert.equal(await prisma.walletTransaction.count({ where: { bookingId, type: 'credit_issued' } }), 1);
+  });
+
+  await t.test('an OTP identity created concurrently with a walk-in resolves to the same player', async () => {
+    const phone = fixture.newPhone();
+    const creates = await Promise.all([
+      createAuthRepository({ prisma }).findOrCreateUserByPhone({ phone }),
+      mutation(http.post(`${base}/bookings/walk-in`), staff).send({
+        ...selection(court.id, today, '19:00'), player_phone: phone, player_name: 'Shared Player',
+        payment_method: 'cash', amount_paid: 500,
+      }).expect(201),
+    ]);
+    const [otp, walkInBooking] = creates;
+    assert.equal(await prisma.user.count({ where: { phone } }), 1);
+    assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: walkInBooking.body.data.id } })).userId, otp.user.id);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { phone } })).isPhoneVerified, true);
+  });
+});

@@ -39,7 +39,7 @@ const BOOKING_COLUMNS = [
     key: "status",
     label: "Status",
     filterable: true,
-    filterOptions: ["confirmed", "completed", "cancelled"],
+    filterOptions: ["confirmed", "walk_in", "completed", "cancelled"],
     render: (val) => <StatusBadge value={val} />,
   },
   {
@@ -125,7 +125,8 @@ const TRANSACTION_COLUMNS = [
 /* ── Main View Components ────────────────────────── */
 
 export function DashboardOverview({ bookings = [], wallet }) {
-  const upcoming = bookings.filter((booking) => booking.status === "confirmed").slice(0, 4);
+  const confirmedSessions = bookings.filter(({ status }) => status === "confirmed" || status === "walk_in");
+  const upcoming = confirmedSessions.slice(0, 4);
 
   const table = useTable(upcoming, {
     columns: BOOKING_COLUMNS,
@@ -145,7 +146,7 @@ export function DashboardOverview({ bookings = [], wallet }) {
       </div>
       
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 shrink-0">
-        <Metric label="Upcoming" value={String(bookings.filter((booking) => booking.status === "confirmed").length)} />
+        <Metric label="Upcoming" value={String(confirmedSessions.length)} />
         <Metric label="Wallet Credits" value={formatCurrency(wallet.balance)} />
         <Metric label="Past Sessions" value={String(bookings.filter((booking) => booking.status === "completed").length)} className="sm:col-span-2 lg:col-span-1" />
       </div>

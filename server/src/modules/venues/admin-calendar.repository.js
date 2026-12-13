@@ -1,0 +1,95 @@
+import { getPrisma } from '../../lib/prisma.js';
+import { NotFoundError } from '../../utils/api-error.js';
+import { buildPagination } from '../../utils/pagination.js';
+import { toDateValue } from '../bookings/booking-time.js';
+import { withVenueCalendarLock } from './venue-calendar-lock.js';
+
+const courtOrder = [{ displayOrder: 'asc' }, { id: 'asc' }];
+const exceptionOrder = [{ exceptionDate: 'asc' }, { id: 'asc' }];
+
+export const createAdminCalendarRepository = ({ prisma } = {}) => {
+  const db = () => prisma || getPrisma();
+
+  return {
+    async listSchedules(venueId) {
+      const venue = await db().venue.findFirst({
+        where: { id: venueId, isActive: true, deletedAt: null },
+        select: {
+          id: true, timezone: true, rolloverTime: true,
+          courts: { where: { deletedAt: null }, select: { id: true, name: true, status: true }, orderBy: courtOrder },
+          schedules: { orderBy: [{ courtId: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] },
+        },
+      });
+      if (!venue) throw new NotFoundError('Venue not found');
+      return venue;
+    },
+
+    async listExceptions(venueId, query) {
+      const { skip, limit } = buildPagination(query);
+      const where = {
+        venueId,
+        venue: { isActive: true, deletedAt: null },
+        ...(query.court_id ? { courtId: query.court_id } : {}),
+        ...(query.from || query.to ? { exceptionDate: {
+          ...(query.from ? { gte: toDateValue(query.from) } : {}),
+          ...(query.to ? { lte: toDateValue(query.to) } : {}),
+        } } : {}),
+      };
+      const [rows, total] = await Promise.all([
+        db().scheduleException.findMany({ where, skip, take: limit, orderBy: exceptionOrder }),
+        db().scheduleException.count({ where }),
+      ]);
+      return { rows, pagination: buildPagination(query, total).pagination };
+    },
+
+    edit(venueId, work) {
+      return withVenueCalendarLock({ db: db(), venueId, edit: true }, work);
+    },
+
+    findCourt(tx, venueId, id) {
+      return tx.court.findFirst({ where: { id, venueId, deletedAt: null }, select: { id: true } });
+    },
+
+    findSchedules(tx, venueId, courtId) {
+      return tx.schedule.findMany({ where: { venueId, ...(courtId ? { courtId } : {}) } });
+    },
+
+    findException(tx, venueId, id) {
+      return tx.scheduleException.findFirst({ where: { id, venueId } });
+    },
+
+    findExceptions(tx, venueId, startDate, dates) {
+      return tx.scheduleException.findMany({
+        where: { venueId, exceptionDate: dates ? { in: dates } : { gte: startDate } },
+      });
+    },
+
+    findCommitments(tx, venueId, { startDate, dates, courtIds, now }) {
+      return tx.bookingSlot.findMany({
+        where: {
+          slotDate: dates ? { in: dates } : { gte: startDate },
+          ...(courtIds ? { courtId: { in: courtIds } } : {}),
+          booking: { venueId },
+          OR: [
+            { status: { in: ['confirmed', 'walk_in'] } },
+            { status: 'pending_payment', booking: { OR: [{ expiresAt: { gt: now } }, { expiresAt: null }] } },
+          ],
+        },
+        select: { bookingId: true, courtId: true, slotDate: true, slotStartTime: true, slotEndTime: true },
+        orderBy: [{ slotDate: 'asc' }, { slotStartTime: 'asc' }, { id: 'asc' }],
+      });
+    },
+
+    saveSchedule(tx, id, data) {
+      return id ? tx.schedule.update({ where: { id }, data }) : tx.schedule.create({ data });
+    },
+
+    saveException(tx, id, data) {
+      return id ? tx.scheduleException.update({ where: { id }, data }) : tx.scheduleException.create({ data });
+    },
+
+    deleteException(tx, id) {
+      return tx.scheduleException.delete({ where: { id } });
+    },
+  };
+};

@@ -1,0 +1,25 @@
+# ADR-014: Calendar and reservation consistency
+
+## Status
+
+Approved on 2026-12-13.
+
+## Context
+
+Operators can change hours, change slot duration, and apply daily exceptions while customers reserve courts. After regridding, a new slot can intersect an existing reservation even when its start time differs. A schedule edit can also race with a reservation that was validated on the old grid.
+
+## Decision
+
+- Venues owns the effective calendar. Bookings owns reservation, payment, and slot state. The admin API nests both domains beneath `/admin/venues/:venueId` and resolves each operation against that venue's permission.
+- Keep the partial unique index from ADR-004. Add a partial GiST exclusion constraint for half-open date-and-time intervals on the same court. The same occupying statuses participate in both guards.
+- Take a shared venue row lock at the beginning of reservation writes. Calendar edits take a conflicting row lock on that venue. Validate the latest calendar inside the transaction and keep payment-provider and notification transport calls outside it. Protect booking state transitions separately with a booking row lock.
+- Use the booking ledger and confirmation hooks for walk-ins. Store a successful cash payment, issue eligible rewards, and enqueue enabled notifications in the reservation transaction. An administrative block has zero value and no payment or customer side effects.
+- Use a venue- and actor-scoped request key and fingerprint to make admin booking creation replayable. A booking's stored interval is authoritative across schedule edits.
+
+## Alternatives considered
+
+Exact-start uniqueness alone leaves shifted overlaps unprotected. A venue-wide exclusive lock for every reservation would serialize unrelated court selections. The selected approach permits concurrent reservation transactions while PostgreSQL arbitrates overlaps.
+
+## Consequences
+
+The migration needs `btree_gist` and a preflight for existing overlaps. Calendar mutations serialize within a venue. The transactional read may be briefly delayed when an operator edits the calendar. See the [database operations guide](../operations/03-DATABASE-OPERATIONS.md#admin-booking-calendar-migration).

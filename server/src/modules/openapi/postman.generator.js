@@ -15,18 +15,26 @@ const extractPathVariables = (path) => {
   }));
 };
 
-const pathToUrl = (path, apiPrefix = '') => {
+const pathToUrl = (path, apiPrefix = '', parameters = []) => {
   const isRoot = path === '/';
   const prefix = isRoot ? '' : apiPrefix;
   const cleanPath = path.replace(/\{([^}]+)\}/g, ':$1');
   const hasPrefix = prefix && cleanPath.startsWith(prefix);
   const fullPath = hasPrefix ? cleanPath : `${prefix}${cleanPath}`;
-  const variables = extractPathVariables(path);
+  const variables = extractPathVariables(path)?.map((variable) => {
+    const example = parameters.find(({ name, in: location }) => location === 'path' && name === variable.key)?.schema?.example;
+    return typeof example === 'string' && example.startsWith('{{') ? { ...variable, value: example } : variable;
+  });
+  const query = parameters.filter(({ in: location, required }) => location === 'query' && required).map((parameter) => ({
+    key: parameter.name, value: parameter.example,
+  })).filter(({ value }) => typeof value === 'string');
+  const queryString = query.map(({ key, value }) => `${key}=${value}`).join('&');
   return {
-    raw: `{{baseUrl}}${fullPath}`,
+    raw: `{{baseUrl}}${fullPath}${queryString ? `?${queryString}` : ''}`,
     host: ['{{baseUrl}}'],
     path: fullPath.replace(/^\//, '').split('/'),
     ...(variables ? { variable: variables } : {}),
+    ...(query.length ? { query } : {}),
   };
 };
 
@@ -52,6 +60,8 @@ const buildBody = (operation) => {
 
 const buildRequest = ({ path, method, operation, apiPrefix = '' }) => {
   const body = buildBody(operation);
+  const headers = operation.parameters?.filter(({ in: location, required }) => location === 'header' && required)
+    .map(({ name, schema }) => ({ key: name, value: schema?.example ?? '', type: 'text' })) || [];
   
   // Automatic extraction of JWT access token upon successful auth callback
   const isAuthCallback = 
@@ -82,14 +92,14 @@ const buildRequest = ({ path, method, operation, apiPrefix = '' }) => {
     name: operation.summary || `${method.toUpperCase()} ${path}`,
     request: {
       method: method.toUpperCase(),
-      header: body ? [
+      header: [...(body ? [
         {
           key: 'Content-Type',
           value: 'application/json',
           type: 'text',
         },
-      ] : [],
-      url: pathToUrl(path, apiPrefix),
+      ] : []), ...headers],
+      url: pathToUrl(path, apiPrefix, operation.parameters),
       ...(body ? { body } : {}),
       ...(operation.security?.some((item) => item.bearerAuth) ? {
         auth: {
@@ -167,6 +177,11 @@ export const createPostmanEnvironment = ({
     { key: 'accessToken', value: '', type: 'secret', enabled: true },
     { key: 'adminEmail', value: '', type: 'default', enabled: true },
     { key: 'venueId', value: '', type: 'default', enabled: true },
+    { key: 'courtId', value: '', type: 'default', enabled: true },
+    { key: 'scheduleId', value: '', type: 'default', enabled: true },
+    { key: 'exceptionId', value: '', type: 'default', enabled: true },
+    { key: 'slotDate', value: '', type: 'default', enabled: true },
+    { key: 'idempotencyKey', value: '', type: 'default', enabled: true },
     { key: 'adminPassword', value: '', type: 'secret', enabled: true },
     { key: 'newAdminPassword', value: '', type: 'secret', enabled: true },
     { key: 'adminLifecycleToken', value: '', type: 'secret', enabled: true },

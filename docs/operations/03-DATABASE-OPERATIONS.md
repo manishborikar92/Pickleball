@@ -131,6 +131,27 @@ Take a verified backup and stop older API instances before applying this migrati
 
 Migration validation uses a disposable PostgreSQL database. The new upgrade test applies the prior migrations to an isolated test schema, checks both preflight failures, and verifies credential preservation and selective revocation. Restore the backup with the matching API version if a schema rollback is necessary.
 
+### Admin booking calendar migration
+
+`20261213120000_admin_booking_calendar` adds the `cash` gateway enum value, admin booking creator and replay metadata, and the partial `booking_slots_no_overlap` GiST exclusion constraint. Existing booking records retain their IDs, times, and amounts. Schedule and exception rows retain their existing structure.
+
+1. Verify a restorable backup and that the migration role can install the `btree_gist` extension in `public`. Check existing installations for an extension in a different schema.
+2. Reserve a write maintenance window for the GiST constraint build. Stop old API writers before running `prisma migrate deploy`.
+3. Before deploying, compare active intervals as shown below. Investigate any pairs through the existing booking and payment reconciliation workflows, including expired pending holds. Preserve financial and booking history while resolving the conflicts. The migration aborts if any pair remains.
+
+```sql
+SELECT a.court_id, a.slot_date, a.booking_id, b.booking_id AS overlapping_booking_id
+FROM booking_slots a
+JOIN booking_slots b ON b.court_id = a.court_id AND b.slot_date = a.slot_date
+  AND b.id > a.id
+  AND a.slot_start_time < b.slot_end_time AND b.slot_start_time < a.slot_end_time
+WHERE a.status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block')
+  AND b.status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block');
+```
+
+4. Generate the matching Prisma client, start the compatible API, deploy the web UI, and verify an hours edit, an exception, a walk-in and a court block. Check public availability and the structured admin mutation logs.
+5. For application rollback, disable admin writes and keep an API that recognizes cash rows when they exist. Validate any downgrade against a copy of the migrated database before restoring a backup or applying a corrective migration.
+
 ### Canonical Migration Architecture
 Canonical Prisma migrations reside in `server/prisma/migrations/`. These files represent the immutable historical record of database schema changes and must **never** be squashed, rebased, or deleted without explicit team alignment.
 

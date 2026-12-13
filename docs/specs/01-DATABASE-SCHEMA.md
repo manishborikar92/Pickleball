@@ -243,7 +243,7 @@ Defines the standard operating hours (template) per court.
 | `day_of_week` | SMALLINT[] | NOT NULL | 0=Sun … 6=Sat |
 | `open_time` | TIME | NOT NULL | e.g., 06:00 |
 | `close_time` | TIME | NOT NULL | e.g., 22:00 |
-| `slot_duration_mins` | SMALLINT | NOT NULL, default 60 | 60, 90, or 120 |
+| `slot_duration_mins` | SMALLINT | NOT NULL, default 60 | 30, 60, 90, or 120 |
 | `is_active` | BOOLEAN | NOT NULL, default true | |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
@@ -263,8 +263,8 @@ Daily overrides that paint over the standard schedule for a specific date.
 | `court_id` | UUID | FK → courts.id | NULL means applies to all courts at venue |
 | `exception_date` | DATE | NOT NULL | |
 | `exception_type` | VARCHAR(20) | NOT NULL | Enum: closed, modified_hours, blocked |
-| `open_time` | TIME | | Used when type = modified_hours |
-| `close_time` | TIME | | Used when type = modified_hours |
+| `open_time` | TIME | | Start of modified hours or a timed block |
+| `close_time` | TIME | | End of modified hours or a timed block |
 | `reason` | TEXT | | Admin note (e.g., "Tournament") |
 | `created_by` | UUID | FK → users.id | |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
@@ -376,7 +376,10 @@ The parent transaction record. One booking covers a contiguous time session acro
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `venue_id` | UUID | FK → venues.id, NOT NULL | |
-| `user_id` | UUID | FK → users.id, NOT NULL | Always set at hold time; no anonymous bookings |
+| `user_id` | UUID | FK → users.id, NOT NULL | Customer on a reservation or internal operator on an admin block |
+| `created_by` | UUID | FK → users.id, nullable | Authenticated operator for administrative bookings |
+| `request_key` | UUID | nullable | Admin submission key, unique within venue and actor when set |
+| `request_fingerprint` | CHAR(64) | nullable | SHA-256 of the normalized admin submission for replay checks |
 | `slot_date` | DATE | NOT NULL | All booking_slots in this booking share this date |
 | `session_start_time` | TIME | NOT NULL | Earliest slot start across all courts |
 | `session_end_time` | TIME | NOT NULL | Latest slot end across all courts |
@@ -444,7 +447,7 @@ ON booking_slots (court_id, slot_date, slot_start_time)
 WHERE status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block');
 ```
 
-This partial unique index constraint is evaluated atomically during slot hold creation. When concurrent inserts for the same slot run inside a database transaction, PostgreSQL rejects the second insertion, throwing a unique constraint violation. The service layer catches this error and maps it to a structured selection conflict.
+The index is retained. The partial GiST exclusion constraint `booking_slots_no_overlap` also rejects intersecting half-open intervals on the same court for these statuses, including overlapping slots with different start times. PostgreSQL evaluates both guards atomically and the service maps violations to selection conflicts. Adjacent intervals can coexist.
 
 ---
 
@@ -456,13 +459,13 @@ One record per payment attempt. A single booking may have multiple `payments` re
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `booking_id` | UUID | FK → bookings.id, NOT NULL | |
-| `gateway` | VARCHAR(50) | NOT NULL, default 'phonepe' | Enum: phonepe, wallet |
-| `merchant_order_id` | VARCHAR(255) | UNIQUE | Exact PhonePe correlation key. Every gateway attempt receives a new 34-character `PP-<booking-prefix>-<64-bit-entropy>` value; NULL for wallet-only payments |
+| `gateway` | PaymentGateway | NOT NULL, default 'phonepe' | Enum: phonepe, wallet, sandbox, cash |
+| `merchant_order_id` | VARCHAR(255) | UNIQUE | Exact gateway correlation key. Every PhonePe attempt receives a new 34-character `PP-<booking-prefix>-<64-bit-entropy>` value. Cash and wallet-only rows use NULL. |
 | `gateway_order_id` | VARCHAR(255) | | PhonePe's internal `orderId` (e.g., `OMO...`); filled from webhook |
 | `gateway_payment_id` | VARCHAR(255) | | PhonePe `transactionId` from `paymentDetails[0]`; filled on success |
 | `upi_vpa` | VARCHAR(255) | | UPI VPA used (e.g., `user@ybl`); filled from webhook `splitInstruments` |
-| `payment_mode` | VARCHAR(30) | | `UPI_INTENT`, `UPI_COLLECT`, or `UPI_QR`; filled from webhook |
-| `amount` | NUMERIC(10,2) | NOT NULL | Amount sent to PhonePe in INR. 0.00 for wallet-only |
+| `payment_mode` | VARCHAR(30) | | Gateway mode from the webhook, or `cash` for a walk-in |
+| `amount` | NUMERIC(10,2) | NOT NULL | Amount sent to the provider or received as cash. Wallet-only rows use 0.00. |
 | `currency` | CHAR(3) | NOT NULL, default 'INR' | |
 | `status` | VARCHAR(20) | NOT NULL, default 'initiated' | Enum: initiated, success, failed, refund_pending, refunded, refund_failed |
 | `webhook_received_at` | TIMESTAMPTZ | | Timestamp of first webhook receipt |

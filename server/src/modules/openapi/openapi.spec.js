@@ -1,3 +1,5 @@
+import { adminOperationsPaths } from './admin-operations.spec.js';
+
 const lifecyclePassword = { type: 'string', format: 'password', example: '{{newAdminPassword}}' };
 const lifecycleConfirmation = {
   token: { type: 'string', description: 'Single-use token from the email', example: '{{adminLifecycleToken}}' },
@@ -133,6 +135,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
                   venue_id: { type: 'string', example: 'venue-1' },
                   venue_name: { type: 'string', example: 'Baseline Arena Besa' },
                   role: { type: 'string', example: 'manager' },
+                  permissions: { type: 'array', items: { type: 'string' }, example: ['edit_schedule', 'manage_bookings'] },
                 },
               },
             },
@@ -204,6 +207,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
       },
     },
     paths: {
+      ...adminOperationsPaths,
       '/': {
         get: {
           tags: ['Meta'],

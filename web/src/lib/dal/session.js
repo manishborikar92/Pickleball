@@ -32,7 +32,7 @@ import { ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-navigation";
  * @property {SessionUser} user
  * @property {string} role                 - Effective role returned by /users/me.
  * @property {string[]} permissions        - Permission keys from /users/me.
- * @property {Array<{venueId: string, venueName: string, role: string}>} venueRoles
+ * @property {Array<{venueId: string, venueName: string, role: string, permissions: string[]}>} venueRoles
  * @property {boolean} forcePasswordChange
  */
 
@@ -72,6 +72,7 @@ export const verifySession = cache(async function verifySession() {
       venueId: entry.venue_id,
       venueName: entry.venue_name,
       role: entry.role,
+      permissions: Array.isArray(entry.permissions) ? entry.permissions : [],
     }));
     const permissions = Array.isArray(data.permissions) ? data.permissions : [];
 
@@ -114,12 +115,13 @@ export async function requireUser(pathname) {
     redirect(ADMIN_CHANGE_PASSWORD_PATH);
   }
 
-  // Onboarding gate for customers who have not set a name yet.
-  if (session.role === CUSTOMER_ROLE && !session.user.name) {
+  // A walk-in profile may already have a name before the player completes onboarding.
+  const needsOnboarding = session.role === CUSTOMER_ROLE && (!session.user.name || !session.user.onboarded);
+  if (needsOnboarding) {
     if (pathname !== "/onboarding") {
       redirect(`/onboarding?next=${encodeURIComponent(pathname)}`);
     }
-  } else if (session.role === CUSTOMER_ROLE && session.user.name && pathname === "/onboarding") {
+  } else if (session.role === CUSTOMER_ROLE && pathname === "/onboarding") {
     redirect("/dashboard/overview");
   }
 

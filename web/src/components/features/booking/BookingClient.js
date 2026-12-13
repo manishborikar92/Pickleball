@@ -118,6 +118,7 @@ export function BookingClient({
   availability,
   initialDate,
   todayDate,
+  lastBookableDate,
   session: activeSession,
   walletBalance: initialWalletBalance = 0,
 }) {
@@ -127,6 +128,7 @@ export function BookingClient({
     initialAvailability: availability,
     initialDate,
     todayDate,
+    lastBookableDate,
   });
 
   const [auth, setAuth] = useState(INITIAL_AUTH);

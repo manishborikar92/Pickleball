@@ -93,7 +93,7 @@ The customer self-service profile update (`PATCH /users/me`) and its `/dashboard
   The notification matrix defines scheduled WhatsApp reminders to be sent before the player's scheduled play time, **24 hours** and **2 hours** ahead. The complete scheduling infrastructure, business logic, dispatch handlers, transport abstraction, and admin controls are now implemented. Only Meta configuration remains.
 * **Delivered:**
   * A PostgreSQL-backed notification outbox driven by the existing in-process scheduler (`dispatch-due-notifications` job) — no BullMQ/pg-boss needed, no Redis (ADR-011). Idempotent, retry-with-backoff, dead-letter, fully audited.
-  * A notification **planner** injected into all three booking-confirmation transactions (mirroring the reward-issuance seam) that schedules T-24h + T-2h reminder rows inside the confirm transaction. Phantom/late payments (force-expired bookings) schedule nothing.
+  * The notification planner schedules T-24h and T-2h reminders inside online confirmation and admin walk-in transactions. Phantom or late payment transitions and administrative blocks produce no reminder rows.
   * A **dispatcher** that claims due rows, re-checks booking eligibility at dispatch time, and sends via a WhatsApp transport that runs in **dry-run mode** until Meta is configured.
   * A **notification transport** abstraction (`notifications.transport.js`) that can later support Meta WhatsApp delivery with no change to scheduling/business logic.
   * An admin toggle (`reminders_enabled`) on `/admin/settings`, gated by `manage_venues` (super_admin).

@@ -57,7 +57,7 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 | 3 | **Admin Auth & Lifecycle** | Admin Password Reset Request & Confirmation | **Implemented** (live Resend verification pending) | `docs/product/03-UI-UX-SPECIFICATION.md` §6.3–6.4, `docs/specs/02-API-SPECIFICATION.md` §3 |
 | 4 | **Admin Auth & Lifecycle** | Admin Forced Password Change Flow | **Implemented** | `docs/product/03-UI-UX-SPECIFICATION.md` §6.5, `docs/specs/02-API-SPECIFICATION.md` §3 |
 | 5 | **Booking & Access Control** | Court Access PIN Generation & Display | **Partial** | `docs/product/02-BUSINESS-LOGIC.md` §5.2, `docs/specs/01-DATABASE-SCHEMA.md` Domain A |
-| 6 | **Booking & Access Control** | Admin Booking Slots & Schedule Management (Hours, Exceptions, Walk-Ins, Blocks) | **Partial** | `docs/product/02-BUSINESS-LOGIC.md` §3–4, `docs/specs/02-API-SPECIFICATION.md` §11 |
+| 6 | **Booking & Access Control** | Admin Booking Slots & Schedule Management (Hours, Exceptions, Walk-Ins, Blocks) | **Complete** | Business Logic §§3, 6.4–6.5, 10.1 and API Specification §10 |
 | 7 | **Notifications & Messaging** | Scheduled WhatsApp Booking Reminders (T-24h / T-2h) | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §8, `docs/adrs/ADR-011-notifications-module.md` |
 | 8 | **Notifications & Messaging** | Post-Session WhatsApp Review Requests | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §8, `docs/adrs/ADR-011-notifications-module.md` |
 | 9 | **Notifications & Messaging** | WhatsApp Webhook Verification Handshake Endpoint | **Deferred** | `docs/integrations/01-WHATSAPP-INTEGRATION.md` §2.4, §5.3 |
@@ -165,13 +165,12 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 
 #### Item 2.2: Admin Booking Slots & Schedule Management (Operating Hours, Exceptions, Walk-Ins, Admin Blocks)
 * **Source Documentation Reference(s):**
-  * `docs/product/02-BUSINESS-LOGIC.md` Section 3.3 ("Schedule Overrides / Daily Exceptions") & Section 4 ("Admin Block & Walk-in Entries")
+  * `docs/product/02-BUSINESS-LOGIC.md` Sections 3, 6.4–6.5 and 10.1
   * `docs/product/03-UI-UX-SPECIFICATION.md` Section 7 ("Schedule Manager & Bookings Operational Screens")
-  * `docs/specs/02-API-SPECIFICATION.md` Section 11 (`POST/PATCH /admin/schedules`, `POST/DELETE /admin/exceptions`, `POST /admin/bookings/walk-in`, `POST /admin/bookings/block`)
-* **Current Implementation Status:** Partial
-* **Brief Description of Documentation Specification:** Admins can manage standard operating hours templates (`VenueSchedule`), configure daily schedule exception overlays/closures (`ScheduleException`), create immediate walk-in bookings (`walk_in`), and trigger administrative court slot maintenance blocks (`admin_block`).
-* **Brief Description of Codebase Reality:** Customer-side availability generation (`GET /venues/:venueId/availability`) and slot lock concurrency engine (`booking_slots_no_double_book`) are **fully implemented** in `server/src/modules/venues/` and `server/src/modules/bookings/`. Furthermore, Prisma schema tables support `VenueSchedule`, `ScheduleException`, and `BookingSlot` statuses (`walk_in`, `admin_block`). However, no backend REST endpoints exist in `server/src/routes/index.js`, `venues.routes.js`, or `bookings.routes.js` for admins to create/edit operating hours, manage schedule exceptions, create walk-in slot entries, or apply admin blocks. On the frontend (`web/src/app/(admin)/admin/schedule/page.js` & `ScheduleManager.js`), the UI component explicitly renders `"No schedule exceptions are available from the current backend APIs."`
-* **The Exact Gap That Remains:** Missing admin HTTP endpoints (`POST/PATCH /admin/schedules`, `POST/DELETE /admin/exceptions`, `POST /admin/bookings/walk-in`, `POST /admin/bookings/block`) and missing interactive form controls in `/admin/schedule` and `/admin/bookings`.
+  * `docs/specs/02-API-SPECIFICATION.md` Section 10 (venue-scoped schedules, exceptions and bookings)
+* **Current Implementation Status:** Complete
+* **Brief Description of Documentation Specification:** Admins manage operating hours and daily exceptions, record cash walk-ins, and apply court blocks.
+* **Brief Description of Codebase Reality:** The venue-scoped API and both admin screens implement these workflows. Customer availability uses effective intervals. Administrative and customer writers share transactional revalidation and PostgreSQL interval protection.
 * **Dependent Files / Modules / Areas:**
   * Backend: `server/src/routes/index.js`, `server/src/modules/venues/`, `server/src/modules/bookings/`
   * Frontend: `web/src/app/(admin)/admin/schedule/`, `web/src/app/(admin)/admin/bookings/`

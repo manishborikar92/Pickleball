@@ -27,6 +27,9 @@ const quote = {
 function createService(repositoryOverrides = {}) {
   return createBookingsService({
     repository: {
+      async withReservation(_venueId, work) {
+        return work({});
+      },
       async getHoldContext() {
         return {
           venue: { id: venueId, advanceBookingDays: 7, rolloverTime: new Date('1970-01-01T08:00:00.000Z') },

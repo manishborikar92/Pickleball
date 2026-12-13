@@ -2,16 +2,28 @@ import { Prisma } from '@prisma/client';
 
 import { getPrisma } from '../../lib/prisma.js';
 import { ConflictError, NotFoundError } from '../../utils/api-error.js';
-import { formatTime, minutesToTimeDate, timeToMinutes } from './booking-time.js';
+import { formatTime, toDateValue } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
-
-const activeSlotStatuses = ['pending_payment', 'confirmed', 'walk_in', 'admin_block'];
+import { occupyingStatuses } from '../venues/venue-calendar.js';
+import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
+import { buildPagination } from '../../utils/pagination.js';
+import { findOrCreatePhoneUser } from '../../shared/phone-user.js';
 
 const toMoney = (value) => Number(value || 0);
 
-const slotTimeDates = (slotStartTimes) => slotStartTimes.map((time) => (
-  time instanceof Date ? time : minutesToTimeDate(timeToMinutes(time))
-));
+const lockBooking = (tx, id) => tx.$queryRaw`SELECT id FROM bookings WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+
+const intervalFilter = (units) => units.map((unit) => ({
+  courtId: unit.courtId,
+  slotStartTime: { lt: unit.slotEndTime },
+  slotEndTime: { gt: unit.slotStartTime },
+}));
+
+const adminBookingInclude = {
+  user: { select: { name: true } },
+  slots: { include: { court: { select: { id: true, name: true } } }, orderBy: [{ slotStartTime: 'asc' }, { courtId: 'asc' }] },
+  payments: { where: { gateway: 'cash' }, select: { gateway: true, amount: true, currency: true, status: true } },
+};
 
 const bookingIncludeForPayment = {
   user: {
@@ -46,42 +58,62 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
     await notificationPlanner.scheduleForBooking({ tx, booking, now });
   };
 
-  const expirePendingHolds = async (tx, now) => {
-    await tx.booking.updateMany({
-      where: {
-        status: 'pending_payment',
-        expiresAt: { lte: now },
-      },
-      data: {
-        status: 'expired',
-      },
-    });
-
-    await tx.bookingSlot.updateMany({
-      where: {
-        status: 'pending_payment',
-        booking: {
-          status: 'expired',
+  const expireHold = async (tx, id, now) => {
+    await lockBooking(tx, id);
+    const booking = await tx.booking.findUnique({ where: { id } });
+    if (booking?.status !== 'pending_payment' || !booking.expiresAt || booking.expiresAt > now) return null;
+    await tx.booking.update({ where: { id }, data: { status: 'expired', creditsApplied: 0 } });
+    await tx.bookingSlot.updateMany({ where: { bookingId: id, status: 'pending_payment' }, data: { status: 'expired' } });
+    // An initiated gateway order can still settle and must remain reconcilable.
+    const creditsApplied = toMoney(booking.creditsApplied);
+    if (creditsApplied > 0) {
+      const user = await tx.user.update({
+        where: { id: booking.userId },
+        data: { walletCredits: { increment: creditsApplied } },
+        select: { walletCredits: true },
+      });
+      await tx.walletTransaction.create({
+        data: {
+          userId: booking.userId, bookingId: id, type: 'credit_issued',
+          amount: creditsApplied, balanceAfter: user.walletCredits, reason: 'Booking hold expired',
         },
+      });
+    }
+    return creditsApplied;
+  };
+
+  const writeReservation = async (tx, { booking, slotUnits, now }) => {
+    const expired = await tx.booking.findMany({
+      where: {
+        venueId: booking.venueId, slotDate: booking.slotDate,
+        status: 'pending_payment', expiresAt: { lte: now },
+        slots: { some: { status: 'pending_payment', OR: intervalFilter(slotUnits) } },
       },
-      data: {
-        status: 'expired',
-      },
+      orderBy: { id: 'asc' },
+      select: { id: true },
     });
+    for (const { id } of expired) await expireHold(tx, id, now);
+    const created = await tx.booking.create({ data: booking });
+    await tx.bookingSlot.createMany({ data: slotUnits.map((unit) => ({ ...unit, bookingId: created.id })) });
+    return created;
   };
 
   return {
-    async getHoldContext({ venueId, couponCode }) {
-      const now = new Date();
-      const [venue, courts, pricingRules, coupon] = await Promise.all([
-        db().venue.findFirst({
+    withReservation(venueId, work) {
+      return withVenueCalendarLock({ db: db(), venueId }, work);
+    },
+
+    async getHoldContext({ venueId, couponCode, tx, now = new Date() }) {
+      const client = tx || db();
+      const queries = [
+        () => client.venue.findFirst({
           where: {
             id: venueId,
             deletedAt: null,
             isActive: true,
           },
         }),
-        db().court.findMany({
+        () => client.court.findMany({
           where: {
             venueId,
             deletedAt: null,
@@ -91,7 +123,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
           },
           orderBy: { displayOrder: 'asc' },
         }),
-        db().pricingRule.findMany({
+        () => client.pricingRule.findMany({
           where: {
             venueId,
             isActive: true,
@@ -101,7 +133,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
             { createdAt: 'asc' },
           ],
         }),
-        couponCode ? db().coupon.findFirst({
+        () => couponCode ? client.coupon.findFirst({
           where: {
             code: couponCode,
             isActive: true,
@@ -126,7 +158,12 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
             ],
           },
         }) : null,
-      ]);
+      ];
+      const result = [];
+      if (tx) {
+        for (const query of queries) result.push(await query());
+      }
+      const [venue, courts, pricingRules, coupon] = tx ? result : await Promise.all(queries.map((query) => query()));
 
       if (!venue) {
         throw new NotFoundError('Venue not found');
@@ -150,37 +187,16 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       });
     },
 
-    async createHold({ booking, slotUnits, now = new Date() }) {
-      return db().$transaction(async (tx) => {
-        await expirePendingHolds(tx, now);
-
-        const created = await tx.booking.create({
-          data: booking,
-        });
-
-        await tx.bookingSlot.createMany({
-          data: slotUnits.map((unit) => ({
-            ...unit,
-            bookingId: created.id,
-          })),
-        });
-
-        return tx.booking.findUnique({
-          where: { id: created.id },
-          include: {
-            slots: true,
-          },
-        });
-      });
+    createHold({ tx, booking, slotUnits, now }) {
+      return writeReservation(tx, { booking, slotUnits, now });
     },
 
-    async findUnavailableUnits({ courtIds, slotDate, slotStartTimes, now }) {
+    async findUnavailableUnits({ slotUnits, slotDate, now }) {
       const rows = await db().bookingSlot.findMany({
         where: {
-          courtId: { in: courtIds },
-          slotDate: new Date(`${slotDate}T00:00:00.000Z`),
-          slotStartTime: { in: slotTimeDates(slotStartTimes) },
-          status: { in: activeSlotStatuses },
+          slotDate: toDateValue(slotDate),
+          OR: intervalFilter(slotUnits),
+          status: { in: occupyingStatuses },
         },
         include: {
           court: { select: { id: true, name: true } },
@@ -195,6 +211,56 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
           court_name: row.court?.name,
           slot_start_time: formatTime(row.slotStartTime),
         }));
+    },
+
+    findAdminRequest({ tx, venueId, actorId, requestKey }) {
+      return (tx || db()).booking.findFirst({
+        where: { venueId, createdBy: actorId, requestKey }, select: { id: true, requestFingerprint: true },
+      });
+    },
+
+    getAdminBooking(venueId, id) {
+      return db().booking.findFirstOrThrow({ where: { venueId, id }, include: adminBookingInclude });
+    },
+
+    async createAdminReservation({ tx, booking, slotUnits, player, currency, now }) {
+      if (player) {
+        const { user } = await findOrCreatePhoneUser(tx, player);
+        if (user.deletedAt) throw new ConflictError('This player account is unavailable', { code: 'PLAYER_UNAVAILABLE' });
+        booking = { ...booking, userId: user.id };
+      }
+      const created = await writeReservation(tx, { booking, slotUnits, now });
+      if (player) {
+        await tx.payment.create({ data: {
+          bookingId: created.id, gateway: 'cash', paymentMode: 'cash', status: 'success',
+          amount: created.totalAmount, currency,
+        } });
+        await issueRewards(tx, created, now);
+        await scheduleNotifications(tx, created, now);
+      }
+      return created;
+    },
+
+    async listAdminBookings({ venueId, query }) {
+      const { skip, limit } = buildPagination(query);
+      const dateRange = {
+        ...(query.from ? { gte: toDateValue(query.from) } : {}),
+        ...(query.to ? { lte: toDateValue(query.to) } : {}),
+      };
+      const where = {
+        venueId, venue: { isActive: true, deletedAt: null },
+        ...(Object.keys(dateRange).length ? { slotDate: dateRange } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.court_id ? { slots: { some: { courtId: query.court_id } } } : {}),
+      };
+      const [rows, total] = await Promise.all([
+        db().booking.findMany({
+          where, skip, take: limit, include: adminBookingInclude,
+          orderBy: [{ slotDate: 'desc' }, { sessionStartTime: 'desc' }, { id: 'desc' }],
+        }),
+        db().booking.count({ where }),
+      ]);
+      return { rows, pagination: buildPagination(query, total).pagination };
     },
 
     async acceptWaiver({ userId, bookingId, acceptedAt, ipAddress }) {
@@ -240,6 +306,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
 
     async confirmWalletOnlyPayment({ bookingId, userId, creditsApplied, now }) {
       return db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
         const booking = await tx.booking.findFirst({
           where: {
             id: bookingId,
@@ -252,7 +319,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
           const payment = await tx.payment.findFirst({ where: { bookingId, gateway: 'wallet' } });
           return { booking, payment };
         }
-        if (booking.status !== 'pending_payment') {
+        if (booking.status !== 'pending_payment' || (booking.expiresAt && booking.expiresAt <= now)) {
           throw new ConflictError('Booking is not payable', { code: 'INVALID_BOOKING_STATE' });
         }
 
@@ -318,6 +385,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
 
     async initiateProviderPayment({ bookingId, userId, providerOrder, creditsApplied, providerAmount, now }) {
       return db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
         const booking = await tx.booking.findFirst({
           where: {
             id: bookingId,
@@ -326,7 +394,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
           include: { user: true },
         });
         if (!booking) throw new NotFoundError('Booking not found');
-        if (booking.status !== 'pending_payment') {
+        if (booking.status !== 'pending_payment' || (booking.expiresAt && booking.expiresAt <= now)) {
           throw new ConflictError('Booking is not payable', { code: 'INVALID_BOOKING_STATE' });
         }
 
@@ -405,6 +473,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
 
     async confirmProviderPayment({ paymentId, bookingId, payload, now, forceExpire = false }) {
       return db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
         const booking = await tx.booking.findUnique({ where: { id: bookingId } });
         const payment = await tx.payment.findUnique({ where: { id: paymentId } });
 
@@ -412,7 +481,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         
         // Idempotency: If already success, return immediately
         if (payment.status === 'success') {
-          return { booking, payment };
+          return { booking, payment, transitioned: false };
         }
 
         // Terminal state protection: A payment can never transition to success if it is already failed or refunded
@@ -460,12 +529,13 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
           }
         }
 
-        return { booking: updatedBooking, payment: updatedPayment };
+        return { booking: updatedBooking, payment: updatedPayment, transitioned: true };
       });
     },
 
     async failProviderPayment({ paymentId, bookingId, rollbackCredits, payload, now }) {
       return db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
         const booking = await tx.booking.findUnique({
           where: { id: bookingId },
           include: { user: true },
@@ -526,173 +596,29 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
     },
 
     async expirePendingHolds({ now, limit = DEFAULT_SWEEP_LIMIT }) {
-      return db().$transaction(async (tx) => {
-        const candidates = await tx.booking.findMany({
-          where: {
-            status: 'pending_payment',
-            expiresAt: { lte: now },
-          },
-          orderBy: { expiresAt: 'asc' },
-          take: limit,
-          include: {
-            user: {
-              select: {
-                id: true,
-                walletCredits: true,
-              },
-            },
-          },
-        });
-
-        let expiredCount = 0;
-        let walletCreditsRolledBack = 0;
-
-        for (const booking of candidates) {
-          const update = await tx.booking.updateMany({
-            where: {
-              id: booking.id,
-              status: 'pending_payment',
-              expiresAt: { lte: now },
-            },
-            data: {
-              status: 'expired',
-              creditsApplied: 0,
-            },
-          });
-
-          if (update.count !== 1) {
-            continue;
-          }
-
-          expiredCount += 1;
-
-          await tx.bookingSlot.updateMany({
-            where: {
-              bookingId: booking.id,
-              status: 'pending_payment',
-            },
-            data: { status: 'expired' },
-          });
-
-          await tx.payment.updateMany({
-            where: {
-              bookingId: booking.id,
-              status: 'initiated',
-            },
-            data: {
-              status: 'failed',
-              webhookReceivedAt: now,
-            },
-          });
-
-          const creditsApplied = toMoney(booking.creditsApplied);
-          if (creditsApplied > 0) {
-            const updatedUser = await tx.user.update({
-              where: { id: booking.userId },
-              data: { walletCredits: { increment: creditsApplied } },
-              select: { walletCredits: true },
-            });
-
-            await tx.walletTransaction.create({
-              data: {
-                userId: booking.userId,
-                bookingId: booking.id,
-                type: 'credit_issued',
-                amount: creditsApplied,
-                balanceAfter: updatedUser.walletCredits,
-                reason: 'Booking hold expired',
-              },
-            });
-
-            walletCreditsRolledBack += creditsApplied;
-          }
-        }
-
-        return {
-          expired_count: expiredCount,
-          wallet_credits_rolled_back: walletCreditsRolledBack,
-        };
+      const candidates = await db().booking.findMany({
+        where: { status: 'pending_payment', expiresAt: { lte: now } },
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: { id: true },
       });
+      let expiredCount = 0;
+      let walletCreditsRolledBack = 0;
+      for (const { id } of candidates) {
+        const restored = await db().$transaction((tx) => expireHold(tx, id, now));
+        if (restored === null) continue;
+        expiredCount += 1;
+        walletCreditsRolledBack += restored;
+      }
+      return { expired_count: expiredCount, wallet_credits_rolled_back: walletCreditsRolledBack };
     },
 
     async expireBooking({ bookingId, now }) {
       return db().$transaction(async (tx) => {
-        const booking = await tx.booking.findUnique({
-          where: { id: bookingId },
-          include: {
-            user: {
-              select: {
-                id: true,
-                walletCredits: true,
-              },
-            },
-          },
-        });
-
-        if (!booking || booking.status !== 'pending_payment') {
-          return null;
-        }
-
-        const update = await tx.booking.updateMany({
-          where: {
-            id: bookingId,
-            status: 'pending_payment',
-          },
-          data: {
-            status: 'expired',
-            creditsApplied: 0,
-          },
-        });
-
-        if (update.count !== 1) {
-          return null;
-        }
-
-        await tx.bookingSlot.updateMany({
-          where: {
-            bookingId,
-            status: 'pending_payment',
-          },
-          data: { status: 'expired' },
-        });
-
-        await tx.payment.updateMany({
-          where: {
-            bookingId,
-            status: 'initiated',
-          },
-          data: {
-            status: 'failed',
-            webhookReceivedAt: now,
-          },
-        });
-
-        const creditsApplied = toMoney(booking.creditsApplied);
-        if (creditsApplied > 0) {
-          const updatedUser = await tx.user.update({
-            where: { id: booking.userId },
-            data: { walletCredits: { increment: creditsApplied } },
-            select: { walletCredits: true },
-          });
-
-          await tx.walletTransaction.create({
-            data: {
-              userId: booking.userId,
-              bookingId,
-              type: 'credit_issued',
-              amount: creditsApplied,
-              balanceAfter: updatedUser.walletCredits,
-              reason: 'Booking hold expired',
-            },
-          });
-        }
-
+        if (await expireHold(tx, bookingId, now) === null) return null;
         return tx.booking.findUnique({
           where: { id: bookingId },
-          include: {
-            slots: true,
-            payments: true,
-          },
+          include: { slots: true, payments: true },
         });
       });
     },
@@ -702,6 +628,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         where: {
           id: bookingId,
           userId,
+          bookingType: { not: 'admin_block' },
         },
         include: {
           venue: {
@@ -740,6 +667,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
 
     async confirmBooking({ bookingId, now = new Date() }) {
       return db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
         const booking = await tx.booking.findUnique({ where: { id: bookingId } });
         if (!booking) throw new NotFoundError('Booking not found');
 
@@ -770,6 +698,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
 
     async restoreWalletCredits({ bookingId }) {
       return db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
         const booking = await tx.booking.findUnique({
           where: { id: bookingId },
           include: { user: true },

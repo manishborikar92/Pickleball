@@ -17,9 +17,11 @@ export function formatCurrency(amount) {
   return currencyFormatter.format(Number(amount || 0));
 }
 
-export function buildDateWindow({ startDate, advanceBookingDays }) {
+export function buildDateWindow({ startDate, advanceBookingDays, lastBookableDate }) {
   const start = new Date(`${startDate}T00:00:00.000Z`);
-  return Array.from({ length: advanceBookingDays }, (_, index) => {
+  const last = lastBookableDate && new Date(`${lastBookableDate}T00:00:00.000Z`);
+  const length = last ? Math.max(0, (last - start) / 86400000 + 1) : advanceBookingDays;
+  return Array.from({ length }, (_, index) => {
     const date = new Date(start);
     date.setUTCDate(start.getUTCDate() + index);
     const iso = date.toISOString().slice(0, 10);
@@ -46,7 +48,8 @@ export function getSlotRange(slots, startTime, endTime) {
   const startIdx = slots.findIndex((s) => s.startTime === startTime);
   const endIdx = slots.findIndex((s) => s.endTime === endTime);
   if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) return [];
-  return slots.slice(startIdx, endIdx + 1);
+  const range = slots.slice(startIdx, endIdx + 1);
+  return range.every((slot, index) => index === 0 || slot.startTime === range[index - 1].endTime) ? range : [];
 }
 
 /**
@@ -71,7 +74,7 @@ export function getSharedAvailableSlotTimes(availabilityData = [], courtIds = []
   for (const slot of first) {
     if (slot.status !== "available") continue;
     const onAllCourts = rest.every((slots) =>
-      slots.some((s) => s.startTime === slot.startTime && s.status === "available"),
+      slots.some((s) => s.startTime === slot.startTime && s.endTime === slot.endTime && s.status === "available"),
     );
     if (onAllCourts) shared.add(slot.startTime);
   }
@@ -88,16 +91,18 @@ export const MAX_SESSION_SLOTS = 12;
 export const MAX_SESSION_COURTS = 8;
 
 /** Whether every slot of a court's `startTime`–`endTime` range is "available". */
-function isRangeAvailable(slots, { startTime, endTime }) {
+function isRangeAvailable(slots, { startTime, endTime }, reference) {
   const range = getSlotRange(slots, startTime, endTime);
-  return range.length > 0 && range.every((slot) => slot.status === "available");
+  return range.length > 0 && range.length === reference.length && range.every((slot, index) => (
+    slot.status === "available" && slot.startTime === reference[index].startTime && slot.endTime === reference[index].endTime
+  ));
 }
 
 /** The first given court (by grid order) that is not free for the whole range, or null. */
-function findCourtNotFreeForRange(availabilityData, courtIds, range) {
+function findCourtNotFreeForRange(availabilityData, courtIds, range, reference) {
   for (const id of courtIds) {
     const court = availabilityData.find((item) => item.courtId === id);
-    if (!court || !isRangeAvailable(court.slots, range)) {
+    if (!court || !isRangeAvailable(court.slots, range, reference)) {
       return { courtId: id, courtName: court?.courtName || "Another court" };
     }
   }
@@ -179,7 +184,8 @@ export function reduceSlotClick({ selections, availabilityData, courtId, slot })
       };
     }
 
-    const blocking = findCourtNotFreeForRange(availabilityData, selectedCourtIds, newRange);
+    const reference = getSlotRange(courtSlots, newRange.startTime, newRange.endTime);
+    const blocking = findCourtNotFreeForRange(availabilityData, selectedCourtIds, newRange, reference);
     if (blocking) {
       return {
         selections,
@@ -208,7 +214,9 @@ export function reduceSlotClick({ selections, availabilityData, courtId, slot })
         },
       };
     }
-    if (isRangeAvailable(courtSlots, shared)) {
+    const first = availabilityData.find((court) => court.courtId === selectedCourtIds[0]);
+    const reference = getSlotRange(first?.slots || [], shared.startTime, shared.endTime);
+    if (isRangeAvailable(courtSlots, shared, reference)) {
       const next = new Map(selections);
       next.set(courtId, { startTime: shared.startTime, endTime: shared.endTime });
       return { selections: next, notice: null };
@@ -277,6 +285,19 @@ export function getPaymentReceiptDetails(booking) {
   const totalAmount = Number(booking.total_amount || booking.totalAmount || 0);
   const creditsApplied = Number(booking.credits_applied || booking.creditsApplied || 0);
   const taxAmount = Number(booking.tax_amount || booking.taxAmount || 0);
+  const cash = booking.payments?.find((payment) => payment.gateway === "cash" && payment.status === "success");
+  if (cash) {
+    return {
+      paymentModeLabel: "Payment Method: Cash",
+      displayAmount: Number(cash.amount),
+      upiAmount: 0,
+      creditsApplied,
+      totalAmount,
+      taxAmount,
+      isMixed: false,
+      isWalletOnly: false,
+    };
+  }
   // Clamp so bad data (credits > total) can't produce a negative UPI amount that
   // would misclassify a wallet-only checkout as "mixed" (LO-2).
   const upiAmount = Math.max(0, totalAmount - creditsApplied);

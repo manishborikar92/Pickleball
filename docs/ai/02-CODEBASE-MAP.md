@@ -112,8 +112,9 @@ This matrix establishes bidirectional mapping between product specifications and
 | **Venues & Courts** | `docs/product/01-PROJECT-OVERVIEW.md` | `Venue`, `Court` | `server/src/modules/venues` | `web/src/components/features/admin` |
 | **Customer Auth** | `docs/product/02-BUSINESS-LOGIC.md` | `User`, `OtpRequest` | `server/src/modules/auth` | `web/src/components/features/auth` |
 | **Admin Auth & Lifecycle** | `docs/product/02-BUSINESS-LOGIC.md` | `AdminCredential`, `AdminLifecycleToken`, `AdminAuthEmail`, `AuthSession` | `server/src/modules/auth` | `web/src/app/(auth)/admin` and dashboard `/admin/users` |
-| **Scheduling Engine** | `docs/product/02-BUSINESS-LOGIC.md` | `Schedule`, `ScheduleException` | `server/src/modules/venues` | `web/src/components/features/booking` |
+| **Scheduling Engine & Admin Calendar** | Product §3 and §10.1, API §10 | `Schedule`, `ScheduleException` | `server/src/modules/venues` (`venue-calendar.js`, `admin-calendar.*`) | Customer booking grid and `/admin/schedule` |
 | **Slot Locking** | `docs/product/02-BUSINESS-LOGIC.md` | `BookingSlot`, `Booking` | `server/src/modules/bookings` | `web/src/app/(booking)/venues/[slug]/book` |
+| **Admin Walk-Ins & Blocks** | Product §§6.4–6.5, API §10 | `Booking`, `BookingSlot`, `Payment` | `server/src/modules/bookings` (`admin-bookings.*`, booking services and repository) | `/admin/bookings`, `web/src/lib/dal/adminOperations.js`, and `web/src/lib/actions/adminOperations.js` |
 | **PhonePe Payments**| `docs/integrations/02-PAYMENT-INTEGRATION.md`| `Payment` | `server/src/modules/payments` | `web/src/app/(booking)/booking/redirect` |
 | **Wallet Credits** | `docs/product/02-BUSINESS-LOGIC.md` | `WalletTransaction` | `server/src/modules/users` | `web/src/app/(dashboard)/dashboard/wallet` |
 | **Customer Profile Update** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `User` | `server/src/modules/users` (`PATCH /users/me`) | `web/src/app/(dashboard)/dashboard/profile` + `web/src/lib/actions/auth.js` |

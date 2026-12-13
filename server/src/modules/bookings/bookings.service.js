@@ -1,16 +1,53 @@
+import { createHash } from 'node:crypto';
 import {
   AppError,
+  BadRequestError,
   ConflictError,
   NotFoundError,
   TooManyRequestsError,
 } from '../../utils/api-error.js';
-import { formatTime, minutesToTimeDate, timeToMinutes, toDateOnly, getBookingEndUtc } from './booking-time.js';
+import { formatTime, minutesToTimeDate, timeToMinutes, toDateOnly, toDateValue, getBookingEndUtc } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
+import { normalizeIndianPhone } from '../auth/auth.utils.js';
+import logger from '../../utils/logger.js';
 
 const DEFAULT_HOLD_TTL_SECONDS = 10 * 60; // 10 minutes
 const DEFAULT_ACTIVE_HOLD_LIMIT = 2;
 
 const isUniqueConflict = (error) => error?.code === 'P2002';
+const isSlotConflict = (error) => isUniqueConflict(error)
+  || error?.code === '23P01'
+  || error?.meta?.driverAdapterError?.cause?.originalCode === '23P01'
+  || (error?.code === 'P2004' && JSON.stringify(error.meta || {}).includes('booking_slots_no_overlap'));
+
+const timeValue = (value) => minutesToTimeDate(timeToMinutes(value));
+
+const reservationData = ({ input, quote, type, status, userId }) => ({
+  booking: {
+    venueId: input.venue_id,
+    userId,
+    slotDate: toDateValue(input.slot_date),
+    sessionStartTime: timeValue(quote.session_start_time),
+    sessionEndTime: timeValue(quote.session_end_time),
+    sessionDurationMins: quote.session_duration_mins,
+    courtCount: quote.court_count,
+    slotUnitCount: quote.slot_unit_count,
+    status,
+    bookingType: type,
+    baseAmount: quote.price_breakdown.subtotal,
+    discountAmount: quote.price_breakdown.coupon_discount,
+    taxAmount: quote.price_breakdown.tax,
+    totalAmount: quote.price_breakdown.total,
+  },
+  slotUnits: quote.price_breakdown.units.map((unit) => ({
+    courtId: unit.court_id,
+    slotDate: toDateValue(input.slot_date),
+    slotStartTime: timeValue(unit.slot_start_time),
+    slotEndTime: timeValue(unit.slot_end_time),
+    status,
+    unitPrice: unit.unit_price,
+  })),
+});
 
 const quoteToResponse = (quote) => ({
   units: quote.price_breakdown.units,
@@ -72,6 +109,26 @@ const serializeBooking = (booking) => ({
   })),
 });
 
+const serializeAdminBooking = (booking) => ({
+  id: booking.id,
+  booking_type: booking.bookingType,
+  status: booking.status,
+  slot_date: toDateOnly(booking.slotDate),
+  session_start_time: formatTime(booking.sessionStartTime),
+  session_end_time: formatTime(booking.sessionEndTime),
+  player_name: booking.bookingType === 'admin_block' ? null : booking.user?.name,
+  notes: booking.notes,
+  total_amount: Number(booking.totalAmount),
+  courts: [...new Map(booking.slots.map(({ court }) => [court.id, court])).values()],
+  slots: booking.slots.map((slot) => ({
+    court_id: slot.courtId,
+    start_time: formatTime(slot.slotStartTime),
+    end_time: formatTime(slot.slotEndTime),
+    status: slot.status,
+  })),
+  payment: booking.payments[0] || null,
+});
+
 export const createBookingsService = ({
   repository,
   availabilityService,
@@ -87,15 +144,21 @@ export const createBookingsService = ({
   if (!selectionService) throw new Error('selectionService is required');
   if (!pricingService) throw new Error('pricingService is required');
 
-  const buildValidatedQuote = async ({ input }) => {
+  const buildValidatedQuote = async ({ input, kind = 'customer', tx, now = clock() }) => {
     const context = await repository.getHoldContext({
       venueId: input.venue_id,
       couponCode: input.coupon_code,
+      tx,
+      now,
     });
 
     const availability = await availabilityService.getAvailability({
       venueId: input.venue_id,
       date: input.slot_date,
+      kind,
+      tx,
+      now,
+      baseContext: context,
     });
 
     const selection = selectionService.validateSelection({
@@ -103,14 +166,16 @@ export const createBookingsService = ({
       courts: context.courts,
       availability,
       input,
+      kind,
+      now,
     });
 
     const quote = pricingService.buildQuote({
-      courts: selection.courts,
+      courts: kind === 'admin_block' ? selection.courts.map(({ id, name }) => ({ id, name })) : selection.courts,
       slotDate: input.slot_date,
       slotStartTimes: selection.slotStartTimes,
       slotDurationMins: selection.slotDurationMins,
-      pricingRules: context.pricingRules || [],
+      pricingRules: kind === 'admin_block' ? [] : context.pricingRules || [],
       coupon: context.coupon,
     });
 
@@ -120,6 +185,21 @@ export const createBookingsService = ({
       selection,
       quote,
     };
+  };
+
+  const selectionConflict = async ({ input, slotUnits, now }) => new ConflictError(
+    'Some of the selected slots were just taken.',
+    {
+      code: 'SLOTS_UNAVAILABLE',
+      unavailable: await repository.findUnavailableUnits({ slotDate: input.slot_date, slotUnits, now }),
+    },
+  );
+
+  const replayAdminRequest = (existing, fingerprint) => {
+    if (existing.requestFingerprint !== fingerprint) {
+      throw new ConflictError('This submission key was used for a different booking', { code: 'IDEMPOTENCY_KEY_REUSED' });
+    }
+    return { id: existing.id, replay: true };
   };
 
   return {
@@ -139,39 +219,21 @@ export const createBookingsService = ({
         throw new TooManyRequestsError('Active booking hold limit exceeded', { code: 'HOLD_LIMIT_EXCEEDED' });
       }
 
-      const { context, selection, quote } = await buildValidatedQuote({ input });
-      const expiresAt = new Date(now.getTime() + holdTtlSeconds * 1000);
-      const slotUnits = quote.price_breakdown.units.map((unit) => ({
-        courtId: unit.court_id,
-        slotDate: new Date(`${input.slot_date}T00:00:00.000Z`),
-        slotStartTime: minutesToTimeDate(timeToMinutes(unit.slot_start_time)),
-        slotEndTime: minutesToTimeDate(timeToMinutes(unit.slot_end_time)),
-        status: 'pending_payment',
-        unitPrice: unit.unit_price,
-      }));
-
+      let slotUnits;
       try {
-        const booking = await repository.createHold({
-          booking: {
-            venueId: input.venue_id,
-            userId,
-            slotDate: new Date(`${input.slot_date}T00:00:00.000Z`),
-            sessionStartTime: minutesToTimeDate(timeToMinutes(quote.session_start_time)),
-            sessionEndTime: minutesToTimeDate(timeToMinutes(quote.session_end_time)),
-            sessionDurationMins: quote.session_duration_mins,
-            courtCount: quote.court_count,
-            slotUnitCount: quote.slot_unit_count,
-            status: 'pending_payment',
-            bookingType: 'online',
-            baseAmount: quote.price_breakdown.subtotal,
-            discountAmount: quote.price_breakdown.coupon_discount,
-            taxAmount: quote.price_breakdown.tax,
-            totalAmount: quote.price_breakdown.total,
-            couponId: context.coupon?.id || null,
-            expiresAt,
-          },
-          slotUnits,
-          now,
+        const { booking, quote } = await repository.withReservation(input.venue_id, async (tx) => {
+          const lockedAt = clock();
+          const { context, quote } = await buildValidatedQuote({ input, tx, now: lockedAt });
+          const data = reservationData({ input, quote, type: 'online', status: 'pending_payment', userId });
+          slotUnits = data.slotUnits;
+          const booking = await repository.createHold({
+            tx, slotUnits, now: lockedAt,
+            booking: {
+              ...data.booking, couponId: context.coupon?.id || null,
+              expiresAt: new Date(lockedAt.getTime() + holdTtlSeconds * 1000),
+            },
+          });
+          return { booking, quote };
         });
 
         return {
@@ -186,21 +248,81 @@ export const createBookingsService = ({
           price_quote: quoteToResponse(quote),
         };
       } catch (error) {
-        if (isUniqueConflict(error)) {
-          const unavailable = await repository.findUnavailableUnits({
-            venueId: input.venue_id,
-            courtIds: selection.courts.map((court) => court.id),
-            slotDate: input.slot_date,
-            slotStartTimes: selection.slotStartTimes,
-            now,
-          });
-          throw new ConflictError('Some of your selected slots were just taken.', {
-            code: 'SLOTS_UNAVAILABLE',
-            unavailable,
-          });
-        }
+        if (slotUnits && isSlotConflict(error)) throw await selectionConflict({ input, slotUnits, now: clock() });
         throw error;
       }
+    },
+
+    getAdminAvailability({ venueId, date, kind }) {
+      return availabilityService.getAvailability({ venueId, date, kind });
+    },
+
+    async listAdminBookings({ venueId, query }) {
+      const { rows, pagination } = await repository.listAdminBookings({ venueId, query });
+      return { rows: rows.map(serializeAdminBooking), pagination };
+    },
+
+    async previewWalkIn({ venueId, input }) {
+      const { quote, context } = await buildValidatedQuote({ input: { ...input, venue_id: venueId }, kind: 'walk_in' });
+      return { ...quote, currency: context.venue.currency };
+    },
+
+    async createAdminBooking({ venueId, actorId, requestKey, requestId, kind, input }) {
+      const player = kind === 'walk_in' ? { phone: normalizeIndianPhone(input.player_phone), name: input.player_name } : null;
+      if (player && !player.phone) throw new BadRequestError('Enter a valid Indian mobile number', { code: 'INVALID_PHONE' });
+      const normalized = {
+        kind,
+        venue_id: venueId,
+        court_ids: [...input.court_ids].sort(),
+        slot_date: input.slot_date,
+        slot_start_times: [...input.slot_start_times].sort(),
+        notes: input.notes ?? input.reason ?? null,
+        player,
+        cash: player ? input.amount_paid : null,
+      };
+      const fingerprint = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+      const identity = { venueId, actorId, requestKey };
+      let slotUnits;
+      let result;
+      try {
+        result = await repository.withReservation(venueId, async (tx) => {
+          const existing = await repository.findAdminRequest({ tx, ...identity });
+          if (existing) return replayAdminRequest(existing, fingerprint);
+          const now = clock();
+          const { context, quote } = await buildValidatedQuote({ input: normalized, kind, tx, now });
+          if (player && Math.round(input.amount_paid * 100) !== Math.round(quote.price_breakdown.total * 100)) {
+            throw new ConflictError('Cash received must match the current quote', {
+              code: 'CASH_QUOTE_CHANGED', expected_amount: quote.price_breakdown.total, currency: context.venue.currency,
+            });
+          }
+          const data = reservationData({ input: normalized, quote, type: kind, status: kind, userId: actorId });
+          slotUnits = data.slotUnits;
+          const booking = await repository.createAdminReservation({
+            tx, slotUnits, player, currency: context.venue.currency, now,
+            booking: {
+              ...data.booking, createdBy: actorId, requestKey,
+              requestFingerprint: fingerprint, notes: normalized.notes,
+            },
+          });
+          return { id: booking.id, replay: false };
+        });
+      } catch (error) {
+        if (error?.statusCode !== 409 && !isSlotConflict(error)) throw error;
+        const existing = await repository.findAdminRequest(identity);
+        if (existing) {
+          result = replayAdminRequest(existing, fingerprint);
+        } else {
+          if (slotUnits && isSlotConflict(error)) throw await selectionConflict({ input, slotUnits, now: clock() });
+          throw error;
+        }
+      }
+      if (!result.replay) {
+        logger.info('Admin booking recorded', {
+          operation: kind, venueId, actorId, requestId, bookingId: result.id, slots: slotUnits.length,
+        });
+      }
+      const booking = serializeAdminBooking(await repository.getAdminBooking(venueId, result.id));
+      return { booking, replay: result.replay };
     },
 
     async acceptWaiver({ userId, bookingId, requestContext = {} }) {
@@ -392,7 +514,7 @@ export const createBookingsService = ({
           forceExpire: isSessionEnded,
         });
 
-        if (isLatePayment && this.onLatePayment) {
+        if (result.transitioned !== false && (isLatePayment || result.booking.status === 'expired') && this.onLatePayment) {
           this.onLatePayment({
             paymentId: payment.id,
             bookingId: booking.id,

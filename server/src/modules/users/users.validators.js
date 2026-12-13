@@ -15,7 +15,7 @@ export const profileUpdateSchema = Joi.object({
 }).prefs({ stripUnknown: false });
 
 export const myBookingsQuerySchema = Joi.object({
-  status: Joi.string().valid('pending_payment', 'confirmed', 'completed', 'expired', 'cancelled').optional(),
+  status: Joi.string().valid('pending_payment', 'confirmed', 'completed', 'expired', 'cancelled', 'walk_in').optional(),
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(100).default(20),
 });

@@ -1,18 +1,33 @@
 import { Suspense } from "react";
 import { AdminBookings, AdminSkeleton } from "@/components/features/admin";
-import { getAdminOverview } from "@/lib/dal/admin";
-import { requireRouteAccess } from "@/lib/dal/session";
+import { FormAlert } from "@/components/shared";
+import { adminVenueRequest, getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
+import { requireUser } from "@/lib/dal/session";
+import { getTodayDateString } from "@/lib/bookingEngine";
+import { adminDate, bookingStatuses, venueIdSchema } from "@/lib/schemas/admin-operations";
 
-async function BookingsContent() {
-  const overview = await getAdminOverview();
-  return <AdminBookings initialRows={overview.bookings} />;
+async function BookingsContent({ session, searchParams }) {
+  const [venue, params] = await Promise.all([getOperationsVenue(), searchParams]);
+  const canManage = venuePermission(session, venue.id, "manage_bookings");
+  const canWalkIn = venuePermission(session, venue.id, "walk_in_entry");
+  if (!canManage && !canWalkIn) return <FormAlert message="You cannot manage bookings at this venue." />;
+  const query = {};
+  for (const field of ["from", "to"]) {
+    if (adminDate.safeParse(params?.[field]).success) query[field] = params[field];
+  }
+  if (query.from && query.to && query.to < query.from) return <FormAlert message="Choose an end date on or after the start date." />;
+  if (venueIdSchema.safeParse(params?.court_id).success) query.court_id = params.court_id;
+  if (bookingStatuses.includes(params?.status)) query.status = params.status;
+  if (typeof params?.page === "string" && /^[1-9]\d{0,5}$/.test(params.page)) query.page = params.page;
+  const payload = canManage && await adminVenueRequest(venue.id, "manage_bookings", `/bookings?${new URLSearchParams(query)}`);
+  return <AdminBookings {...{ venue, query, canManage, canWalkIn }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
 }
 
-export default async function AdminBookingsPage() {
-  await requireRouteAccess("/admin/bookings");
+export default async function AdminBookingsPage({ searchParams }) {
+  const session = await requireUser("/admin/bookings");
   return (
     <Suspense fallback={<AdminSkeleton metrics={0} />}>
-      <BookingsContent />
+      <BookingsContent {...{ session, searchParams }} />
     </Suspense>
   );
 }

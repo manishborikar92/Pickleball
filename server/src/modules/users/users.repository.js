@@ -10,6 +10,7 @@ const serializeAuthProfile = (user) => {
     venue_id: assignment.venueId,
     venue_name: assignment.venue?.name,
     role: assignment.role.name,
+    permissions: (assignment.role.permissions || []).map(({ permission }) => permission.key),
   })) || [];
   const authContext = flattenAuthContext(user);
 
@@ -110,6 +111,7 @@ export const createUsersRepository = ({ prisma } = {}) => {
     async getMyBookings({ userId, status, page = 1, limit = 20 }) {
       const where = {
         userId,
+        bookingType: { not: 'admin_block' },
         ...(status ? { status } : {}),
       };
       const skip = (page - 1) * limit;

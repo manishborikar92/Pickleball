@@ -41,24 +41,41 @@ export const getDayName = (date) => (
   ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][getUtcDayOfWeek(date)]
 );
 
+export const isCalendarDate = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && toDateOnly(date) === value;
+};
+
+export const toDateValue = (date) => new Date(`${date}T00:00:00.000Z`);
+
+export const venueLocalDateTime = (instant, timezone = 'UTC') => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant);
+  const value = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return { date: `${value.year}-${value.month}-${value.day}`, time: `${value.hour}:${value.minute}` };
+};
+
+export const intervalsOverlap = (startA, endA, startB, endB) => (
+  timeToMinutes(startA) < timeToMinutes(endB) && timeToMinutes(startB) < timeToMinutes(endA)
+);
+
 export const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
-export const isDateWithinAdvanceWindow = ({
-  slotDate,
-  venue,
-  now,
-}) => {
-  const target = new Date(`${slotDate}T00:00:00.000Z`);
-  const today = new Date(now);
-  today.setUTCHours(0, 0, 0, 0);
+export const getAdvanceWindow = ({ venue, now }) => {
+  const local = venueLocalDateTime(now, venue.timezone);
+  const beforeRollover = timeToMinutes(local.time) < timeToMinutes(venue.rolloverTime || '00:00');
+  const visibleDays = Number(venue.advanceBookingDays ?? 1) - Number(beforeRollover);
+  const last = toDateValue(local.date);
+  last.setUTCDate(last.getUTCDate() + Math.max(0, visibleDays));
+  return { today: local.date, last_bookable_date: toDateOnly(last) };
+};
 
-  const rolloverMinutes = timeToMinutes(venue.rolloverTime || '00:00');
-  const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
-  const visibleDays = Number(venue.advanceBookingDays || 1) - (nowMinutes < rolloverMinutes ? 1 : 0);
-  const last = new Date(today);
-  last.setUTCDate(today.getUTCDate() + Math.max(0, visibleDays));
-
-  return target >= today && target <= last;
+export const isDateWithinAdvanceWindow = ({ slotDate, venue, now }) => {
+  const { today, last_bookable_date: last } = getAdvanceWindow({ venue, now });
+  return isCalendarDate(slotDate) && slotDate >= today && slotDate <= last;
 };
 
 export const localDateTimeToUtc = (date, time, venueTimezone) => {

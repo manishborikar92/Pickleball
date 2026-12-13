@@ -1,0 +1,39 @@
+import "server-only";
+import { cookies } from "next/headers";
+import { VENUE } from "@/config/venue.config";
+import { COOKIE_NAMES } from "@/config/auth.config";
+import { apiRequest, ApiError } from "@/lib/dal/httpClient";
+import { verifySession } from "@/lib/dal/session";
+import { getLiveVenue } from "@/lib/dal/venues";
+
+export function venuePermission(session, venueId, permission) {
+  return Boolean(session && !session.forcePasswordChange && session.venueRoles.some((role) => (
+    role.venueId === venueId && role.permissions.includes(permission)
+  )));
+}
+
+export async function adminVenueRequest(venueId, permission, path, options = {}) {
+  const session = await verifySession();
+  if (!session) throw new ApiError("Your session has expired. Sign in to continue.", { status: 401, code: "unauthorized" });
+  if (!venuePermission(session, venueId, permission)) {
+    throw new ApiError("You do not have this permission at the venue.", { status: 403, code: "forbidden" });
+  }
+  const store = await cookies();
+  const { payload } = await apiRequest(`/api/v1/admin/venues/${venueId}${path}`, {
+    ...options,
+    accessToken: store.get(COOKIE_NAMES.ACCESS_TOKEN)?.value,
+    refreshToken: store.get(COOKIE_NAMES.REFRESH_TOKEN)?.value,
+    retryOnUnauthorized: true,
+  });
+  return payload;
+}
+
+export const getOperationsVenue = () => getLiveVenue(VENUE.slug);
+
+export async function getAdminSchedule(venueId, query) {
+  const [schedules, exceptions] = await Promise.all([
+    adminVenueRequest(venueId, "edit_schedule", "/schedules"),
+    adminVenueRequest(venueId, "edit_schedule", `/exceptions?${query}`),
+  ]);
+  return { calendar: schedules.data, exceptions: exceptions.data, pagination: exceptions.meta.pagination };
+}

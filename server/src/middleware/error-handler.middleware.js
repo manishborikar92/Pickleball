@@ -31,22 +31,23 @@ const normalizeDatabaseError = (error, includeDetails) => {
 export const errorHandler = (err, req, res, _next) => {
   const config = req.app.get('config');
   const isProd = config?.isProduction;
-  const isAuthRequest = req.originalUrl.split('?')[0].startsWith(`${config?.app?.apiPrefix}/auth/`);
+  const path = req.originalUrl.split('?')[0];
+  const privateRequest = ['/auth/', '/admin/venues/'].some((prefix) => path.startsWith(`${config?.app?.apiPrefix}${prefix}`));
   let normalized;
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     normalized = new BadRequestError('Invalid JSON payload');
   } else if (err.status === 413 || err.type === 'entity.too.large') {
     normalized = new AppError('Payload too large', 413);
   } else {
-    normalized = normalizeDatabaseError(err, !isAuthRequest);
+    normalized = normalizeDatabaseError(err, !privateRequest);
   }
 
 
   const error = normalized instanceof AppError
     ? normalized
     : new InternalServerError(
-        isProd || isAuthRequest ? 'Internal server error' : (normalized.message || 'Internal server error'),
-        isProd || isAuthRequest ? {} : { stack: normalized.stack }
+        isProd || privateRequest ? 'Internal server error' : (normalized.message || 'Internal server error'),
+        isProd || privateRequest ? {} : { stack: normalized.stack }
       );
 
   if (!error.isOperational || error.statusCode >= 500) {
@@ -55,7 +56,7 @@ export const errorHandler = (err, req, res, _next) => {
       method: req.method,
       path: req.route?.path ? `${req.baseUrl}${req.route.path}` : req.path.split('?')[0],
       statusCode: error.statusCode,
-      error: isAuthRequest ? { name: err.name, code: err.code } : err,
+      error: privateRequest ? { name: err.name, code: err.code } : err,
     });
   }
 

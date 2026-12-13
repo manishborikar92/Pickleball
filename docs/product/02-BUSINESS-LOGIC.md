@@ -318,8 +318,9 @@ Availability is determined by layering three sources in order of precedence:
 2. **Daily Overrides** (`schedule_exceptions` table) — paint over any specific date. Types:
    - `closed` — no slots generated for that date.
    - `modified_hours` — custom open/close times for that date.
-   - `blocked` — specific range marked reserved without a payment record.
-3. **Existing Bookings** — confirmed and pending_payment bookings are subtracted from the available slot pool.
+   - `blocked` — generated slots overlapping the specified range are unavailable.
+   A venue-wide closure applies to every court. A court-specific hours exception takes precedence over venue-wide modified hours. Timed blocks apply independently of the hours override.
+3. **Existing Bookings** — confirmed sessions, walk-ins, unexpired holds, and administrative booking blocks occupy their stored time intervals. Slots that overlap an occupied interval are unavailable, including after a change to the slot grid.
 
 ### 3.2 Slot Generation Rule
 
@@ -327,7 +328,7 @@ Slots are generated on-the-fly by the backend. Only slots whose **entire duratio
 
 > **Example:** Open 09:00–12:00, slot duration 90 minutes → generates 09:00–10:30 and 10:30–12:00 only.
 
-Changing the `slot_duration_mins` on a schedule takes effect immediately for all future slot calculations without any data migration.
+Changing the `slot_duration_mins` on a schedule takes effect immediately for future slot calculations. Existing reservations keep their stored times, and courts selected together must share the same slot intervals.
 
 ### 3.3 Rollover Logic (Advance Booking Window)
 
@@ -545,15 +546,17 @@ The checkout screen displays the full session time in an unambiguous format (e.g
 
 ### 6.4 Manual Admin Block
 
-Admin can mark any combination of courts and slots as `admin_block` without a payment record. The admin selects one or both courts and one or more consecutive slots. All selected `booking_slots` rows are inserted with `status = 'admin_block'` under one `bookings` parent record. These appear as "Unavailable" to users.
+An operator with `manage_bookings` can select active courts and a shared consecutive range of unstarted slots, including dates beyond the customer advance window. The system records the reason and inserts all selected `booking_slots` rows with `status = 'admin_block'` under one `bookings` parent. These appear as unavailable to customers.
 
 ### 6.5 Walk-in Entry
 
-Admin selects courts, date, and consecutive time slots for the walk-in player. The system:
-1. Creates or matches an existing user record by phone.
+An operator with `walk_in_entry` selects courts and consecutive slots for the venue's current day. The first slot can be in progress if time remains and the full interval is free. The system:
+1. Matches the player by normalized phone or creates an unverified user. OTP verification and onboarding remain part of the customer's own sign-in flow.
 2. Inserts one `bookings` row + all N×M `booking_slots` rows with `status = 'walk_in'`.
-3. Records payment as cash (outside the gateway).
-4. No OTP or payment gateway involvement.
+3. Records the cash received once it matches the current server quote.
+4. Issues eligible rewards and queues configured notifications in the booking transaction.
+
+Walk-in and block submissions carry an idempotency key so the operator can retry a lost response safely. Both paths check the selected interval for conflicts before writing.
 
 ---
 
@@ -639,9 +642,11 @@ The waiver text covers: liability for physical injury, the no-refund policy, and
 ### 10.1 Schedule Management
 
 Admins can:
-- Update standard operating hours per court (takes effect for future slot generation immediately).
-- Create date-specific exceptions (close early, close entirely, block a range).
+- Create, update, and deactivate operating hours per court, with one active template per court and weekday.
+- Create, update, and delete date-specific exceptions for today or a future date. Past exceptions remain available for review.
 - Change slot duration — takes effect immediately for all future uncreated slots.
+
+Calendar changes that would newly displace an in-progress or future customer session or an active hold return a conflict with the affected booking.
 
 ### 10.2 Pricing Management
 

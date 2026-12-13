@@ -399,7 +399,7 @@ The one-hour token is consumed atomically with password replacement, lockout and
 }
 ```
 
-`onboarding_complete` is computed from the current onboarding completion timestamp. Protected onboarding routes also require a non-null profile name. `role` is the effective role summary returned for the authenticated session; `venue_roles` shows the user's venue assignments. An empty `venue_roles` array means the user has no venue assignment and receives the default customer role and permissions.
+`onboarding_complete` is computed from the current onboarding completion timestamp. Protected onboarding routes also require a non-null profile name. `role` is the effective role summary for the session. Each admin `venue_roles` entry includes the assignment's `permissions` for that venue. Customer OTP responses show an empty `venue_roles` array and the default customer permissions.
 
 **If `name` is `null`** (OTP verified but onboarding not finished):
 ```json
@@ -610,7 +610,8 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 **Notes:**
 - Only dates within the advance booking window are returned with slot data.
-- `slot_duration_mins` is included so the frontend can enforce the consecutive-slots-only selection rule.
+- Each court includes `slot_duration_mins`. The top-level value is a compatibility hint for a uniform grid. Use each unit's `start_time` and `end_time` to validate a consecutive selection across courts.
+- `booking_window` provides `today` and `last_bookable_date` in the venue's timezone.
 
 ---
 
@@ -684,7 +685,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 **Pre-lock validation (before any database write):**
 - All `court_ids` belong to the venue and are `status = 'active'`.
-- `slot_start_times` are consecutive with no gaps (validated against venue `slot_duration_mins`).
+- `slot_start_times` must resolve to the same consecutive intervals on every selected court.
 - Each slot exists in the generated slot array for that date.
 - Velocity check: session/phone holds fewer than 2 pending bookings.
 
@@ -1181,19 +1182,27 @@ Rejected when the booking is not found or not owned by the caller (`404`), is no
 ## 10. Admin Endpoints
 
 > [!WARNING]
-> **Implementation Status:** Target Product Contracts / Not Implemented in the live backend.
+> **Implementation status** Schedule and booking operations below are available except for force cancellation. The other tables in this section describe target contracts unless marked implemented.
 
-All admin endpoints require a valid JWT. The `Permission` column specifies the exact capability checked by `requirePermission()` middleware, which resolves through `venue_user_roles` → `roles` → `role_permissions` at request time.
+Admin operations require a valid JWT from an active admin password session. The permission is resolved for the path venue through `venue_user_roles` → `roles` → `role_permissions` at request time. A resource ID must also belong to that venue.
 
 ### Schedule Management
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/venues/:id/schedules` | `edit_schedule` | List all schedules for venue |
-| `POST` | `/admin/venues/:id/schedules` | `edit_schedule` | Create a new standard schedule |
-| `PATCH` | `/admin/schedules/:id` | `edit_schedule` | Update slot duration or hours |
-| `POST` | `/admin/venues/:id/exceptions` | `edit_schedule` | Create a date exception (close, modify, block) |
-| `DELETE` | `/admin/exceptions/:id` | `edit_schedule` | Remove an exception |
+| `GET` | `/admin/venues/:venueId/schedules` | `edit_schedule` | List active and inactive court templates with venue calendar metadata |
+| `POST` | `/admin/venues/:venueId/schedules` | `edit_schedule` | Create a standard schedule and return it with `201` |
+| `PATCH` | `/admin/venues/:venueId/schedules/:id` | `edit_schedule` | Update weekdays, hours, duration, or activation and return the template with `200` |
+| `GET` | `/admin/venues/:venueId/exceptions` | `edit_schedule` | List date exceptions with pagination |
+| `POST` | `/admin/venues/:venueId/exceptions` | `edit_schedule` | Create a date exception and return it with `201` |
+| `PATCH` | `/admin/venues/:venueId/exceptions/:id` | `edit_schedule` | Update a date exception and return it with `200` |
+| `DELETE` | `/admin/venues/:venueId/exceptions/:id` | `edit_schedule` | Remove an exception and return `204` |
+
+Schedule creation requires `court_id`, `day_of_week` (unique integers, Sunday = 0), `open_time`, `close_time`, and `slot_duration_mins` (30, 60, 90, or 120). `is_active` defaults to true. PATCH accepts any of these fields except `court_id`. Only one active template may cover a court on a given weekday.
+
+An exception has `exception_date`, `exception_type` (`closed`, `modified_hours`, or `blocked`), optional `court_id` (null for all courts), and optional `reason` up to 500 characters. Modified hours and timed blocks require `open_time` and `close_time`. Times use 24-hour `HH:mm`. Exception writes apply to today and later in the venue's timezone. List filters are `from`, `to`, `court_id`, `page`, and `limit`.
+
+Writes that newly displace a customer booking or unexpired hold return `409 CALENDAR_BOOKING_CONFLICT` with the affected booking and interval. An absent item at an authorized venue returns `404`. The earlier draft's flat item URLs have been replaced by the scoped item paths in this table.
 
 ### Pricing Management
 
@@ -1210,10 +1219,12 @@ All admin endpoints require a valid JWT. The `Permission` column specifies the e
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/venues/:id/bookings` | `manage_bookings` | List bookings with filters (date, status, court) |
-| `POST` | `/admin/venues/:id/bookings/walk-in` | `walk_in_entry` | Create a walk-in booking |
-| `POST` | `/admin/venues/:id/bookings/block` | `manage_bookings` | Block slots without payment |
-| `POST` | `/admin/bookings/:id/cancel` | `manage_bookings` | Force-cancel and issue wallet credits |
+| `GET` | `/admin/venues/:venueId/bookings` | `manage_bookings` | List bookings with `from`, `to`, `status`, `court_id`, `page`, and `limit` |
+| `GET` | `/admin/venues/:venueId/bookings/availability` | `walk_in_entry` or `manage_bookings` | List slots for `date` and `kind=walk_in\|admin_block` |
+| `POST` | `/admin/venues/:venueId/bookings/walk-in/price-preview` | `walk_in_entry` | Quote selected slots using venue pricing and tax |
+| `POST` | `/admin/venues/:venueId/bookings/walk-in` | `walk_in_entry` | Record a walk-in booking and its cash payment |
+| `POST` | `/admin/venues/:venueId/bookings/block` | `manage_bookings` | Block slots with zero price |
+| `POST` | `/admin/bookings/:id/cancel` | `manage_bookings` | Planned force cancellation and wallet credit issuance |
 
 **Walk-in body:**
 ```json
@@ -1224,9 +1235,14 @@ All admin endpoints require a valid JWT. The `Permission` column specifies the e
   "player_name": "Raj Kumar",
   "player_phone": "+919876543210",
   "payment_method": "cash",
-  "amount_paid": 2640.00
+  "amount_paid": 2640.00,
+  "notes": "Front desk"
 }
 ```
+
+Walk-ins use the venue's current day, with a slot in progress eligible if time remains and its interval is free. A block uses the same `court_ids`, `slot_date`, and `slot_start_times` selection with a required `reason` of up to 500 characters. Both operations accept up to eight courts and twelve identical consecutive time intervals. Blocks can use unstarted slots outside the customer window.
+
+For either creation endpoint send a v4 UUID in `Idempotency-Key`. A new write returns `201` and the booking summary. A replay of the equivalent request by the same actor at that venue returns the existing booking with `200`. A changed payload for the same key returns `409 IDEMPOTENCY_KEY_REUSED`. An occupied interval returns `409 SLOT_NOT_AVAILABLE` or `SLOTS_UNAVAILABLE`. Cash received must match the quote in minor units. A mismatch returns `409 CASH_QUOTE_CHANGED` with `expected_amount` and `currency`.
 
 **Cancel body:**
 ```json

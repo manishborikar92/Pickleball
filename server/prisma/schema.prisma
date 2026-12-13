@@ -87,6 +87,7 @@ enum PaymentGateway {
   phonepe
   wallet
   sandbox
+  cash
 }
 
 enum PaymentStatus {
@@ -211,6 +212,7 @@ model User {
   sessions              AuthSession[]
   refreshTokens         RefreshToken[]
   bookings              Booking[]
+  createdBookings       Booking[]           @relation("AdminBookingCreator")
   couponUsages          CouponUsage[]
   walletTransactions    WalletTransaction[]
   reviews               Review[]
@@ -488,6 +490,9 @@ model Booking {
   id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   venueId             String              @map("venue_id") @db.Uuid
   userId              String              @map("user_id") @db.Uuid
+  createdBy           String?             @map("created_by") @db.Uuid
+  requestKey          String?             @map("request_key") @db.Uuid
+  requestFingerprint  String?             @map("request_fingerprint") @db.Char(64)
   slotDate            DateTime            @map("slot_date") @db.Date
   sessionStartTime    DateTime            @map("session_start_time") @db.Time
   sessionEndTime      DateTime            @map("session_end_time") @db.Time
@@ -512,6 +517,7 @@ model Booking {
   updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   venue               Venue               @relation(fields: [venueId], references: [id], onDelete: Restrict)
   user                User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  creator             User?               @relation("AdminBookingCreator", fields: [createdBy], references: [id], onDelete: SetNull)
   coupon              Coupon?             @relation(fields: [couponId], references: [id], onDelete: SetNull)
   slots               BookingSlot[]
   payments            Payment[]
@@ -524,6 +530,7 @@ model Booking {
   @@index([status, expiresAt])
   @@index([userId, status])
   @@index([venueId, slotDate])
+  @@unique([venueId, createdBy, requestKey], map: "bookings_admin_request_key")
   @@map("bookings")
 }
 

@@ -98,7 +98,7 @@ function clearPersistedDraft(venueId) {
  * @param {string} params.initialDate
  * @param {string} [params.todayDate] - Current date string for venue's timezone to anchor date window.
  */
-export function useBookingSelection({ venue, courts, initialAvailability, initialDate, todayDate }) {
+export function useBookingSelection({ venue, courts, initialAvailability, initialDate, todayDate, lastBookableDate }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -114,8 +114,9 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     () => buildDateWindow({
       startDate: baseDate,
       advanceBookingDays: venue.advanceBookingDays,
+      lastBookableDate,
     }),
-    [baseDate, venue.advanceBookingDays],
+    [baseDate, venue.advanceBookingDays, lastBookableDate],
   );
 
   // Single source of truth: selectedDate derived cleanly from URL search parameter

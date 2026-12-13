@@ -1,0 +1,185 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import { Button, Card, FormAlert } from "@/components/shared";
+import { createAdminReservation, getAdminSlots, previewWalkIn } from "@/lib/actions/adminOperations";
+import { getOperationalRange, getOperationalSlots } from "@/lib/adminSlotSelection";
+import { OperationsField } from "./OperationsFields";
+
+const slotLabel = (slot) => {
+  if (slot.status !== "available") return `${slot.start_time} · ${slot.status}`;
+  return slot.compatible ? slot.start_time : `${slot.start_time} · unavailable on selected courts`;
+};
+
+export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose }) {
+  const walkIn = kind === "walk_in";
+  const title = useRef(null);
+  const request = useRef(null);
+  const busy = useRef(false);
+  const [date, setDate] = useState(today);
+  const [availability, setAvailability] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [quote, setQuote] = useState(null);
+  const [error, setError] = useState(null);
+  const [pending, run] = useTransition();
+
+  useEffect(() => { title.current?.focus(); }, []);
+
+  const courts = availability?.courts || [];
+  const slots = getOperationalSlots(courts, selected);
+  const range = getOperationalRange(slots, start);
+  const rangeEnd = range.findIndex((slot) => slot.end_time === end);
+  const selection = rangeEnd < 0 ? null : {
+    court_ids: selected, slot_date: date, slot_start_times: range.slice(0, rangeEnd + 1).map((slot) => slot.start_time),
+  };
+  const fieldError = (name) => error?.fieldErrors?.[name]?.[0];
+  const currency = (amount) => new Intl.NumberFormat("en-IN", { style: "currency", currency: quote?.currency || "INR" }).format(amount);
+
+  const execute = (work) => {
+    if (busy.current) return;
+    busy.current = true;
+    setError(null);
+    run(async () => {
+      try {
+        await work();
+      } catch {
+        setError({ message: "The request could not be completed. Please retry." });
+      } finally {
+        busy.current = false;
+      }
+    });
+  };
+
+  const loadSlots = async () => {
+    const result = await getAdminSlots(venueId, kind, date);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setAvailability(result.data);
+    setSelected((previous) => previous.filter((id) => result.data.courts.some((court) => court.court_id === id)));
+    setStart("");
+    setEnd("");
+    setQuote(null);
+  };
+
+  const toggleCourt = (courtId) => {
+    setSelected((previous) => previous.includes(courtId) ? previous.filter((id) => id !== courtId) : [...previous, courtId]);
+    setStart("");
+    setEnd("");
+    setQuote(null);
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!selection) return;
+    const form = new FormData(event.currentTarget);
+    execute(async () => {
+      if (walkIn && !quote) {
+        const result = await previewWalkIn(venueId, selection);
+        if (result.ok) setQuote(result.data);
+        else setError(result.error);
+        return;
+      }
+      const notes = form.get("notes")?.trim();
+      const data = walkIn ? {
+        ...selection, player_name: form.get("player_name"), player_phone: form.get("player_phone"),
+        payment_method: "cash", amount_paid: Number(form.get("amount_paid")),
+        ...(notes ? { notes } : {}),
+      } : { ...selection, reason: form.get("reason") };
+      const payload = JSON.stringify(data);
+      if (request.current?.payload !== payload) request.current = { payload, key: crypto.randomUUID() };
+      const result = await createAdminReservation(venueId, kind, request.current.key, data);
+      if (result.ok) {
+        onSuccess(walkIn ? "Walk-in and cash payment recorded." : "Court slots blocked.");
+      } else if (result.error.code === "CASH_QUOTE_CHANGED") {
+        setQuote((current) => ({
+          ...current, price_breakdown: { ...current.price_breakdown, total: result.error.expectedAmount },
+        }));
+        setError({ ...result.error, message: "The price changed. Review the new total and confirm the cash received." });
+      } else {
+        if (["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST"].includes(result.error.code)) {
+          await loadSlots();
+        }
+        setError(result.error);
+      }
+    });
+  };
+
+  return (
+    <Card className="grid gap-4 p-5 sm:p-6">
+      <h2 ref={title} tabIndex={-1} className="text-lg font-bold focus:outline-none">{walkIn ? "Record walk-in" : "Block court slots"}</h2>
+      <FormAlert message={error?.message} />
+      <form onSubmit={submit}>
+        <fieldset disabled={pending} className="grid gap-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <OperationsField label={`Date · ${timezone}`} type="date" value={date} min={today} max={walkIn ? today : undefined} readOnly={walkIn} required
+              onChange={(event) => {
+                setDate(event.target.value); setAvailability(null); setStart(""); setEnd(""); setQuote(null);
+              }}
+            />
+            <Button type="button" variant="secondary" disabled={!date} onClick={() => execute(loadSlots)}>
+              {availability ? "Refresh slots" : "Load slots"}
+            </Button>
+          </div>
+          {availability && !courts.length && <p className="text-sm text-muted" role="status">No active courts are available.</p>}
+          {courts.length > 0 && (
+            <fieldset>
+              <legend className="mb-2 text-sm font-bold text-muted">Courts</legend>
+              <div className="flex flex-wrap gap-3">
+                {courts.map((court) => (
+                  <label key={court.court_id} className="flex min-h-10 items-center gap-2 text-sm">
+                    <input type="checkbox" checked={selected.includes(court.court_id)}
+                      disabled={selected.length >= 8 && !selected.includes(court.court_id)} onChange={() => toggleCourt(court.court_id)} />
+                    {court.court_name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {selected.length > 0 && !slots.some((slot) => slot.status === "available" && slot.compatible) && (
+            <p className="text-sm text-muted" role="status">No shared slots are available for the selected courts.</p>
+          )}
+          {slots.length > 0 && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <OperationsField as="select" label="Start time" value={start} required onChange={(event) => {
+                const value = event.target.value;
+                setStart(value); setEnd(getOperationalRange(slots, value)[0]?.end_time || ""); setQuote(null);
+              }}>
+                <option value="">Select start</option>
+                {slots.map((slot) => <option key={slot.start_time} value={slot.start_time} disabled={!slot.compatible || slot.status !== "available"}>{slotLabel(slot)}</option>)}
+              </OperationsField>
+              <OperationsField as="select" label="End time" value={end} required onChange={(event) => { setEnd(event.target.value); setQuote(null); }}>
+                <option value="">Select end</option>
+                {range.map((slot) => <option key={slot.end_time} value={slot.end_time}>{slot.end_time}</option>)}
+              </OperationsField>
+            </div>
+          )}
+          {walkIn ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <OperationsField label="Player name" name="player_name" autoComplete="off" required maxLength={100} error={fieldError("player_name")} />
+                <OperationsField label="Player mobile number" name="player_phone" type="tel" autoComplete="off" required maxLength={20} error={fieldError("player_phone")} />
+              </div>
+              <OperationsField as="textarea" label="Booking notes" name="notes" maxLength={500} rows={2} error={fieldError("notes")} />
+              {quote && (
+                <div className="grid gap-2">
+                  <p role="status" className="font-semibold">Cash due {currency(quote.price_breakdown.total)}</p>
+                  <OperationsField label="Cash received" name="amount_paid" type="number" min="0" max="99999999.99" step="0.01" required error={fieldError("amount_paid")} />
+                </div>
+              )}
+            </>
+          ) : <OperationsField as="textarea" label="Reason" name="reason" maxLength={500} rows={2} required error={fieldError("reason")} />}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={!selection || pending}>
+              {pending ? "Working…" : walkIn && !quote ? "Review cash total" : walkIn ? "Record walk-in and cash" : "Apply block"}
+            </Button>
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          </div>
+        </fieldset>
+      </form>
+    </Card>
+  );
+}

@@ -18,7 +18,7 @@ Key facts established during analysis:
 - **The stack is PostgreSQL-only.** No Redis exists anywhere; ADR-002 explicitly defers Redis to "a future scaling option." BullMQ therefore cannot be used without introducing a new infrastructure dependency.
 - **An in-process scheduler already exists.** `server/src/core/scheduler.js` (`createScheduler`) is a sequential interval poller — no overlap, drains in-flight work on shutdown, error-isolated per job — already running five sweepers (`purge-expired-records`, `expire-pending-holds`, `sweep-completed-bookings`, `sweep-expired-reward-instances`, `reconcile-stale-payments`) from `server.js`. All other deferred/periodic work already runs this way.
 - **Scale is small.** ~250 bookings/month, single venue. Timing precision equal to the scheduler interval (30s–5min) is far tighter than T-24h/T-2h/post-session require.
-- **The booking-confirmation state transition happens in exactly three repository transactions** (`confirmWalletOnlyPayment`, `confirmProviderPayment`, `confirmBooking`) in `bookings.repository.js` — the same single seam ADR-010 used for atomic reward issuance.
+- **Booking confirmation paths** in `bookings.repository.js` include wallet and provider confirmation, internal confirmation, and admin walk-in creation. These paths share the transaction-local reward and notification hooks.
 - **Phantom/late payments must not schedule.** `handleProviderPaymentEvent` sets `forceExpire: isSessionEnded`, so a payment landing after the session already ended transitions the booking to `expired` (not `confirmed`) inside `confirmProviderPayment`.
 
 ## Decision
@@ -27,7 +27,7 @@ Model notifications as a **first-class, self-contained module** (`server/src/mod
 
 ### Scheduling (planner) — inside the confirm transaction
 
-A `createNotificationPlannerService` is injected into the bookings repository (an optional `notificationPlanner` param on `createDefaultBookingsService`, defaulting to `createDefaultNotificationPlanner()`) and called inside **all three** confirm transactions, immediately after the reward-issuance hook. It computes the session-start UTC (`getBookingStartUtc`) and session-end UTC (`getBookingEndUtc`, overnight-aware) from `booking.slotDate` + session times + `venue.timezone`, and **only inserts outbox rows** (never sends), inside the same transaction — confirmation and scheduling commit/rollback atomically. Duplicate confirm signals are absorbed by `UNIQUE (booking_id, type)` (P2002 → skip). Targets already in the past are never scheduled. The phantom `forceExpire` branch never reaches the confirm path, so it schedules nothing.
+A `createNotificationPlannerService` is injected into the bookings repository (an optional `notificationPlanner` param on `createDefaultBookingsService`, defaulting to `createDefaultNotificationPlanner()`) and called inside confirmation and walk-in transactions, immediately after the reward-issuance hook. It computes the session-start UTC (`getBookingStartUtc`) and session-end UTC (`getBookingEndUtc`, overnight-aware) from `booking.slotDate` + session times + `venue.timezone`, and inserts outbox rows in the same transaction. Duplicate confirm signals are absorbed by `UNIQUE (booking_id, type)`. Targets already in the past, expired bookings and administrative blocks produce no new rows.
 
 ### Delivery (dispatcher) — the outbox + a scheduler job
 

@@ -21,6 +21,7 @@ We classify codebase features using the following lifecycle states:
 | Customer Profiles & Self-Service Update | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/profile` |
 | Admin Authentication & Lifecycle | **Built** (live Resend verification pending) | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/app/(auth)/admin` |
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
+| Admin Walk-Ins & Court Blocks | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
 | Payment Abstraction | **Built** | `docs/adrs/ADR-004-booking-lifecycle-payments.md` | `server/src/modules/payments` |
 | Sandbox Payment Provider | **Built** (test-only) | `docs/adrs/ADR-004-booking-lifecycle-payments.md` | `server/src/modules/payments/sandbox-payment.provider.js` |
@@ -55,10 +56,11 @@ We classify codebase features using the following lifecycle states:
 - [ ] **Live mail verification**: Configure the verified Resend sender and run an authorized provider delivery check. Broader account listing and suspension management remain planned.
 
 ### 2.3 Booking & Scheduling Engine (Built)
-- [x] **Hours Template Manager**: Core venue/court/schedule models.
-- [x] **Slot Grid Generator**: Merges templates and exception calendars to generate live availability in the Venues service.
-- [x] **PostgreSQL Hold Lock**: Reserves slots inside transactions, guarded by partial unique index constraints.
-- [x] **Expiry Daemon**: Background sweeper script (`cleanup-expired-records.mjs`) and lazy hold expiration on payment initiation.
+- [x] **Hours Template Manager**: Venue-scoped template create, edit and activation, plus daily exception create, edit and delete at `/admin/schedule`.
+- [x] **Slot Grid Generator**: Applies hours and timed exceptions, venue-local rollover, and time-interval occupancy to public and operator availability in the Venues service.
+- [x] **PostgreSQL Hold Lock**: Reservations use a shared venue lock for calendar validation, the partial unique index and a GiST interval exclusion constraint.
+- [x] **Expiry Daemon**: The sweeper, payment path, and competing reservation path use the same booking expiry and wallet restoration routine. Initiated provider payments remain available for late reconciliation.
+- [x] **Admin Bookings**: Venue list and filters, server-quoted cash walk-ins, reasoned court blocks, and idempotent reservation creation.
 - [x] **Session-Range Slot Selection (web)**: All slot-grid clicks run through the pure `reduceSlotClick` reducer (`web/src/lib/bookingEngine.js`) — one shared time range mirrored across every selected court (asymmetric selections are unrepresentable), jump-fill to a distant slot with auto-selected intermediates, and proactive 12-slot / 8-court session caps mirroring the backend Joi validators. Shared-availability start times (`getSharedAvailableSlotTimes`) render an accent-border highlight on slots open across all courts.
 - [x] **Commit-on-Confirm Checkout & Hybrid Persistence (web)**: Nothing is reserved during review; `checkoutBookingAction` runs hold → waiver → initiate-payment in one server pass at the final Confirm & Pay click (`runCheckout` in `web/src/lib/services/checkout.js`). `/venues/[slug]/book` uses the **Hybrid Persistence Architecture**: selected dates sync to URL search params (`?date=YYYY-MM-DD`) for deep-linking and SSR pre-fetching in `BookPage`; draft court selections, time ranges, and coupons persist in `sessionStorage` (`pb:draft:${venueId}`, version: 1, 2-hour TTL) with live availability intersection on mount; active holds persist under `pb:hold:${venueId}`. `useCountdown` drives the live 10-minute payment countdown, allowing reloads and gateway returns to resume payment (`confirmHeldBookingAction`). Expiry releases local state and returns the user to the grid.
 

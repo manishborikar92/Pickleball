@@ -14,7 +14,7 @@ This document logs active codebase issues, test suite statuses, environment sand
 
 ### 1.2 Environment Discrepancies
 - **Local OTP Provider Fallback**: The development environment logs OTP codes directly to the terminal console when Meta Cloud API credentials are unset. This allows local developer setup without Meta billing accounts.
-- **Test Environment Database Bypass**: Integration tests run with `DATABASE_ENABLED=false` configured in `.env.test`, mocking repository queries and database constraints (such as mapping unique error codes like `P2002` for slot conflicts). The code must still be verified with a live PostgreSQL instance.
+- **Test database**: Mocked route tests work with the database health probe disabled. Full tests need a disposable PostgreSQL database for migrations, authenticated fixtures, calendar concurrency, wallet accounting and booking repositories.
 
 ---
 
@@ -24,9 +24,7 @@ Our QA gating requires all tests to pass prior to merging.
 
 ### 2.1 Backend Tests (`server/tests/`)
 - **Framework**: Built using the native Node.js test runner (`node --test`), keeping testing free of third-party package dependencies like Jest.
-- **Pass Metrics**: All 258 native test cases are passing successfully (unit, integration, and notifications outbox tests).
-  - Passes: 258
-  - Failures: 0
+- **Coverage**: Route and unit tests, PostgreSQL migration and concurrency tests, and payment, wallet and notification regression cases.
 - **Execution Command**:
   ```bash
   cd server/
@@ -36,7 +34,7 @@ Our QA gating requires all tests to pass prior to merging.
 ### 2.2 Frontend Tests (`web/tests/`)
 - **Framework**: Node.js native test runner for pure logic (RBAC, Zod schemas — including the reward
   mechanism editor's, normalizers, booking engine, the checkout service, review-status resolvers, and notifications schemas/normalizers).
-- **Pass Metrics**: All native `node:test` cases pass (93 tests passing, Failures: 0).
+- **Browser coverage**: The Playwright suites exercise admin account lifecycle and admin scheduling and booking operations against a disposable PostgreSQL database.
 - **Execution Command**:
   ```bash
   cd web/
@@ -55,7 +53,7 @@ Our QA gating requires all tests to pass prior to merging.
 
 ## 3. Planned Refactoring Actions
 
-- **Scheduling Isolation**: When implementing the scheduling system, we will isolate it in `server/src/modules/scheduling/` instead of expanding `users` or `auth` modules. This preserves domain separation boundaries.
+- **Calendar ownership**: The Venues module owns hours and exceptions. The Bookings module owns customer holds, walk-ins and administrative booking blocks.
 - **Unified OTP Mock Testing**: The frontend handles OTP prompts in both a booking AuthModal bottom-sheet and a standalone `/login` page. Shared verification components should be tested using unified end-to-end integration tests (Cypress/Playwright) once added to the repository.
 
 ---

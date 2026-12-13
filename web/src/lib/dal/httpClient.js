@@ -38,10 +38,11 @@ export class ApiError extends Error {
    * @param {string} message
    * @param {{ status?: number, code?: string }} [meta]
    */
-  constructor(message, { status = 0, code = "api_error" } = {}) {
+  constructor(message, { status = 0, code = "api_error", details = null } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.details = details;
     this.code = code;
   }
 }
@@ -167,6 +168,7 @@ async function parseResponse(response) {
     throw new ApiError(payload?.message || `API request failed with ${status}`, {
       status,
       code: typeof payload?.data?.code === "string" ? payload.data.code : codeForStatus(status),
+      details: payload?.data,
     });
   }
   return { payload, setCookie: getSetCookieHeader(response.headers) };
@@ -193,10 +195,13 @@ export async function apiRequest(path, {
   refreshToken = "",
   cache: cacheMode = "no-store",
   retryOnUnauthorized = false,
+  idempotencyKey,
 } = {}) {
+  const headers = buildHeaders({ accessToken, refreshToken });
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const response = await doFetch(path, {
     method,
-    headers: buildHeaders({ accessToken, refreshToken }),
+    headers,
     body,
     cache: cacheMode,
   });
@@ -207,10 +212,10 @@ export async function apiRequest(path, {
       await persistRefreshedTokens(refreshed);
       const retry = await doFetch(path, {
         method,
-        headers: buildHeaders({
-          accessToken: refreshed.accessToken,
-          refreshToken: refreshed.refreshToken,
-        }),
+        headers: {
+          ...headers,
+          ...buildHeaders({ accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken }),
+        },
         body,
         cache: cacheMode,
       });

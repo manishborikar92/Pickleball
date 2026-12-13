@@ -20,6 +20,14 @@ export function venueTag(slug) {
   return `venue:${slug}`;
 }
 
+async function readVenue(slug, cacheMode) {
+  if (!slug) throw new Error("Venue slug is required");
+  const { payload } = await apiRequest(`/api/v1/venues/slug/${slug}`, { cache: cacheMode });
+  return normalizeVenueResponse(payload.data);
+}
+
+export const getLiveVenue = cache((slug) => readVenue(slug, "no-store"));
+
 /**
  * Fetches and normalizes a venue by slug. Cached (public, slow-changing).
  * @param {string} slug
@@ -30,11 +38,5 @@ export const getVenue = cache(async function getVenue(slug) {
   cacheLife("hours");
   cacheTag(venueTag(slug));
 
-  if (!slug) {
-    throw new Error("Venue slug is required");
-  }
-  const { payload } = await apiRequest(`/api/v1/venues/slug/${slug}`, {
-    cache: "force-cache",
-  });
-  return normalizeVenueResponse(payload.data);
+  return readVenue(slug, "force-cache");
 });

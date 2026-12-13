@@ -1,0 +1,88 @@
+"use server";
+
+import { adminVenueRequest } from "@/lib/dal/adminOperations";
+import { ok, fail } from "@/lib/actions/result";
+import {
+  adminBlockSchema, adminBookingKind, adminDate, adminSelectionSchema, adminWalkInSchema,
+  createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
+} from "@/lib/schemas/admin-operations";
+
+async function request({ venueId, permission, path, method, schema, input, idempotencyKey }) {
+  if (!venueIdSchema.safeParse(venueId).success) return fail(null, { message: "Invalid venue reference." });
+  const parsed = schema?.safeParse(input);
+  if (parsed && !parsed.success) {
+    return fail(null, {
+      status: 400, code: "bad_request", message: "Check the highlighted fields.",
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    });
+  }
+  try {
+    const payload = await adminVenueRequest(venueId, permission, path, {
+      method, body: parsed?.data, idempotencyKey,
+    });
+    return ok(payload?.data ?? null);
+  } catch (error) {
+    const details = error.status >= 400 && error.status < 500 ? error.details : null;
+    const fieldErrors = {};
+    for (const issue of details?.errors || []) {
+      const field = issue.path.split(".")[0];
+      (fieldErrors[field] ||= []).push(issue.message);
+    }
+    const result = fail(error, {
+      ...(Object.keys(fieldErrors).length ? { fieldErrors } : {}),
+      ...(!error.status || error.status >= 500 ? { message: "The request could not be completed. Please retry." } : {}),
+    });
+    return { ...result, error: { ...result.error, expectedAmount: details?.expected_amount } };
+  }
+}
+
+export async function saveOperatingHours(venueId, id, input) {
+  if (id && !venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid schedule reference." });
+  return request({
+    venueId, permission: "edit_schedule", input, path: id ? `/schedules/${id}` : "/schedules",
+    method: id ? "PATCH" : "POST", schema: id ? updateHoursSchema : createHoursSchema,
+  });
+}
+
+export async function saveScheduleException(venueId, id, input) {
+  if (id && !venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
+  return request({
+    venueId, permission: "edit_schedule", input, schema: exceptionSchema,
+    path: id ? `/exceptions/${id}` : "/exceptions", method: id ? "PATCH" : "POST",
+  });
+}
+
+export async function deleteScheduleException(venueId, id) {
+  if (!venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
+  return request({ venueId, permission: "edit_schedule", path: `/exceptions/${id}`, method: "DELETE" });
+}
+
+export async function getAdminSlots(venueId, kind, date) {
+  if (!adminBookingKind.safeParse(kind).success || !adminDate.safeParse(date).success) {
+    return fail(null, { message: "Select a valid booking date." });
+  }
+  const query = new URLSearchParams({ date, kind });
+  return request({
+    venueId, permission: kind === "walk_in" ? "walk_in_entry" : "manage_bookings",
+    path: `/bookings/availability?${query}`,
+  });
+}
+
+export async function previewWalkIn(venueId, input) {
+  return request({
+    venueId, permission: "walk_in_entry", method: "POST", path: "/bookings/walk-in/price-preview",
+    schema: adminSelectionSchema, input,
+  });
+}
+
+export async function createAdminReservation(venueId, kind, idempotencyKey, input) {
+  if (!adminBookingKind.safeParse(kind).success || !venueIdSchema.safeParse(idempotencyKey).success) {
+    return fail(null, { message: "Invalid booking submission." });
+  }
+  const walkIn = kind === "walk_in";
+  return request({
+    venueId, idempotencyKey, permission: walkIn ? "walk_in_entry" : "manage_bookings",
+    method: "POST", path: walkIn ? "/bookings/walk-in" : "/bookings/block",
+    schema: walkIn ? adminWalkInSchema : adminBlockSchema, input,
+  });
+}

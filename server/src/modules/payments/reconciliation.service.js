@@ -40,6 +40,9 @@ export const createReconciliationService = ({
       if (!payment) {
         throw new NotFoundError('Payment not found');
       }
+      if (payment.gateway === 'cash') {
+        throw new ConflictError('Cash payments cannot be refunded through a gateway', { code: 'OFFLINE_PAYMENT' });
+      }
 
       // Domain Invariant: Refunds may only originate from success (or retry of refund_failed)
       if (payment.status !== 'success' && payment.status !== 'refund_failed') {

@@ -73,6 +73,10 @@ To run all unit and integration tests:
 npm run test
 ```
 
+The full suite includes PostgreSQL-backed tests. Set `DATABASE_URL` to a disposable loopback database with a name ending in `_test`, apply `npm run prisma:deploy`, generate the client, and run `npm run prisma:seed` to initialize roles and permissions. Set `ADMIN_AUTH_EMAIL_MODE=disabled` for this test process if local email configuration enables Resend.
+
+Admin operations tests cover calendar changes, venue authorization, competing interval reservations, cash and outbox atomicity, and the legacy migration preflight. Use the generated Admin Operations Postman collection with a test admin session, venue and court IDs, venue-local date, and a fresh UUID for each new reservation.
+
 ### 4.2 Coverage
 To run tests with code coverage metrics:
 ```bash

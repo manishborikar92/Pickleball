@@ -669,11 +669,13 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | Screen | Status | Key Functions |
 |---|---|---|
 | **Overview / Home** | Launch | Live slot grid for today across all courts, pending bookings count, today's revenue |
-| **Bookings** | Launch | List and filter all bookings; create walk-ins; trigger admin-block; initiate force-cancellation + credit issuance |
-| **Schedule Manager** | Launch | Edit standard operating hours, create/edit/delete schedule exceptions |
+| **Bookings** | Built | Filter venue bookings, review and record walk-in cash, and apply court blocks. Force cancellation and credit issuance remain planned. |
+| **Schedule Manager** | Built | Create, edit and deactivate court hours, and create, edit and delete daily exceptions. |
 | **Pricing Manager** | Launch | Create/edit/deactivate pricing rules; manage coupons |
 | **Courts** | Launch | Edit court details, status (active/maintenance/offline), cover images |
 | **Users** | Launch | Look up customer by phone; view booking history, wallet balance, reward instance history |
 | **Admin Account Management** | Invitation and resend built | Venue super admins invite and resend from `/admin/users`. Account listing, suspend/unlock controls, and operator-initiated forced resets remain planned. |
 | **Settings** | Launch | Venue-level settings (rollover time, advance window, tax rate) |
 | **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |
+
+Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The bookings screen loads live slots for the chosen operation and confirms the recorded quote or block. On a contention error it refreshes the slot options and retains applicable form input.

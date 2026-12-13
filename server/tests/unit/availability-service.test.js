@@ -90,18 +90,21 @@ test('availability overlays booking slot states without exposing expired holds a
       {
         courtId: courts[0].id,
         slotStartTime: time('09:00'),
+        slotEndTime: time('10:00'),
         status: 'confirmed',
         booking: { status: 'confirmed', expiresAt: null },
       },
       {
         courtId: courts[0].id,
         slotStartTime: time('10:00'),
+        slotEndTime: time('11:00'),
         status: 'pending_payment',
         booking: { status: 'pending_payment', expiresAt: new Date('2026-06-17T05:00:00.000Z') },
       },
       {
         courtId: courts[0].id,
         slotStartTime: time('11:00'),
+        slotEndTime: time('12:00'),
         status: 'pending_payment',
         booking: { status: 'pending_payment', expiresAt: new Date('2026-06-17T03:00:00.000Z') },
       },
@@ -175,4 +178,39 @@ test('availability overrides same-day past slots to status past', async () => {
   assert.equal(slots[0].status, 'past');
   assert.equal(slots[1].start_time, '10:00');
   assert.equal(slots[1].status, 'available');
+});
+
+test('timed blocks and regridded bookings cover intersecting slots, including mismatched starts', async () => {
+  const date = new Date('2026-06-18T00:00:00Z');
+  const service = createService({
+    schedules: [schedules[0]],
+    scheduleExceptions: [
+      { exceptionDate: date, exceptionType: 'modified_hours', openTime: time('08:00'), closeTime: time('13:00') },
+      { courtId: courts[0].id, exceptionDate: date, exceptionType: 'modified_hours', openTime: time('09:00'), closeTime: time('12:00') },
+      { exceptionDate: date, exceptionType: 'blocked', openTime: time('10:45'), closeTime: time('11:00') },
+    ],
+    bookingSlots: [{ courtId: courts[0].id, slotStartTime: time('09:30'), slotEndTime: time('10:00'), status: 'walk_in' }],
+  });
+
+  const result = await service.getAvailability({ venueId: venue.id, date: '2026-06-18' });
+  assert.deepEqual(result.courts[0].slots.map((slot) => [slot.start_time, slot.status]), [
+    ['09:00', 'booked'], ['10:00', 'blocked'], ['11:00', 'available'],
+  ]);
+  const closure = createService({
+    scheduleExceptions: [
+      { courtId: courts[0].id, exceptionDate: date, exceptionType: 'modified_hours', openTime: time('10:00'), closeTime: time('12:00') },
+      { exceptionDate: date, exceptionType: 'closed' },
+    ],
+  });
+  assert.ok((await closure.getAvailability({ venueId: venue.id, date: '2026-06-18' })).courts.every(({ slots }) => slots.length === 0));
+});
+
+test('walk-in availability accepts in-progress slots unless an earlier session occupied part of the interval', async () => {
+  const args = { venueId: venue.id, date: '2026-06-17', kind: 'walk_in' };
+  const [court] = (await createService().getAvailability(args)).courts;
+  assert.equal(court.slots[0].status, 'available');
+  const occupied = createService({
+    bookingSlots: [{ courtId: courts[0].id, slotStartTime: time('09:00'), slotEndTime: time('09:30'), status: 'completed' }],
+  });
+  assert.equal((await occupied.getAvailability(args)).courts[0].slots[0].status, 'booked');
 });

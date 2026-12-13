@@ -14,6 +14,10 @@ import { createDefaultReviewsService, createReviewsRouter } from '../modules/rev
 import { createDefaultRewardsService, createRewardsRouter } from '../modules/rewards/index.js';
 import { createDefaultNotificationsService, createNotificationsRouter } from '../modules/notifications/index.js';
 import { createRequireVenuePermission } from '../middleware/authorize.middleware.js';
+import { createAdminCalendarRepository } from '../modules/venues/admin-calendar.repository.js';
+import { createAdminCalendarService } from '../modules/venues/admin-calendar.service.js';
+import { createAdminCalendarRouter } from '../modules/venues/admin-calendar.routes.js';
+import { createAdminBookingsRouter } from '../modules/bookings/admin-bookings.routes.js';
 
 export const createRouter = ({ config, startedAt, configureRoutes } = {}) => {
   const router = Router();
@@ -25,7 +29,7 @@ export const createRouter = ({ config, startedAt, configureRoutes } = {}) => {
   }
 
   const userService = createDefaultUsersService();
-  const venueService = createDefaultVenuesService();
+  const venueService = createDefaultVenuesService({ config });
   const authorizationService = createDefaultAuthService({ config });
   const adminLifecycle = createAdminLifecycleService({ config });
 
@@ -46,6 +50,10 @@ export const createRouter = ({ config, startedAt, configureRoutes } = {}) => {
 
   // Create venue permission middleware factory for admin routes
   const requireVenuePermission = createRequireVenuePermission({ authorizationService });
+  const adminCalendarService = createAdminCalendarService({ repository: createAdminCalendarRepository() });
+
+  router.use('/admin/venues/:venueId', createAdminCalendarRouter({ service: adminCalendarService, requireVenuePermission }));
+  router.use('/admin/venues/:venueId', createAdminBookingsRouter({ bookingsService, requireVenuePermission }));
 
   router.use('/auth', createDefaultAuthRouter({ userService, authService: authorizationService, adminLifecycle }));
   router.use('/users', createDefaultUsersRouter({ userService }));

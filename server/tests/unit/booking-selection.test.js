@@ -128,3 +128,20 @@ test('selection validation accepts same-day future slots', () => {
 
   assert.equal(result.slotDurationMins, 60);
 });
+
+test('selection derives duration from the court and rejects incompatible court widths', () => {
+  const service = createBookingSelectionService({ clock: () => new Date('2026-06-17T03:00:00Z') });
+  const mixed = {
+    ...availability,
+    courts: [availability.courts[0], {
+      court_id: courts[1].id,
+      slots: [{ start_time: '09:00', end_time: '09:30', status: 'available' }],
+    }],
+  };
+  const input = { court_ids: [courts[1].id], slot_date: '2026-06-18', slot_start_times: ['09:00'] };
+  assert.equal(service.validateSelection({ venue, courts, availability: mixed, input }).slotDurationMins, 30);
+  input.court_ids.push(courts[0].id);
+  assert.throws(() => service.validateSelection({ venue, courts, availability: mixed, input }), {
+    details: { code: 'INCOMPATIBLE_SLOT_GRIDS' },
+  });
+});

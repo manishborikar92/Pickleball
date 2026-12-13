@@ -17,9 +17,17 @@ import { normalizeAvailabilityResponse } from "@/lib/normalizers";
  * @returns {Promise<object[]>}
  */
 export async function getAvailability({ venueId, date }) {
+  return (await getAvailabilitySnapshot({ venueId, date })).courts;
+}
+
+export async function getAvailabilitySnapshot({ venueId, date }) {
   const { payload } = await apiRequest(
     `/api/v1/venues/${venueId}/availability?date=${date}`,
     { cache: "no-store" },
   );
-  return normalizeAvailabilityResponse(payload.data);
+  return {
+    courts: normalizeAvailabilityResponse(payload.data),
+    bookingWindow: payload.data.booking_window,
+    date: payload.data.date || date,
+  };
 }

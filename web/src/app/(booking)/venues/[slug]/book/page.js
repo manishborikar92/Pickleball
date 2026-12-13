@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import Script from "next/script";
 import { BookingClient } from "@/components/features/booking";
-import { getVenue } from "@/lib/dal/venues";
-import { getAvailability } from "@/lib/dal/availability";
+import { getLiveVenue, getVenue } from "@/lib/dal/venues";
+import { getAvailabilitySnapshot } from "@/lib/dal/availability";
 import { getWallet } from "@/lib/dal/wallet";
 import { verifySession } from "@/lib/dal/session";
 import { JsonLd } from "@/components/seo";
@@ -24,11 +24,7 @@ export async function generateMetadata({ params }) {
   });
 }
 
-export default async function BookPage({ params, searchParams }) {
-  await connection();
-  const { slug } = await params;
-  const { date: paramDate } = (await searchParams) || {};
-  const [venue, session] = await Promise.all([getVenue(slug), verifySession()]);
+async function loadBookingCalendar(venue, paramDate) {
   const todayDate = getTodayDateString(venue.timezone);
 
   // Validate paramDate against venue's advance booking days window
@@ -36,21 +32,45 @@ export default async function BookPage({ params, searchParams }) {
   if (paramDate && typeof paramDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)) {
     const dates = buildDateWindow({
       startDate: todayDate,
-      advanceBookingDays: venue.advanceBookingDays,
+      advanceBookingDays: venue.advanceBookingDays + 1,
     });
     if (dates.some((d) => d.iso === paramDate)) {
       requestedDate = paramDate;
     }
   }
 
-  const [availability, wallet] = await Promise.all([
-    getAvailability({ venueId: venue.id, date: requestedDate }),
+  const availability = await getAvailabilitySnapshot({ venueId: venue.id, date: requestedDate }).catch((error) => {
+    if (requestedDate === todayDate || error.code !== "DATE_OUTSIDE_BOOKING_WINDOW") throw error;
+    return getAvailabilitySnapshot({ venueId: venue.id, date: todayDate });
+  });
+  return { venue, todayDate, availability };
+}
+
+async function getBookingCalendar(slug, cachedVenue, paramDate) {
+  try {
+    const calendar = await loadBookingCalendar(cachedVenue, paramDate);
+    const knownCourts = new Set(cachedVenue.courts.map(({ id }) => id));
+    if (calendar.availability.courts.every(({ courtId }) => knownCourts.has(courtId))) return calendar;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+  }
+  return loadBookingCalendar(await getLiveVenue(slug), paramDate);
+}
+
+export default async function BookPage({ params, searchParams }) {
+  await connection();
+  const { slug } = await params;
+  const { date: paramDate } = (await searchParams) || {};
+  const [cachedVenue, session] = await Promise.all([getVenue(slug), verifySession()]);
+  const [calendar, wallet] = await Promise.all([
+    getBookingCalendar(slug, cachedVenue, paramDate),
     // Wallet credits are applied at checkout; fetch the balance for signed-in
     // customers so the summary can show the UPI-vs-wallet split up front. Anonymous
     // users (or a failed read) simply get no wallet line. verifySession() is
     // request-cached, so getWallet() reuses the same /users/me round-trip.
     session?.user ? getWallet().catch(() => null) : Promise.resolve(null),
   ]);
+  const { venue, todayDate, availability } = calendar;
   const walletBalance = wallet?.balance ?? 0;
 
   const locationSchema = {
@@ -109,9 +129,10 @@ export default async function BookPage({ params, searchParams }) {
         <BookingClient
           venue={venue}
           courts={venue.courts}
-          availability={availability}
-          initialDate={requestedDate}
-          todayDate={todayDate}
+          availability={availability.courts}
+          initialDate={availability.date}
+          todayDate={availability.bookingWindow?.today || todayDate}
+          lastBookableDate={availability.bookingWindow?.last_bookable_date}
           session={session}
           walletBalance={walletBalance}
         />

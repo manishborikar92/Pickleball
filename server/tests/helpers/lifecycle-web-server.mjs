@@ -8,16 +8,31 @@ process.env.DATABASE_URL = databaseUrl.href;
 process.env.DATABASE_ENABLED = 'false';
 process.env.NODE_ENV = 'test';
 process.env.OTP_MODE = 'test';
+process.env.OTP_TEST_CODE = '123456';
 process.env.ADMIN_AUTH_EMAIL_MODE = 'disabled';
 process.env.NOTIFICATIONS_TRANSPORT_MODE = 'dry_run';
+process.env.BOOKING_TAX_RATE = '0';
 process.env.LOG_LEVEL = 'error';
 
 const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecycle-fixture.js');
+const { createAdminOperationsFixture, dateOffset } = await import('./admin-operations-fixture.js');
+const operations = await createAdminOperationsFixture({ primaryVenue: true });
+const operationsAdmin = await operations.person('manager');
+const operationsCourt = await operations.court('Browser Operations Court', { withSchedule: false });
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   configureRoutes(router, { root, email, prisma, deliveries, lifecycle }) {
     const browserEmail = email('browser');
     router.get('/__test/fixture', (_req, res) => res.json({ root, browserEmail }));
+    router.get('/__test/operations', (_req, res) => res.json({
+      email: operationsAdmin.email, password: operationsAdmin.password, venueId: operations.venue.id,
+      courtId: operationsCourt.id, courtName: operationsCourt.name, today: operations.today,
+      tomorrow: dateOffset(operations.today, 1), playerPhone: operations.newPhone(),
+    }));
+    router.post('/__test/operations/cleanup', async (_req, res) => {
+      await operations.cleanUp();
+      res.sendStatus(204);
+    });
     router.get('/__test/link/:purpose', async (req, res) => {
       await lifecycle.dispatch();
       const message = deliveries.findLast(({ payload }) => payload.to[0] === browserEmail

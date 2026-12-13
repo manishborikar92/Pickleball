@@ -58,7 +58,7 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
           Booking Confirmed!
         </h1>
         <p className="mt-2 text-xs text-muted sm:text-sm max-w-md">
-          Your court has been reserved. A confirmation has been sent to your registered account.
+          Your court has been reserved.
         </p>
       </div>
 

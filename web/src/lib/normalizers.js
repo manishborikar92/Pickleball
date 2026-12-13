@@ -425,7 +425,7 @@ export function buildBookingSelectionPayload({
   }
 
   const slotRanges = selectedCourtsData.map(({ slots }) => (
-    (slots || []).map((slot) => slot.startTime)
+    (slots || []).map((slot) => [slot.startTime, slot.endTime])
   ));
 
   if (slotRanges.some((range) => range.length === 0)) {
@@ -455,7 +455,7 @@ export function buildBookingSelectionPayload({
       venue_id: venueId,
       court_ids: selectedCourtsData.map((court) => court.courtId),
       slot_date: selectedDate,
-      slot_start_times: slotRanges[0],
+      slot_start_times: slotRanges[0].map(([startTime]) => startTime),
       ...(normalizedCoupon ? { coupon_code: normalizedCoupon } : {}),
     },
   };

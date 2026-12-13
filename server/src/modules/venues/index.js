@@ -4,10 +4,10 @@ import { createVenuesRepository } from './venues.repository.js';
 import { createVenuesRouter } from './venues.routes.js';
 import { createVenuesService } from './venues.service.js';
 
-export const createDefaultVenuesService = () => {
+export const createDefaultVenuesService = ({ config = defaultConfig } = {}) => {
   const repository = createVenuesRepository();
   const pricingService = createBookingPricingService({
-    taxRate: defaultConfig.bookings.taxRate,
+    taxRate: config.bookings.taxRate,
   });
   return createVenuesService({ repository, pricingService });
 };
