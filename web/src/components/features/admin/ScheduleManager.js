@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { deleteScheduleException, saveOperatingHours, saveScheduleException } from "@/lib/actions/adminOperations";
 import { ManagerSurface } from "./ManagerSurface";
@@ -10,8 +9,8 @@ import { OperationsField, OperationsPagination } from "./OperationsFields";
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const exceptionTypes = { closed: "Closed all day", modified_hours: "Modified hours", blocked: "Timed block" };
 
-export function ScheduleManager({ calendar, exceptions, pagination, query }) {
-  const router = useRouter();
+export function ScheduleManager({ calendar, exceptions, pagination, query, filterError }) {
+  const [schedules, setSchedules] = useState(calendar.schedules);
   const [editor, setEditor] = useState(null);
   const [success, setSuccess] = useState("");
   const returnFocus = useRef(null);
@@ -24,16 +23,20 @@ export function ScheduleManager({ calendar, exceptions, pagination, query }) {
     setSuccess("");
     setEditor({ kind, row });
   };
-  const onSaved = (message) => {
+  const onSaved = (message, savedHours) => {
+    if (savedHours) {
+      setSchedules((current) => current.some(({ id }) => id === savedHours.id)
+        ? current.map((row) => row.id === savedHours.id ? savedHours : row)
+        : [...current, savedHours].sort((a, b) => (a.court_id || "").localeCompare(b.court_id || "")));
+    }
     closeEditor();
     setSuccess(message);
-    router.refresh();
   };
   const courtName = (id) => id ? calendar.courts.find((court) => court.id === id)?.name || "Retired court" : "All courts";
 
   return (
     <ManagerSurface title="Schedule Manager" description={`Venue time ${calendar.timezone} · Booking rollover ${calendar.rollover_time}`}>
-      <div className="grid gap-5 md:overflow-y-auto md:pr-2">
+      <div className="min-w-0 space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
         <FormAlert type="success" message={success} />
         {editor && <CalendarEditor key={`${editor.kind}:${editor.row?.id || "new"}`} {...{ editor, calendar, onSaved }} onClose={closeEditor} />}
         <Card className="grid gap-4 p-5 sm:p-6">
@@ -44,9 +47,9 @@ export function ScheduleManager({ calendar, exceptions, pagination, query }) {
           {calendar.overlapping_schedule_ids.length > 0 && (
             <FormAlert message="Some active templates cover the same weekdays. Edit or deactivate the overlapping entries." />
           )}
-          {!calendar.schedules.length && <p className="text-sm text-muted">No operating hours have been configured.</p>}
+          {!schedules.length && <p className="text-sm text-muted">No operating hours have been configured.</p>}
           <ul className="divide-y divide-line">
-            {calendar.schedules.map((row) => (
+            {schedules.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div>
                   <p className="font-semibold">{courtName(row.court_id)}{!row.is_active && " · Inactive"}</p>
@@ -70,7 +73,8 @@ export function ScheduleManager({ calendar, exceptions, pagination, query }) {
             <Button type="submit" variant="secondary">Filter exceptions</Button>
             {query.from && <Button href="/admin/schedule?history=1" variant="ghost">All dates</Button>}
           </form>
-          {!exceptions.length && <p className="text-sm text-muted">No exceptions match these dates.</p>}
+          <FormAlert message={filterError} />
+          {!filterError && !exceptions.length && <p className="text-sm text-muted">No exceptions match these dates.</p>}
           <ul className="divide-y divide-line">
             {exceptions.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -79,7 +83,7 @@ export function ScheduleManager({ calendar, exceptions, pagination, query }) {
                   <p className="text-sm text-muted">
                     {exceptionTypes[row.exception_type]}{row.open_time && ` · ${row.open_time}–${row.close_time}`}
                   </p>
-                  {row.reason && <p className="break-words text-sm text-muted">{row.reason}</p>}
+                  {row.reason && <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.reason}</p>}
                 </div>
                 {row.exception_date >= calendar.today && (
                   <div className="flex gap-2">
@@ -142,7 +146,10 @@ function CalendarEditor({ editor, calendar, onSaved, onClose }) {
             ...(exceptionType === "closed" ? {} : { open_time: fields.get("open_time"), close_time: fields.get("close_time") }),
           });
         }
-        if (result.ok) onSaved(kind === "hours" ? "Operating hours saved." : kind === "delete" ? "Exception deleted." : "Exception saved.");
+        if (result.ok) {
+          const message = kind === "hours" ? "Operating hours saved." : kind === "delete" ? "Exception deleted." : "Exception saved.";
+          onSaved(message, kind === "hours" ? result.data : null);
+        }
         else setError(result.error);
       } catch {
         setError({ message: "The request could not be completed. Please retry." });

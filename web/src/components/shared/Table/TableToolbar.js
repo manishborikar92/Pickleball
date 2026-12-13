@@ -59,6 +59,7 @@ export function TableToolbar({
             <div className="relative w-full max-w-sm">
               <Input
                 icon={Search}
+                aria-label={searchPlaceholder}
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
@@ -71,6 +72,7 @@ export function TableToolbar({
           {filterableCols.map((col) => (
             <div key={col.key} className="w-full max-w-[160px] sm:w-auto">
               <Select
+                aria-label={col.label || col.key}
                 value={filters[col.key] || ""}
                 onChange={(e) => onFilterChange(col.key, e.target.value)}
                 className="py-2 text-xs font-bold text-muted border-line/60 bg-surface-panel/40"

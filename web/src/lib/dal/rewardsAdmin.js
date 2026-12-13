@@ -12,14 +12,12 @@ import { cookies } from "next/headers";
 
 import { apiRequest } from "@/lib/dal/httpClient";
 import { verifySession } from "@/lib/dal/session";
-import { getVenue } from "@/lib/dal/venues";
-import { hasPermission } from "@/lib/rbac";
+import { getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
 import {
   normalizeModerationInstance,
   normalizeRewardMechanism,
 } from "@/lib/normalizers";
 import { COOKIE_NAMES } from "@/config/auth.config";
-import { VENUE } from "@/config/venue.config";
 
 async function readTokens() {
   const store = await cookies();
@@ -29,17 +27,17 @@ async function readTokens() {
   };
 }
 
-function requirePanelPermission(session, permission) {
-  if (!session || !hasPermission(session.role, permission)) {
+function requirePanelPermission(session, venueId, permission) {
+  if (!venuePermission(session, venueId, permission)) {
     const err = new Error("Not authorized to view reward administration");
     err.code = "forbidden";
     throw err;
   }
 }
 
-/** Resolves the single active venue's id from the cached venue read. */
+/** Resolves the single active venue's id from live venue data. */
 async function resolveVenueId() {
-  const venue = await getVenue(VENUE.slug);
+  const venue = await getOperationsVenue();
   return venue.id;
 }
 
@@ -48,10 +46,8 @@ async function resolveVenueId() {
  * @returns {Promise<{ venueId: string, mechanisms: object[] }>}
  */
 export async function getRewardMechanisms() {
-  const session = await verifySession();
-  requirePanelPermission(session, "edit_pricing");
-
-  const venueId = await resolveVenueId();
+  const [session, venueId] = await Promise.all([verifySession(), resolveVenueId()]);
+  requirePanelPermission(session, venueId, "edit_pricing");
   const tokens = await readTokens();
   const { payload } = await apiRequest(
     `/api/v1/rewards/mechanisms?venue_id=${venueId}`,
@@ -71,10 +67,8 @@ export async function getRewardMechanisms() {
  * @returns {Promise<{ venueId: string, instances: object[], pagination: object }>}
  */
 export async function getRewardInstancesForModeration(filters = {}) {
-  const session = await verifySession();
-  requirePanelPermission(session, "manage_bookings");
-
-  const venueId = await resolveVenueId();
+  const [session, venueId] = await Promise.all([verifySession(), resolveVenueId()]);
+  requirePanelPermission(session, venueId, "manage_bookings");
   const params = new URLSearchParams({ venue_id: venueId });
   if (filters.status) params.set("status", filters.status);
   if (filters.voucherCode) params.set("voucher_code", filters.voucherCode.trim().toUpperCase());

@@ -3,6 +3,7 @@
 import { Badge } from "@/components/shared";
 import { BaseSidebar } from "./BaseSidebar";
 import { signOutAdminAction } from "@/lib/actions/auth";
+import { canAccessAdminPage } from "@/lib/rbac";
 
 const ADMIN_LINKS = [
   { href: "/admin/overview", label: "Overview", exact: true },
@@ -21,7 +22,7 @@ export function AdminShell({ session, children }) {
       <BaseSidebar
         title="Baseline Arena"
         logoSrc="/baseline-logo.svg"
-        navLinks={ADMIN_LINKS}
+        navLinks={ADMIN_LINKS.filter(({ href }) => canAccessAdminPage(href, session.permissions))}
         session={session}
         signOutAction={signOutAdminAction}
         sessionInfoRenderer={AdminSessionCard}

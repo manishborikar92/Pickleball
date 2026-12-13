@@ -4,13 +4,12 @@ export const roles = {
   super_admin: {
     label: "Super Admin",
     inherits: ["manager"],
-    permissions: ["manage_venues"],
+    permissions: ["manage_courts", "manage_venues"],
   },
   manager: {
     label: "Manager",
     inherits: ["staff"],
     permissions: [
-      "manage_courts",
       "edit_pricing",
       "edit_schedule",
       "issue_credits",
@@ -85,6 +84,13 @@ export function hasPermission(roleName, permission) {
 
 export function getRouteAccess(pathname) {
   return routeAccess[pathname] || null;
+}
+
+export function canAccessAdminPage(pathname, permissions = []) {
+  const access = getRouteAccess(pathname);
+  if (!access || !pathname.startsWith("/admin")) return false;
+  return permissions.includes(access.permission)
+    || (pathname === "/admin/bookings" && permissions.includes("walk_in_entry"));
 }
 
 export function canAccessRoute(pathname, roleName) {

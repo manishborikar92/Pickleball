@@ -14,10 +14,11 @@
  */
 
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 
 import { apiRequest } from "@/lib/dal/httpClient";
 import { verifySession } from "@/lib/dal/session";
-import { hasPermission } from "@/lib/rbac";
+import { venuePermission } from "@/lib/dal/adminOperations";
 import {
   normalizeModerationInstance,
   normalizeRewardMechanism,
@@ -36,7 +37,7 @@ async function readTokens() {
   };
 }
 
-async function requireActionPermission(permission) {
+async function requireActionPermission(permission, venueId) {
   const session = await verifySession();
   if (!session?.user) {
     return fail(null, {
@@ -45,7 +46,8 @@ async function requireActionPermission(permission) {
       message: "Your session has expired. Please sign in again.",
     });
   }
-  if (!hasPermission(session.role, permission)) {
+  const allowed = venueId ? venuePermission(session, venueId, permission) : session.permissions.includes(permission);
+  if (!allowed || session.forcePasswordChange) {
     return fail(null, {
       code: "forbidden",
       status: 403,
@@ -82,7 +84,7 @@ function toMechanismBody(parsed) {
  * @param {object} input - Unvalidated editor state.
  */
 export async function createRewardMechanismAction(venueId, input) {
-  const denied = await requireActionPermission("edit_pricing");
+  const denied = await requireActionPermission("edit_pricing", venueId);
   if (denied) return denied;
 
   if (typeof venueId !== "string" || !UUID_PATTERN.test(venueId)) {
@@ -213,6 +215,7 @@ export async function redeemVoucherAction(instanceId, note = "") {
       ...tokens,
       retryOnUnauthorized: true,
     });
+    revalidatePath("/admin/rewards");
     return ok({
       instanceId: payload.data.instance_id,
       voucherCode: payload.data.voucher_code,
@@ -254,6 +257,7 @@ export async function expireRewardInstanceAction(instanceId) {
       ...tokens,
       retryOnUnauthorized: true,
     });
+    revalidatePath("/admin/rewards");
     return ok({ instanceId: payload.data.instance_id, status: payload.data.status });
   } catch (error) {
     if (error?.code === "conflict") {
@@ -274,7 +278,7 @@ export async function expireRewardInstanceAction(instanceId) {
  * @param {string} voucherCode
  */
 export async function lookupVoucherAction(venueId, voucherCode) {
-  const denied = await requireActionPermission("manage_bookings");
+  const denied = await requireActionPermission("manage_bookings", venueId);
   if (denied) return denied;
 
   if (typeof venueId !== "string" || !UUID_PATTERN.test(venueId)) {

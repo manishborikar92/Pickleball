@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AdminBookings, AdminSkeleton } from "@/components/features/admin";
+import { AdminSkeleton, BookingsManager } from "@/components/features/admin";
 import { FormAlert } from "@/components/shared";
 import { adminVenueRequest, getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
 import { requireUser } from "@/lib/dal/session";
@@ -15,12 +15,14 @@ async function BookingsContent({ session, searchParams }) {
   for (const field of ["from", "to"]) {
     if (adminDate.safeParse(params?.[field]).success) query[field] = params[field];
   }
-  if (query.from && query.to && query.to < query.from) return <FormAlert message="Choose an end date on or after the start date." />;
   if (venueIdSchema.safeParse(params?.court_id).success) query.court_id = params.court_id;
   if (bookingStatuses.includes(params?.status)) query.status = params.status;
   if (typeof params?.page === "string" && /^[1-9]\d{0,5}$/.test(params.page)) query.page = params.page;
-  const payload = canManage && await adminVenueRequest(venue.id, "manage_bookings", `/bookings?${new URLSearchParams(query)}`);
-  return <AdminBookings {...{ venue, query, canManage, canWalkIn }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
+  const filterError = query.from && query.to && query.to < query.from
+    ? "Choose an end date on or after the start date."
+    : "";
+  const payload = canManage && !filterError && await adminVenueRequest(venue.id, "manage_bookings", `/bookings?${new URLSearchParams(query)}`);
+  return <BookingsManager {...{ venue, query, canManage, canWalkIn, filterError }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
 }
 
 export default async function AdminBookingsPage({ searchParams }) {

@@ -128,8 +128,8 @@ export async function inviteAdminAction(_state, formData) {
     return requestFailure({ status: 403 });
   }
   try {
-    const { payload } = await authenticatedRequest("invitations", parsed.data);
-    return ok({ ...payload.data, message: payload.message });
+    const { payload, status } = await authenticatedRequest("invitations", parsed.data);
+    return ok({ ...payload.data, message: payload.message, queued: status === 201 || status === 202 });
   } catch (error) {
     return requestFailure(error);
   }

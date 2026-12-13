@@ -1,0 +1,320 @@
+import { expect, test } from "@playwright/test";
+
+const base = "http://127.0.0.1:5501/api/v1";
+const password = "Desktop-Audit-Local-Test!";
+const titles = {
+  overview: "Admin Command Center", bookings: "Bookings", schedule: "Schedule Manager",
+  pricing: "Pricing Manager", rewards: "Rewards", courts: "Courts", users: "Users", settings: "Settings",
+};
+const routes = {
+  super_admin: Object.keys(titles),
+  manager: ["overview", "bookings", "schedule", "pricing", "rewards", "users"],
+  staff: ["overview", "bookings", "rewards", "users"],
+};
+
+test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 10000 });
+test.skip(process.env.ADMIN_DESKTOP_AUDIT !== "1", "Enable ADMIN_DESKTOP_AUDIT for the isolated desktop role audit");
+test.afterAll(async ({ request }) => {
+  expect((await request.post(`${base}/__test/admin-audit/cleanup`)).ok()).toBe(true);
+});
+
+async function signIn(page, email, secret) {
+  await page.goto("/admin/login");
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByPlaceholder("Enter password").fill(secret);
+  await page.getByRole("button", { name: /Sign In as Admin/ }).click();
+  await expect(page).toHaveURL(/\/admin\/overview$/);
+}
+
+async function openPage(page, key) {
+  await page.goto(`/admin/${key}`);
+  await expect(page.getByRole("heading", { name: titles[key], exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+async function invite(page, fixture, role, request) {
+  await openPage(page, "users");
+  const invitation = page.locator("details").filter({ hasText: "Invite an administrator" });
+  if (!await invitation.locator("form").isVisible()) await invitation.locator("summary").click();
+  await invitation.getByRole("textbox", { name: "Full name" }).fill(`Desktop Audit ${role}`);
+  await invitation.getByRole("textbox", { name: "Admin email" }).fill(fixture.emails[role]);
+  await invitation.getByRole("combobox", { name: "Venue" }).selectOption(fixture.venueId);
+  await invitation.getByRole("combobox", { name: "Role" }).selectOption(role);
+  await invitation.getByRole("button", { name: "Send invitation", exact: true }).click();
+  await expect(invitation.getByRole("status")).toContainText("Invitation email is queued");
+  const response = await request.get(`${base}/__test/admin-audit/activation/${role}`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()).link;
+}
+
+async function verifyRolePages(page, role) {
+  for (const key of routes[role]) {
+    await openPage(page, key);
+    const nav = page.getByRole("navigation", { name: "Sidebar navigation" });
+    const actual = await nav.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href").split("/").at(-1)));
+    expect(actual.toSorted()).toEqual(routes[role].toSorted());
+    if (key === "overview") await expect(page.getByText("Active Courts", { exact: true })).toBeVisible();
+    if (key === "bookings") {
+      await expect(page.getByRole("tab", { name: "Booking list" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: "Booking actions" })).toBeVisible();
+    }
+  }
+  for (const key of Object.keys(titles).filter((value) => !routes[role].includes(value))) {
+    await page.goto(`/admin/${key}`);
+    if (key === "schedule") {
+      await expect(page.getByText("You cannot edit schedules at this venue.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Add exception" })).toHaveCount(0);
+    } else {
+      await expect(page).toHaveURL(/\/admin\/overview$/);
+    }
+  }
+}
+
+test("desktop administration checks the permission matrix and live workflows", async ({ page, browser, request }) => {
+  test.setTimeout(150000);
+  const response = await request.get(`${base}/__test/admin-audit`);
+  expect(response.ok()).toBe(true);
+  const fixture = await response.json();
+  const errors = [];
+  const watch = (tab) => {
+    tab.on("pageerror", (error) => errors.push(error.message));
+    tab.on("console", (message) => {
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource:")) {
+        errors.push(message.text());
+      }
+    });
+    tab.on("response", (item) => {
+      if (item.url().startsWith("http://127.0.0.1:5500") && item.status() >= 500) {
+        errors.push(`HTTP ${item.status()} ${new URL(item.url()).pathname}`);
+      }
+    });
+  };
+  watch(page);
+  await page.goto("/admin/schedule");
+  await expect(page).toHaveURL(/\/admin\/login/);
+  const email = page.getByRole("textbox", { name: "Email" });
+  await email.fill("invalid-email");
+  await page.getByPlaceholder("Enter password").fill("Invalid-Audit-Password!");
+  await page.getByRole("button", { name: /Sign In as Admin/ }).click();
+  expect(await email.evaluate((input) => input.validity.typeMismatch)).toBe(true);
+  await page.getByRole("textbox", { name: "Email" }).fill("audit-invalid@example.com");
+  await page.getByPlaceholder("Enter password").fill("Invalid-Audit-Password!");
+  await page.getByRole("button", { name: /Sign In as Admin/ }).click();
+  await expect(page.getByText("Invalid email or password.", { exact: true })).toBeVisible();
+
+  await signIn(page, fixture.root.email, fixture.root.password);
+  await verifyRolePages(page, "super_admin");
+  const setup = {};
+  for (const role of ["manager", "staff"]) {
+    setup[role] = await invite(page, fixture, role, request);
+  }
+  await openPage(page, "courts");
+  await page.getByRole("button", { name: "Name", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Court 1" })).toBeVisible();
+
+  const tabs = {};
+  for (const role of ["manager", "staff"]) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const tab = await context.newPage();
+    tabs[role] = tab;
+    watch(tab);
+    await tab.goto(setup[role]);
+    await tab.getByLabel(/^New password/).fill(password);
+    await tab.getByLabel(/^Confirm new password/).fill(password);
+    await tab.getByRole("button", { name: "Activate account" }).click();
+    await expect(tab.getByRole("status")).toContainText("Your account is active");
+    await signIn(tab, fixture.emails[role], password);
+    await tab.reload();
+    await expect(tab.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
+    await verifyRolePages(tab, role);
+    await openPage(tab, "users");
+    await expect(tab.getByText("Invite an administrator", { exact: true })).toHaveCount(0);
+    await openPage(tab, "rewards");
+    await expect(tab.getByRole("heading", { name: "Redemption Desk" })).toBeVisible();
+    await expect(tab.getByRole("heading", { name: "Reward Mechanisms" })).toHaveCount(role === "manager" ? 1 : 0);
+  }
+
+  const manager = tabs.manager;
+  await openPage(manager, "schedule");
+  await manager.getByRole("button", { name: "Add exception" }).click();
+  await manager.getByLabel("Date", { exact: false }).first().fill(fixture.tomorrow);
+  await manager.getByRole("combobox", { name: /^Court/ }).selectOption({ label: "Court 2" });
+  await manager.getByRole("combobox", { name: /Exception type/ }).selectOption("blocked");
+  await manager.getByLabel("Start time").fill("06:15");
+  await manager.getByLabel("End time").fill("07:25");
+  await manager.getByLabel("Reason").fill("Desktop audit exception");
+  await manager.getByRole("button", { name: "Save exception" }).click();
+  const entry = manager.getByRole("listitem").filter({ hasText: "Desktop audit exception" });
+  await expect(entry).toBeVisible();
+  await entry.getByRole("button", { name: "Delete exception" }).click();
+  await manager.getByRole("button", { name: "Confirm deletion" }).click();
+  await expect(entry).toHaveCount(0);
+  expect((await request.post(`${base}/__test/admin-audit/exception-pages`)).ok()).toBe(true);
+  await manager.reload();
+  const schedulePages = manager.getByRole("navigation", { name: "Results pages" });
+  await expect(schedulePages).toContainText("Page 1 of 2");
+  await schedulePages.getByRole("link", { name: "Next" }).click();
+  await expect(schedulePages).toContainText("Page 2 of 2");
+  await schedulePages.getByRole("link", { name: "Previous" }).click();
+  await expect(schedulePages).toContainText("Page 1 of 2");
+  await manager.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
+  await manager.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
+  await manager.getByRole("button", { name: "Filter exceptions" }).click();
+  await expect(manager.getByText("No exceptions match these dates.")).toBeVisible();
+  await manager.getByRole("link", { name: "All dates", exact: true }).click();
+  await expect(manager.getByText("Desktop date filter test 1", { exact: true })).toBeVisible();
+
+  await openPage(manager, "rewards");
+  await manager.getByRole("button", { name: "New Mechanism" }).click();
+  await manager.getByRole("textbox", { name: "Name" }).fill("Desktop audit scratch card");
+  await manager.getByRole("textbox", { name: "Label" }).fill("Desktop audit prize");
+  const probability = manager.getByRole("spinbutton", { name: /Probability/ });
+  await probability.fill("0.5");
+  await manager.getByRole("button", { name: "Create Mechanism" }).click();
+  await expect(manager.getByRole("alert").filter({ hasText: /probabilit/i })).toBeVisible();
+  await probability.fill("1");
+  await manager.getByRole("button", { name: "Create Mechanism" }).click();
+  const mechanism = manager.getByText("Desktop audit scratch card", { exact: true }).locator("xpath=../../..");
+  await expect(mechanism.getByRole("button", { name: "Activate" })).toBeVisible();
+  await mechanism.getByRole("button", { name: "Activate" }).click();
+  await expect(mechanism.getByRole("button", { name: "Pause" })).toBeVisible();
+  await mechanism.getByRole("button", { name: "Pause" }).click();
+  await expect(mechanism.getByRole("button", { name: "Activate" })).toBeVisible();
+  await mechanism.getByRole("button", { name: "Edit mechanism" }).click();
+  await manager.getByRole("textbox", { name: "Name" }).fill("Desktop audit scratch card revised");
+  const addPrize = manager.getByRole("button", { name: "Add prize" });
+  await addPrize.click();
+  await addPrize.click();
+  await manager.getByRole("button", { name: "Remove prize p2", exact: true }).click();
+  await addPrize.click();
+  const prizeIds = await manager.getByRole("textbox", { name: "Id", exact: true }).evaluateAll((inputs) => inputs.map((input) => input.value));
+  expect(new Set(prizeIds).size).toBe(3);
+  for (const id of prizeIds.slice(1)) await manager.getByRole("button", { name: `Remove prize ${id}`, exact: true }).click();
+  await manager.getByRole("button", { name: "Save Changes" }).click();
+  await expect(manager.getByText("Desktop audit scratch card revised", { exact: true })).toBeVisible();
+  await manager.reload();
+  await expect(manager.getByText("Desktop audit scratch card revised", { exact: true })).toBeVisible();
+
+  const staff = tabs.staff;
+  await openPage(staff, "bookings");
+  const actionsTab = staff.getByRole("tab", { name: "Booking actions" });
+  await actionsTab.click();
+  const walkIn = staff.getByRole("form", { name: "Record walk-in" });
+  await walkIn.getByRole("button", { name: "Load slots" }).click();
+  await walkIn.getByRole("checkbox", { name: "Court 1", exact: true }).check();
+  const start = walkIn.getByRole("combobox", { name: "Start time" });
+  const firstStart = await start.locator("option[value]:not([value='']):not([disabled])").first().getAttribute("value");
+  await start.selectOption(firstStart);
+  await staff.getByLabel(/Player name/).fill("Desktop Audit Player");
+  await staff.getByLabel(/Player mobile number/).fill(fixture.phone);
+  await staff.getByRole("button", { name: "Review cash total" }).click();
+  await expect(staff.getByRole("status")).toContainText("Cash due");
+  await staff.getByLabel(/Cash received/).fill("1");
+  await staff.getByRole("button", { name: "Record walk-in and cash" }).click();
+  await expect(staff.getByLabel(/Cash received/)).toHaveAttribute("aria-invalid", "true");
+  await expect(staff.getByText("Cash received must match the amount due.", { exact: true })).toBeVisible();
+  await staff.getByLabel(/Cash received/).fill("500");
+  await staff.getByRole("button", { name: "Record walk-in and cash" }).click();
+  await expect(staff.getByRole("status")).toContainText("Walk-in and cash payment recorded.");
+
+  await actionsTab.click();
+  const courtBlock = staff.getByRole("form", { name: "Block court slots" });
+  await courtBlock.getByLabel(/^Date ·/).fill(fixture.tomorrow);
+  await courtBlock.getByRole("button", { name: "Load slots" }).click();
+  await courtBlock.getByRole("checkbox", { name: "Court 1", exact: true }).check();
+  await courtBlock.getByRole("combobox", { name: "Start time" }).selectOption("16:00");
+  await courtBlock.getByLabel("Reason").fill("Desktop audit block");
+  await courtBlock.getByRole("button", { name: "Apply block" }).click();
+  await expect(staff.getByRole("status")).toContainText("Court slots blocked.");
+  await staff.getByRole("combobox", { name: "Status" }).selectOption("admin_block");
+  await staff.getByRole("button", { name: "Filter bookings" }).click();
+  await expect(staff.getByRole("row").filter({ hasText: "Desktop audit block" })).toBeVisible();
+  expect((await request.post(`${base}/__test/admin-audit/booking-pages`)).ok()).toBe(true);
+  await staff.reload();
+  const pages = staff.getByRole("navigation", { name: "Results pages" });
+  await expect(pages).toContainText("Page 1 of 2");
+  await pages.getByRole("link", { name: "Next" }).click();
+  await expect(pages).toContainText("Page 2 of 2");
+  await pages.getByRole("link", { name: "Previous" }).click();
+  await expect(pages).toContainText("Page 1 of 2");
+  await staff.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
+  await staff.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
+  await staff.getByRole("combobox", { name: "Court", exact: true }).selectOption({ label: "Court 2" });
+  await staff.getByRole("button", { name: "Filter bookings" }).click();
+  await expect(staff.getByText("No matching bookings", { exact: true })).toBeVisible();
+  await staff.getByRole("combobox", { name: "Court", exact: true }).selectOption({ label: "Court 1" });
+  await staff.getByRole("button", { name: "Filter bookings" }).click();
+  await expect(staff.getByRole("row").filter({ hasText: "Desktop audit block" })).toBeVisible();
+
+  const voucher = await request.post(`${base}/__test/admin-audit/voucher`);
+  expect(voucher.ok()).toBe(true);
+  const { code } = await voucher.json();
+  await openPage(staff, "rewards");
+  await staff.getByRole("textbox", { name: /Search by player or prize/ }).fill("Desktop Audit Player");
+  await staff.getByRole("combobox", { name: "Status" }).selectOption("pending");
+  const reward = staff.getByRole("row").filter({ hasText: "Desktop Audit Player" });
+  await reward.getByRole("button", { name: /Expire/ }).click();
+  await expect(reward).toHaveCount(0);
+  await staff.getByPlaceholder("RWD-XXXXXXXX").fill(code);
+  await staff.getByRole("button", { name: "Look up" }).click();
+  await expect(staff.getByText("Desktop Counter Voucher", { exact: true })).toBeVisible();
+  await staff.getByRole("button", { name: "Mark Redeemed", exact: true }).click();
+  await expect(staff.getByRole("status").filter({ hasText: "Redeemed — enjoy!" })).toBeVisible();
+  expect((await request.post(`${base}/__test/admin-audit/reward-pages`)).ok()).toBe(true);
+  await staff.reload();
+  await staff.getByRole("combobox", { name: "Status" }).selectOption("pending");
+  await staff.getByRole("textbox", { name: /Search by player or prize/ }).fill("Desktop Audit Player");
+  const expires = staff.getByRole("button", { name: "Expires", exact: true });
+  const firstResult = staff.getByRole("row").filter({ hasText: "Desktop Audit Player" }).first();
+  const before = await firstResult.innerText();
+  await expires.click();
+  await expect(firstResult).not.toHaveText(before);
+  await expect(staff.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await staff.getByRole("button", { name: "Next Page" }).click();
+  await expect(staff.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await staff.getByRole("button", { name: "Previous Page" }).click();
+  await expect(staff.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+
+  for (const tab of [page, manager, staff]) {
+    await tab.getByRole("button", { name: "Sign Out" }).click();
+    await expect(tab).toHaveURL(/\/admin\/login/);
+    await tab.goto("/admin/bookings");
+    await expect(tab).toHaveURL(/\/admin\/login/);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("notification toggles reflect the saved value and survive reload", async ({ page, request }) => {
+  const response = await request.get(`${base}/__test/admin-audit`);
+  expect(response.ok()).toBe(true);
+  const { root } = await response.json();
+  await signIn(page, root.email, root.password);
+  await openPage(page, "settings");
+  await expect(page.getByRole("heading", { name: "Recent Notification Activity" })).toBeVisible();
+  await expect(page.getByText(/No notification activity yet/)).toBeVisible();
+  expect((await request.post(`${base}/__test/admin-audit/activity`)).ok()).toBe(true);
+  await page.reload();
+  const activity = page.locator("section").filter({ has: page.getByRole("heading", { name: "Recent Notification Activity" }) });
+  await expect(activity.getByText("Review request", { exact: true })).toBeVisible();
+  await expect(activity.getByText("sent: 1", { exact: true })).toBeVisible();
+  for (const label of [/Booking reminders/, /Post-session review requests/]) {
+    const toggle = page.getByRole("switch", { name: label });
+    const initial = await toggle.getAttribute("aria-checked");
+    const changed = initial === "true" ? "false" : "true";
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", changed);
+    await page.reload();
+    await expect(toggle).toHaveAttribute("aria-checked", changed);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", initial);
+  }
+  const reminders = page.getByRole("switch", { name: /Booking reminders/ });
+  const saved = await reminders.getAttribute("aria-checked");
+  await page.route("**/admin/settings", (route) => (
+    route.request().method() === "POST" ? route.abort() : route.continue()
+  ));
+  await reminders.click();
+  await expect(page.getByRole("alert").filter({ hasText: /couldn't save the notification settings/i })).toBeVisible();
+  await expect(reminders).toHaveAttribute("aria-checked", saved);
+  await expect(reminders).toBeEnabled();
+});

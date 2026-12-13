@@ -13,11 +13,11 @@
 
 import "server-only";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { apiRequest } from "@/lib/dal/httpClient";
-import { canAccessRoute, hasPermission } from "@/lib/rbac";
+import { canAccessAdminPage, canAccessRoute, hasPermission } from "@/lib/rbac";
 import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
 import { ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-navigation";
 
@@ -140,8 +140,13 @@ export async function requireRouteAccess(pathname) {
   const session = await requireUser(pathname);
   const isAdminRoute = pathname.startsWith("/admin");
 
-  if (!canAccessRoute(pathname, session.role)) {
-    redirect(isAdminRoute ? "/admin/overview" : "/dashboard/overview");
+  if (isAdminRoute) {
+    if (!canAccessAdminPage(pathname, session.permissions)) {
+      if (pathname === "/admin/overview" || !canAccessAdminPage("/admin/overview", session.permissions)) notFound();
+      redirect("/admin/overview");
+    }
+  } else if (!canAccessRoute(pathname, session.role)) {
+    redirect("/dashboard/overview");
   }
   return session;
 }

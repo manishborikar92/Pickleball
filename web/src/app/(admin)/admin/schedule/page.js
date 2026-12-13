@@ -16,11 +16,13 @@ async function ScheduleContent({ searchParams, session }) {
   if (adminDate.safeParse(params?.to).success) query.to = params.to;
   if (!query.from) query.history = "1";
   if (/^[1-9]\d{0,5}$/.test(params?.page || "")) query.page = params.page;
-  if (query.from && query.to && query.to < query.from) return <FormAlert message="Choose an end date on or after the start date." />;
+  const filterError = query.from && query.to && query.to < query.from
+    ? "Choose an end date on or after the start date."
+    : "";
   const queryString = new URLSearchParams(query);
   queryString.delete("history");
-  const props = await getAdminSchedule(venue.id, queryString);
-  return <ScheduleManager {...props} query={query} />;
+  const props = await getAdminSchedule(venue.id, filterError ? null : queryString);
+  return <ScheduleManager key={new URLSearchParams(query).toString()} {...props} query={query} filterError={filterError} />;
 }
 
 export default async function SchedulePage({ searchParams }) {

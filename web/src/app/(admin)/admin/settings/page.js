@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { AdminSkeleton, SettingsView } from "@/components/features/admin";
 import { getNotificationLog, getNotificationSettings } from "@/lib/dal/notifications";
 import { requireRouteAccess } from "@/lib/dal/session";
-import { hasPermission } from "@/lib/rbac";
+import { getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
+import { FormAlert } from "@/components/shared";
 
 async function SettingsContent({ canManageBookings }) {
   // Settings toggles need manage_venues (already enforced by requireRouteAccess);
@@ -26,7 +27,9 @@ async function SettingsContent({ canManageBookings }) {
 
 export default async function SettingsPage() {
   const session = await requireRouteAccess("/admin/settings");
-  const canManageBookings = hasPermission(session.role, "manage_bookings");
+  const venue = await getOperationsVenue();
+  if (!venuePermission(session, venue.id, "manage_venues")) return <FormAlert message="You cannot manage settings at this venue." />;
+  const canManageBookings = venuePermission(session, venue.id, "manage_bookings");
 
   return (
     <Suspense fallback={<AdminSkeleton metrics={0} />}>

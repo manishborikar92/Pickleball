@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { createAdminReservation, getAdminSlots, previewWalkIn } from "@/lib/actions/adminOperations";
 import { getOperationalRange, getOperationalSlots } from "@/lib/adminSlotSelection";
@@ -13,7 +13,7 @@ const slotLabel = (slot) => {
 
 export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose }) {
   const walkIn = kind === "walk_in";
-  const title = useRef(null);
+  const headingId = useId();
   const request = useRef(null);
   const busy = useRef(false);
   const [date, setDate] = useState(today);
@@ -24,8 +24,6 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState(null);
   const [pending, run] = useTransition();
-
-  useEffect(() => { title.current?.focus(); }, []);
 
   const courts = availability?.courts || [];
   const slots = getOperationalSlots(courts, selected);
@@ -76,6 +74,12 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     event.preventDefault();
     if (!selection) return;
     const form = new FormData(event.currentTarget);
+    const amountPaid = Number(form.get("amount_paid"));
+    if (walkIn && quote && amountPaid !== Number(quote.price_breakdown.total)) {
+      const message = "Cash received must match the amount due.";
+      setError({ fieldErrors: { amount_paid: [message] } });
+      return;
+    }
     execute(async () => {
       if (walkIn && !quote) {
         const result = await previewWalkIn(venueId, selection);
@@ -86,7 +90,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
       const notes = form.get("notes")?.trim();
       const data = walkIn ? {
         ...selection, player_name: form.get("player_name"), player_phone: form.get("player_phone"),
-        payment_method: "cash", amount_paid: Number(form.get("amount_paid")),
+        payment_method: "cash", amount_paid: amountPaid,
         ...(notes ? { notes } : {}),
       } : { ...selection, reason: form.get("reason") };
       const payload = JSON.stringify(data);
@@ -110,9 +114,9 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
 
   return (
     <Card className="grid gap-4 p-5 sm:p-6">
-      <h2 ref={title} tabIndex={-1} className="text-lg font-bold focus:outline-none">{walkIn ? "Record walk-in" : "Block court slots"}</h2>
+      <h2 id={headingId} className="text-lg font-bold">{walkIn ? "Record walk-in" : "Block court slots"}</h2>
       <FormAlert message={error?.message} />
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-labelledby={headingId}>
         <fieldset disabled={pending} className="grid gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <OperationsField label={`Date · ${timezone}`} type="date" value={date} min={today} max={walkIn ? today : undefined} readOnly={walkIn} required

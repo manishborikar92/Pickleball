@@ -1,4 +1,5 @@
 import { URL } from 'node:url';
+import { randomUUID } from 'node:crypto';
 
 const databaseUrl = new URL(process.env.LIFECYCLE_TEST_DATABASE_URL || '');
 if (!['localhost', '127.0.0.1'].includes(databaseUrl.hostname) || !/[_-](test|lifecycle)$/.test(databaseUrl.pathname)) {
@@ -15,33 +16,172 @@ process.env.BOOKING_TAX_RATE = '0';
 process.env.LOG_LEVEL = 'error';
 
 const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecycle-fixture.js');
-const { createAdminOperationsFixture, dateOffset } = await import('./admin-operations-fixture.js');
+const { createAdminOperationsFixture, dateOffset, timeValue } = await import('./admin-operations-fixture.js');
 const operations = await createAdminOperationsFixture({ primaryVenue: true });
 const operationsAdmin = await operations.person('manager');
 const operationsCourt = await operations.court('Browser Operations Court', { withSchedule: false });
+const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.person('super_admin') : null;
+let lifecycleClockOffset = 0;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
+  readClock: () => new Date(Date.now() + lifecycleClockOffset),
   configureRoutes(router, { root, email, prisma, deliveries, lifecycle }) {
-    const browserEmail = email('browser');
-    router.get('/__test/fixture', (_req, res) => res.json({ root, browserEmail }));
+    const browserEmails = Object.fromEntries(['staff', 'manager', 'super_admin'].map((role) => [role, email(`browser-${role}`)]));
+    router.get('/__test/fixture', (_req, res) => res.json({ root, browserEmails }));
     router.get('/__test/operations', (_req, res) => res.json({
       email: operationsAdmin.email, password: operationsAdmin.password, venueId: operations.venue.id,
       courtId: operationsCourt.id, courtName: operationsCourt.name, today: operations.today,
       tomorrow: dateOffset(operations.today, 1), playerPhone: operations.newPhone(),
     }));
+    if (auditRoot) {
+      const roles = ['manager', 'staff'];
+      const auditEmails = Object.fromEntries(roles.map((role) => [role, email(`desktop-audit-${role}`)]));
+      router.get('/__test/admin-audit', (_req, res) => res.json({
+        root: { email: auditRoot.email, password: auditRoot.password },
+        emails: auditEmails, venueId: operations.venue.id, today: operations.today,
+        tomorrow: dateOffset(operations.today, 1), phone: operations.newPhone(),
+      }));
+      router.get('/__test/admin-audit/activation/:role', async (req, res) => {
+        if (!roles.includes(req.params.role)) return res.sendStatus(404);
+        await lifecycle.dispatch();
+        const message = deliveries.findLast(({ payload }) => payload.to[0] === auditEmails[req.params.role]
+          && emailLink(payload).pathname === '/admin/activate');
+        if (!message) return res.sendStatus(404);
+        return res.json({ link: emailLink(message.payload).href });
+      });
+      router.post('/__test/admin-audit/cleanup', async (_req, res) => {
+        const accounts = await prisma.adminCredential.findMany({
+          where: { email: { in: Object.values(auditEmails) } }, select: { userId: true },
+        });
+        const actors = [auditRoot.user.id, ...accounts.map(({ userId }) => userId)];
+        await prisma.booking.deleteMany({ where: { venueId: operations.venue.id, createdBy: { in: actors } } });
+        await prisma.scheduleException.deleteMany({ where: { venueId: operations.venue.id, createdBy: { in: actors } } });
+        await prisma.rewardMechanism.deleteMany({
+          where: { venueId: operations.venue.id, name: { in: ['Desktop audit scratch card', 'Desktop audit scratch card revised'] } },
+        });
+        res.sendStatus(204);
+      });
+      router.post('/__test/admin-audit/exception-pages', async (_req, res) => {
+        const manager = await prisma.adminCredential.findUniqueOrThrow({ where: { email: auditEmails.manager } });
+        await prisma.scheduleException.createMany({ data: Array.from({ length: 21 }, (_, index) => ({
+          venueId: operations.venue.id, courtId: operationsCourt.id, createdBy: manager.userId,
+          exceptionDate: new Date(`${dateOffset(operations.today, index + 3)}T00:00:00.000Z`),
+          exceptionType: 'closed', reason: `Desktop date filter test ${index + 1}`,
+        })) });
+        res.sendStatus(204);
+      });
+      router.post('/__test/admin-audit/booking-pages', async (_req, res) => {
+        const staff = await prisma.adminCredential.findUniqueOrThrow({ where: { email: auditEmails.staff } });
+        const block = await prisma.booking.findFirstOrThrow({
+          where: { venueId: operations.venue.id, createdBy: staff.userId, bookingType: 'admin_block' },
+          include: { slots: true },
+        });
+        await prisma.$transaction(Array.from({ length: 21 }, (_, index) => {
+          const slotDate = new Date(`${dateOffset(operations.today, index + 3)}T00:00:00.000Z`);
+          const slotStartTime = timeValue('17:00');
+          const slotEndTime = timeValue('18:00');
+          return prisma.booking.create({ data: {
+            venueId: block.venueId, userId: block.userId, createdBy: staff.userId, slotDate,
+            sessionStartTime: slotStartTime, sessionEndTime: slotEndTime, sessionDurationMins: 60,
+            courtCount: 1, slotUnitCount: 1, status: 'admin_block', bookingType: 'admin_block',
+            baseAmount: 0, totalAmount: 0, notes: `Desktop test page row ${index + 1}`,
+            slots: { create: {
+              courtId: block.slots[0].courtId, slotDate, slotStartTime, slotEndTime, status: 'admin_block', unitPrice: 0,
+            } },
+          } });
+        }));
+        res.sendStatus(204);
+      });
+      router.post('/__test/admin-audit/activity', async (_req, res) => {
+        const slotDate = new Date(`${dateOffset(operations.today, -14)}T00:00:00.000Z`);
+        const slotStartTime = timeValue('09:00');
+        const slotEndTime = timeValue('10:00');
+        await prisma.booking.create({ data: {
+          venueId: operations.venue.id, userId: auditRoot.user.id, createdBy: auditRoot.user.id, slotDate,
+          sessionStartTime: slotStartTime, sessionEndTime: slotEndTime, sessionDurationMins: 60,
+          courtCount: 1, slotUnitCount: 1, status: 'completed', bookingType: 'walk_in',
+          baseAmount: 500, totalAmount: 500,
+          slots: { create: {
+            courtId: operationsCourt.id, slotDate, slotStartTime, slotEndTime, status: 'completed', unitPrice: 500,
+          } },
+          notifications: { create: {
+            venueId: operations.venue.id, userId: auditRoot.user.id, type: 'review_request',
+            status: 'sent', scheduledFor: new Date(), sentAt: new Date(), provider: 'dry_run',
+          } },
+        } });
+        res.sendStatus(204);
+      });
+      router.post('/__test/admin-audit/voucher', async (_req, res) => {
+        const staff = await prisma.adminCredential.findUniqueOrThrow({ where: { email: auditEmails.staff } });
+        const booking = await prisma.booking.findFirstOrThrow({
+          where: { venueId: operations.venue.id, createdBy: staff.userId, bookingType: 'walk_in' },
+          orderBy: { createdAt: 'desc' },
+        });
+        const mechanism = await prisma.rewardMechanism.findFirstOrThrow({
+          where: { venueId: operations.venue.id, name: 'Desktop audit scratch card revised' },
+          orderBy: { createdAt: 'desc' },
+        });
+        const code = `RWD-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const validUntil = new Date(Date.now() + 86400000);
+        await prisma.rewardInstance.create({ data: {
+          mechanismId: mechanism.id, mechanismType: mechanism.type, userId: booking.userId, bookingId: booking.id,
+          status: 'revealed', prizeType: 'voucher', configSnapshot: mechanism.config, expiresAt: validUntil,
+          outcome: { prize_id: 'audit', label: 'Desktop Counter Voucher', type: 'voucher' },
+          revealedAt: new Date(), voucherCode: code, voucherValidUntil: validUntil,
+        } });
+        res.json({ code });
+      });
+      router.post('/__test/admin-audit/reward-pages', async (_req, res) => {
+        const staff = await prisma.adminCredential.findUniqueOrThrow({ where: { email: auditEmails.staff } });
+        const booking = await prisma.booking.findFirstOrThrow({
+          where: { venueId: operations.venue.id, createdBy: staff.userId, bookingType: 'walk_in' },
+        });
+        const mechanism = await prisma.rewardMechanism.findFirstOrThrow({
+          where: { venueId: operations.venue.id, name: 'Desktop audit scratch card revised' },
+        });
+        await prisma.$transaction(Array.from({ length: 11 }, (_, index) => {
+          const slotDate = new Date(`${dateOffset(operations.today, -index - 1)}T00:00:00.000Z`);
+          const slotStartTime = timeValue('11:00');
+          const slotEndTime = timeValue('12:00');
+          return prisma.booking.create({ data: {
+            venueId: booking.venueId, userId: booking.userId, createdBy: staff.userId, slotDate,
+            sessionStartTime: slotStartTime, sessionEndTime: slotEndTime, sessionDurationMins: 60,
+            courtCount: 1, slotUnitCount: 1, status: 'completed', bookingType: 'walk_in',
+            baseAmount: 500, totalAmount: 500,
+            slots: { create: {
+              courtId: operationsCourt.id, slotDate, slotStartTime, slotEndTime, status: 'completed', unitPrice: 500,
+            } },
+            rewardInstances: { create: {
+              mechanismId: mechanism.id, mechanismType: mechanism.type, userId: booking.userId,
+              status: 'pending', configSnapshot: mechanism.config,
+              prizeType: 'no_prize', outcome: { prize_id: 'p1', type: 'no_prize', label: 'Desktop audit prize' },
+              expiresAt: new Date(Date.now() + (index + 1) * 86400000),
+            } },
+          } });
+        }));
+        res.sendStatus(204);
+      });
+    }
     router.post('/__test/operations/cleanup', async (_req, res) => {
       await operations.cleanUp();
       res.sendStatus(204);
     });
     router.get('/__test/link/:purpose', async (req, res) => {
       await lifecycle.dispatch();
-      const message = deliveries.findLast(({ payload }) => payload.to[0] === browserEmail
+      const recipient = browserEmails[req.query.role];
+      const message = deliveries.findLast(({ payload }) => payload.to[0] === recipient
         && emailLink(payload).pathname === `/admin/${req.params.purpose}`);
       if (!message) return res.sendStatus(404);
       return res.json({ link: emailLink(message.payload).href });
     });
-    router.post('/__test/force', async (_req, res) => {
-      await prisma.adminCredential.update({ where: { email: browserEmail }, data: { forcePasswordChange: true } });
+    router.post('/__test/force', async (req, res) => {
+      const recipient = browserEmails[req.query.role];
+      if (!recipient) return res.sendStatus(404);
+      await prisma.adminCredential.update({ where: { email: recipient }, data: { forcePasswordChange: true } });
+      res.sendStatus(204);
+    });
+    router.post('/__test/invitation-cooldown', (_req, res) => {
+      lifecycleClockOffset += 6 * 60 * 1000;
       res.sendStatus(204);
     });
     router.post('/__test/cleanup', async (_req, res) => {

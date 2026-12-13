@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 
 import { Badge, Card, FormAlert, Switch } from "@/components/shared";
@@ -22,9 +21,8 @@ import { ManagerSurface } from "./ManagerSurface";
  *   2. Post-session review requests (links /review/{bookingId}).
  *
  * Both are dry-run until Meta WhatsApp is configured (NOTIFICATIONS_TRANSPORT_MODE
- * =live). Mutations run through a route-independent server action; on success the
- * route refreshes so the server-fetched settings stay authoritative. The recent
- * dispatch activity below is visible with manage_bookings.
+ * =live). The controls display the settings returned by the server action.
+ * Recent dispatch activity is visible with manage_bookings.
  *
  * @param {Object} props
  * @param {string} props.venueId
@@ -65,28 +63,23 @@ const TOGGLES = [
 ];
 
 function NotificationsCard({ venueId, settings }) {
-  const router = useRouter();
   const [error, setError] = useState("");
+  const [savedSettings, setSavedSettings] = useState(null);
   const [pendingKey, setPendingKey] = useState(null);
-  const [isPending, startTransition] = useTransition();
+  const state = savedSettings ?? settings;
 
-  const state = {
-    remindersEnabled: Boolean(settings?.remindersEnabled),
-    reviewRequestsEnabled: Boolean(settings?.reviewRequestsEnabled),
-  };
-
-  function handleToggle(field, next) {
+  async function handleToggle(field, next) {
     setError("");
     setPendingKey(field);
-    startTransition(async () => {
+    try {
       const result = await updateNotificationSettingsAction(venueId, { [field]: next });
+      if (result.ok) setSavedSettings(result.data);
+      else setError(result.error.message);
+    } catch {
+      setError("We couldn't save the notification settings. Please try again.");
+    } finally {
       setPendingKey(null);
-      if (result.ok) {
-        router.refresh();
-      } else {
-        setError(result.error.message);
-      }
-    });
+    }
   }
 
   return (
@@ -104,8 +97,7 @@ function NotificationsCard({ venueId, settings }) {
 
       <ul className="mt-4 divide-y divide-line">
         {TOGGLES.map((toggle) => {
-          const enabled = state[toggle.key];
-          const busy = isPending && pendingKey === toggle.field;
+          const enabled = Boolean(state?.[toggle.key]);
           return (
             <li key={toggle.key} className="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
               <div className="min-w-0">
@@ -117,8 +109,8 @@ function NotificationsCard({ venueId, settings }) {
               </div>
               <Switch
                 checked={enabled}
-                disabled={isPending}
-                loading={busy}
+                disabled={Boolean(pendingKey)}
+                loading={pendingKey === toggle.field}
                 label={`${enabled ? "Disable" : "Enable"} ${toggle.title}`}
                 onChange={(next) => handleToggle(toggle.field, next)}
               />

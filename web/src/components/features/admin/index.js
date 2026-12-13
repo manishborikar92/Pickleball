@@ -1,4 +1,4 @@
-export { AdminBookings } from "./AdminBookings";
+export { BookingsManager } from "./BookingsManager";
 export { AdminOverview } from "./AdminOverview";
 export { SettingsView } from "./SettingsView";
 export { CourtsManager } from "./CourtsManager";

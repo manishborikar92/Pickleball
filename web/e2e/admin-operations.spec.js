@@ -3,13 +3,23 @@ import { expect, test } from "@playwright/test";
 const fixtureApi = "http://127.0.0.1:5501/api/v1";
 test.use({ actionTimeout: 10000 });
 
+async function expectReachable(page, name) {
+  const control = page.getByRole("button", { name, exact: true });
+  await control.scrollIntoViewIfNeeded();
+  await expect(control).toBeInViewport();
+  expect(await control.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+}
+
 test.afterAll(async ({ request }) => {
   const cleanup = await request.post(`${fixtureApi}/__test/operations/cleanup`);
   expect(cleanup.ok()).toBeTruthy();
 });
 
-test("operate hours, exceptions, walk-ins and blocks from a narrow admin viewport", async ({ page, browser, request }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("operate hours, exceptions, walk-ins and blocks", async ({ page, browser, request }) => {
+  await page.setViewportSize(process.env.ADMIN_DESKTOP_AUDIT === "1" ? { width: 1440, height: 900 } : { width: 390, height: 844 });
   const response = await request.get(`${fixtureApi}/__test/operations`);
   expect(response.ok()).toBeTruthy();
   const fixture = await response.json();
@@ -22,6 +32,14 @@ test("operate hours, exceptions, walk-ins and blocks from a narrow admin viewpor
 
   await page.getByRole("button", { name: "Add operating hours" }).click();
   await expect(page.getByRole("heading", { name: "Add operating hours" })).toBeFocused();
+  if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
+    for (const viewport of [{ width: 360, height: 740 }, { width: 820, height: 700 }, { width: 1440, height: 731 }]) {
+      await page.setViewportSize(viewport);
+      await expectReachable(page, "Save operating hours");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
   await page.getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
   await page.getByLabel("Opens at", { exact: false }).fill("00:00");
   await page.getByLabel("Closes at", { exact: false }).fill("23:59");
@@ -32,6 +50,16 @@ test("operate hours, exceptions, walk-ins and blocks from a narrow admin viewpor
   await page.getByLabel("Slot duration").selectOption("30");
   await page.getByRole("button", { name: "Save operating hours" }).click();
   await expect(template).toContainText("30 min");
+  await page.reload();
+  await expect(template).toContainText("30 min");
+  await template.getByRole("button", { name: "Edit hours" }).click();
+  await page.getByRole("checkbox", { name: "Active template" }).uncheck();
+  await page.getByRole("button", { name: "Save operating hours" }).click();
+  await expect(template).toContainText("Inactive");
+  await template.getByRole("button", { name: "Edit hours" }).click();
+  await page.getByRole("checkbox", { name: "Active template" }).check();
+  await page.getByRole("button", { name: "Save operating hours" }).click();
+  await expect(template).not.toContainText("Inactive");
 
   await page.getByRole("button", { name: "Add exception" }).click();
   await page.getByLabel("Date", { exact: false }).first().fill(fixture.tomorrow);
@@ -49,6 +77,15 @@ test("operate hours, exceptions, walk-ins and blocks from a narrow admin viewpor
   };
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("blocked");
   await page.getByRole("button", { name: "Edit exception" }).click();
+  await page.getByLabel("Exception type").selectOption("modified_hours");
+  await page.getByLabel("Opens at", { exact: false }).fill("10:00");
+  await page.getByLabel("Closes at", { exact: false }).fill("14:00");
+  await page.getByRole("button", { name: "Save exception" }).click();
+  await expect(page.getByText(/Modified hours · 10:00–14:00/)).toBeVisible();
+  const modifiedSlots = await publicSlots(fixture.tomorrow);
+  expect(modifiedSlots[0].start_time).toBe("10:00");
+  expect(modifiedSlots.at(-1).end_time).toBe("14:00");
+  await page.getByRole("button", { name: "Edit exception" }).click();
   await page.getByLabel("Exception type").selectOption("closed");
   await page.getByRole("button", { name: "Save exception" }).click();
   await expect(page.getByText("Closed all day", { exact: true })).toBeVisible();
@@ -58,31 +95,104 @@ test("operate hours, exceptions, walk-ins and blocks from a narrow admin viewpor
   await expect(page.getByRole("status")).toContainText("Exception deleted.");
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("available");
 
+  await page.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
+  await page.getByLabel("Through", { exact: true }).fill(fixture.today);
+  await page.getByRole("button", { name: "Filter exceptions" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Choose an end date on or after the start date." })).toBeVisible();
+  await expect(template.getByRole("button", { name: "Edit hours" })).toBeVisible();
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
+  await page.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
+  await page.getByRole("button", { name: "Filter exceptions" }).click();
+  await expect(page.getByText("No exceptions match these dates.")).toBeVisible();
+
   await page.goto("/admin/bookings");
-  await page.getByRole("button", { name: "New walk-in" }).click();
-  await page.getByRole("button", { name: "Load slots" }).click();
-  await page.getByRole("checkbox", { name: fixture.courtName }).check();
-  await page.getByLabel("Start time").selectOption("11:00");
-  await page.getByLabel("Player name").fill("Browser Walk-In");
-  await page.getByLabel("Player mobile number").fill(fixture.playerPhone);
+  const listTab = page.getByRole("tab", { name: "Booking list" });
+  const actionsTab = page.getByRole("tab", { name: "Booking actions" });
+  const walkIn = page.getByRole("form", { name: "Record walk-in" });
+  const courtBlock = page.getByRole("form", { name: "Block court slots" });
+  await expect(page.getByRole("tablist", { name: "Booking operations" }).getByRole("tab"))
+    .toHaveText(["Booking actions", "Booking list"]);
+  await expect(listTab).toHaveAttribute("aria-selected", "true");
+  await expect(walkIn).toBeHidden();
+  await expect(courtBlock).toBeHidden();
+  await listTab.press("ArrowRight");
+  await expect(actionsTab).toBeFocused();
+  await expect(actionsTab).toHaveAttribute("aria-selected", "true");
+  await expect(walkIn).toBeVisible();
+  await expect(courtBlock).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filter bookings" })).toBeHidden();
+  await walkIn.getByLabel("Player name").fill("Browser Walk-In");
+  await actionsTab.press("End");
+  await expect(listTab).toBeFocused();
+  await expect(page.getByRole("button", { name: "Filter bookings" })).toBeVisible();
+  await actionsTab.click();
+  await expect(walkIn.getByLabel("Player name")).toHaveValue("Browser Walk-In");
+  await walkIn.getByRole("button", { name: "Load slots" }).click();
+  await walkIn.getByRole("checkbox", { name: fixture.courtName }).check();
+  await walkIn.getByLabel("Start time").selectOption("11:00");
+  await walkIn.getByLabel("Player mobile number").fill(fixture.playerPhone);
   await page.getByRole("button", { name: "Review cash total" }).click();
   await expect(page.getByRole("status")).toContainText("Cash due");
   await page.getByLabel("Cash received").fill("500");
+  if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
+    for (const viewport of [{ width: 360, height: 740 }, { width: 820, height: 700 }, { width: 1440, height: 731 }]) {
+      await page.setViewportSize(viewport);
+      await expectReachable(page, "Record walk-in and cash");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
   await page.getByRole("button", { name: "Record walk-in and cash" }).click();
   await expect(page.getByRole("status")).toContainText("Walk-in and cash payment recorded.");
-  await expect(page.getByText("Browser Walk-In", { exact: true }).last()).toBeVisible();
+  await expect(listTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Browser Walk-In", { exact: true }).filter({ visible: true })).toBeVisible();
   expect((await publicSlots(fixture.today)).find((slot) => slot.start_time === "11:00").status).toBe("booked");
 
-  await page.getByRole("button", { name: "New court block" }).click();
-  await page.getByLabel(/^Date ·/).fill(fixture.tomorrow);
-  await page.getByRole("button", { name: "Load slots" }).click();
-  await page.getByRole("checkbox", { name: fixture.courtName }).check();
-  await page.getByLabel("Start time").selectOption("12:00");
-  await page.getByLabel("Reason").fill("Maintenance window");
+  const openBlock = async (tab, reason) => {
+    await tab.getByRole("tab", { name: "Booking actions" }).click();
+    const panel = tab.getByRole("form", { name: "Block court slots" });
+    await panel.getByLabel(/^Date ·/).fill(fixture.tomorrow);
+    await panel.getByRole("button", { name: "Load slots" }).click();
+    await panel.getByRole("checkbox", { name: fixture.courtName }).check();
+    await panel.getByLabel("Start time").selectOption("12:00");
+    await panel.getByLabel("Reason").fill(reason);
+    return panel;
+  };
+  const stale = await page.context().newPage();
+  await stale.goto("/admin/bookings");
+  const staleBlock = await openBlock(stale, "A second operator's block");
+  await openBlock(page, "Maintenance window");
   await page.getByRole("button", { name: "Apply block" }).click();
   await expect(page.getByRole("status")).toContainText("Court slots blocked.");
-  await expect(page.getByText("Maintenance window", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("Maintenance window", { exact: true }).filter({ visible: true })).toBeVisible();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "12:00").status).toBe("blocked");
+  if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
+    await page.setViewportSize({ width: 820, height: 700 });
+    await expect(page.getByRole("table").getByText("Maintenance window", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole("table")).toBeVisible();
+  }
+  await stale.getByRole("button", { name: "Apply block" }).click();
+  await expect(stale.getByRole("alert").filter({ hasText: /slots?.*(?:unavailable|not available)/i })).toBeVisible();
+  await expect(stale.getByLabel("Reason")).toHaveValue("A second operator's block");
+  await expect(staleBlock.getByLabel("Start time").locator('option[value="12:00"]')).toBeDisabled();
+  await staleBlock.getByRole("button", { name: "Cancel" }).click();
+  await expect(stale.getByRole("tab", { name: "Booking list" })).toBeFocused();
+  await stale.getByRole("tab", { name: "Booking actions" }).click();
+  await expect(stale.getByRole("form", { name: "Block court slots" }).getByLabel("Reason")).toHaveValue("");
+  await stale.close();
+  await page.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
+  await page.getByLabel("Through", { exact: true }).fill(fixture.today);
+  await page.getByRole("button", { name: "Filter bookings" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Choose an end date on or after the start date." })).toBeVisible();
+  await expect(actionsTab).toBeVisible();
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
+  await page.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
+  await page.getByRole("button", { name: "Filter bookings" }).click();
+  await expect(page.getByText("Maintenance window", { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Through", { exact: true })).toHaveValue("");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 
   const customer = await browser.newPage();
@@ -104,5 +214,7 @@ test("operate hours, exceptions, walk-ins and blocks from a narrow admin viewpor
   await customer.getByRole("button", { name: /Complete Onboarding/ }).click();
   await expect(customer).toHaveURL(/\/dashboard\/bookings$/);
   await expect(customer.getByRole("row").filter({ hasText: fixture.courtName })).toContainText("walk in");
+  await customer.goto("/admin/bookings");
+  await expect(customer).toHaveURL(/\/admin\/login/);
   await customer.close();
 });

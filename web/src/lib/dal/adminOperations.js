@@ -33,7 +33,7 @@ export const getOperationsVenue = () => getLiveVenue(VENUE.slug);
 export async function getAdminSchedule(venueId, query) {
   const [schedules, exceptions] = await Promise.all([
     adminVenueRequest(venueId, "edit_schedule", "/schedules"),
-    adminVenueRequest(venueId, "edit_schedule", `/exceptions?${query}`),
+    query === null ? null : adminVenueRequest(venueId, "edit_schedule", `/exceptions?${query}`),
   ]);
-  return { calendar: schedules.data, exceptions: exceptions.data, pagination: exceptions.meta.pagination };
+  return { calendar: schedules.data, exceptions: exceptions?.data || [], pagination: exceptions?.meta.pagination };
 }

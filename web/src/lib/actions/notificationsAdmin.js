@@ -8,14 +8,14 @@
  * backend, which independently enforces `manage_venues` on the route — a stale
  * client role can never over-write. Input is validated authoritatively with the
  * shared `notificationSettingsSchema` (HI-2). The settings read these actions
- * affect is an uncached DAL read, so consumers refresh the route on success.
+ * affect is an uncached DAL read.
  */
 
 import { cookies } from "next/headers";
 
 import { apiRequest } from "@/lib/dal/httpClient";
 import { verifySession } from "@/lib/dal/session";
-import { hasPermission } from "@/lib/rbac";
+import { venuePermission } from "@/lib/dal/adminOperations";
 import { normalizeNotificationSettings } from "@/lib/normalizers";
 import { notificationSettingsSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
@@ -31,7 +31,7 @@ async function readTokens() {
   };
 }
 
-async function requireActionPermission(permission) {
+async function requireActionPermission(venueId, permission) {
   const session = await verifySession();
   if (!session?.user) {
     return fail(null, {
@@ -40,7 +40,7 @@ async function requireActionPermission(permission) {
       message: "Your session has expired. Please sign in again.",
     });
   }
-  if (!hasPermission(session.role, permission)) {
+  if (!venuePermission(session, venueId, permission)) {
     return fail(null, {
       code: "forbidden",
       status: 403,
@@ -57,7 +57,7 @@ async function requireActionPermission(permission) {
  * @param {object} input - Unvalidated toggles ({ reminders_enabled?, review_requests_enabled? }).
  */
 export async function updateNotificationSettingsAction(venueId, input) {
-  const denied = await requireActionPermission("manage_venues");
+  const denied = await requireActionPermission(venueId, "manage_venues");
   if (denied) return denied;
 
   if (typeof venueId !== "string" || !UUID_PATTERN.test(venueId)) {

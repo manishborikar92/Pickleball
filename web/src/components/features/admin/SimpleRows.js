@@ -8,6 +8,7 @@ const COLUMNS = [
   {
     key: "name",
     label: "Name",
+    sortable: true,
     render: (val, row) => (
       <div className="min-w-0 flex flex-col">
         <strong className="truncate text-base font-bold text-foreground">{val}</strong>
@@ -18,15 +19,18 @@ const COLUMNS = [
   {
     key: "scope",
     label: "Scope",
+    sortable: true,
     className: "hidden md:table-cell text-muted",
   },
   {
     key: "value",
     label: "Value",
+    sortable: true,
   },
   {
     key: "status",
     label: "Status",
+    sortable: true,
     render: (val) => <StatusBadge value={val} />,
   },
   {
@@ -50,15 +54,16 @@ const COLUMNS = [
 ];
 
 export function SimpleRows({ rows = [], className }) {
+  const columns = rows.some(({ action }) => action) ? COLUMNS : COLUMNS.filter(({ key }) => key !== "action");
   const table = useTable(rows, {
-    columns: COLUMNS,
+    columns,
     defaultPageSize: 100, // Show all since search/pagination are disabled
   });
 
   return (
     <DataTable
       {...table}
-      columns={COLUMNS}
+      columns={columns}
       enableSearch={false}
       enableFiltering={false}
       enablePagination={false}

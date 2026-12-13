@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { AdminSkeleton, RewardsManager } from "@/components/features/admin";
 import { getRewardInstancesForModeration, getRewardMechanisms } from "@/lib/dal/rewardsAdmin";
 import { requireRouteAccess } from "@/lib/dal/session";
-import { hasPermission } from "@/lib/rbac";
+import { getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
+import { FormAlert } from "@/components/shared";
 
 async function RewardsContent({ canEditPricing }) {
   // Staff hold manage_bookings but not edit_pricing — the mechanisms read
@@ -26,7 +27,9 @@ async function RewardsContent({ canEditPricing }) {
 
 export default async function AdminRewardsPage() {
   const session = await requireRouteAccess("/admin/rewards");
-  const canEditPricing = hasPermission(session.role, "edit_pricing");
+  const venue = await getOperationsVenue();
+  if (!venuePermission(session, venue.id, "manage_bookings")) return <FormAlert message="You cannot view rewards at this venue." />;
+  const canEditPricing = venuePermission(session, venue.id, "edit_pricing");
 
   return (
     <Suspense fallback={<AdminSkeleton metrics={0} />}>

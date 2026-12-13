@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Copy, Gift, Loader2, Plus, Search, Ticket, Trash2 } from "lucide-react";
 
 import { Badge, Button, Card, EmptyState, FormAlert, FormField, Input, Select, Textarea } from "@/components/shared";
@@ -27,8 +26,8 @@ import { ManagerSurface } from "./ManagerSurface";
  *      state (edit_pricing; hidden for staff, backend re-enforces).
  *   3. Instances: the venue's recent reward instances with expire/redeem.
  *
- * All mutations run through route-independent server actions; after a success
- * the route is refreshed so the server-fetched lists stay authoritative.
+ * Mutations run through server actions. The mechanism list displays the
+ * returned records and moderation actions revalidate the issued rewards.
  *
  * @param {Object} props
  * @param {string} props.venueId
@@ -54,7 +53,6 @@ export function RewardsManager({ venueId, mechanisms = [], instances = [], canEd
 /* ── 1. Redemption desk ─────────────────────────── */
 
 function VoucherDesk({ venueId }) {
-  const router = useRouter();
   const [code, setCode] = useState("");
   const [results, setResults] = useState(null); // null = untouched, [] = no match
   const [error, setError] = useState("");
@@ -85,8 +83,9 @@ function VoucherDesk({ venueId }) {
       </p>
 
       <form onSubmit={handleLookup} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <FormField label="Voucher code" className="flex-1">
+        <FormField label="Voucher code" className="flex-1">{(id) => (
           <Input
+            id={id}
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
             placeholder="RWD-XXXXXXXX"
@@ -95,7 +94,7 @@ function VoucherDesk({ venueId }) {
             spellCheck={false}
             className="font-mono tracking-widest uppercase"
           />
-        </FormField>
+        )}</FormField>
         <Button type="submit" disabled={isPending || !code.trim()} className="justify-center sm:w-auto">
           {isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Search className="h-4 w-4" aria-hidden="true" />}
           <span>Look up</span>
@@ -118,7 +117,6 @@ function VoucherDesk({ venueId }) {
                 onRedeemed={() => {
                   setResults(null);
                   setCode("");
-                  router.refresh();
                 }}
               />
             ))
@@ -206,8 +204,15 @@ function VoucherStateBadge({ instance, validityPassed, justRedeemed }) {
 
 /* ── 2. Mechanisms panel (edit_pricing) ─────────── */
 
-function MechanismsPanel({ venueId, mechanisms }) {
+function MechanismsPanel({ venueId, mechanisms: initialMechanisms }) {
   const [showCreate, setShowCreate] = useState(false);
+  const [mechanisms, setMechanisms] = useState(initialMechanisms);
+
+  function updateMechanism(saved) {
+    setMechanisms((current) => current.some(({ id }) => id === saved.id)
+      ? current.map((mechanism) => mechanism.id === saved.id ? saved : mechanism)
+      : [saved, ...current]);
+  }
 
   return (
     <Card className="p-5 sm:p-6 shrink-0">
@@ -234,7 +239,10 @@ function MechanismsPanel({ venueId, mechanisms }) {
         <div className="mt-4">
           <MechanismEditor
             venueId={venueId}
-            onDone={() => setShowCreate(false)}
+            onDone={(saved) => {
+              updateMechanism(saved);
+              setShowCreate(false);
+            }}
           />
         </div>
       )}
@@ -247,7 +255,7 @@ function MechanismsPanel({ venueId, mechanisms }) {
           />
         ) : (
           mechanisms.map((mechanism) => (
-            <MechanismCard key={mechanism.id} mechanism={mechanism} />
+            <MechanismCard key={mechanism.id} mechanism={mechanism} onSaved={updateMechanism} />
           ))
         )}
       </div>
@@ -255,8 +263,7 @@ function MechanismsPanel({ venueId, mechanisms }) {
   );
 }
 
-function MechanismCard({ mechanism }) {
-  const router = useRouter();
+function MechanismCard({ mechanism, onSaved }) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -265,11 +272,8 @@ function MechanismCard({ mechanism }) {
     setError("");
     startTransition(async () => {
       const result = await setRewardMechanismActiveAction(mechanism.id, !mechanism.isActive);
-      if (result.ok) {
-        router.refresh();
-      } else {
-        setError(result.error.message);
-      }
+      if (result.ok) onSaved(result.data);
+      else setError(result.error.message);
     });
   }
 
@@ -313,7 +317,10 @@ function MechanismCard({ mechanism }) {
 
       {expanded && (
         <div className="border-t border-line p-4">
-          <MechanismEditor mechanism={mechanism} onDone={() => setExpanded(false)} />
+          <MechanismEditor mechanism={mechanism} onDone={(saved) => {
+            onSaved(saved);
+            setExpanded(false);
+          }} />
         </div>
       )}
     </div>
@@ -348,7 +355,6 @@ function toSchemaInput(form) {
  * authoritatively inside the server action.
  */
 function MechanismEditor({ venueId, mechanism, onDone }) {
-  const router = useRouter();
   const isEdit = Boolean(mechanism);
   const [form, setForm] = useState(() => ({
     name: mechanism?.name || "Post-Booking Scratch Card",
@@ -382,10 +388,11 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
   }
 
   function addPrize() {
-    setForm((prev) => ({
-      ...prev,
-      prizes: [...prev.prizes, { ...EMPTY_PRIZE, id: `p${prev.prizes.length + 1}` }],
-    }));
+    setForm((prev) => {
+      const usedIds = new Set(prev.prizes.map(({ id }) => id));
+      const id = Array.from({ length: 20 }, (_, index) => `p${index + 1}`).find((candidate) => !usedIds.has(candidate));
+      return id ? { ...prev, prizes: [...prev.prizes, { ...EMPTY_PRIZE, id }] } : prev;
+    });
   }
 
   function removePrize(index) {
@@ -408,8 +415,7 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
         ? await updateRewardMechanismAction(mechanism.id, input)
         : await createRewardMechanismAction(venueId, input);
       if (result.ok) {
-        onDone?.();
-        router.refresh();
+        onDone(result.data);
       } else {
         setError(result.error.message);
       }
@@ -420,12 +426,12 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
     <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-line bg-surface-soft/30 p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <FormField label="Name" className="sm:col-span-2">
-          <Input
+          {(id) => <Input id={id}
             value={form.name}
             onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
             maxLength={255}
             required
-          />
+          />}
         </FormField>
         <FormField label="Experience">
           {/* Scratch card is the only experience the web app ships; the field
@@ -433,14 +439,14 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
           <Input value="Scratch card" disabled readOnly aria-label="Experience: scratch card" />
         </FormField>
         <FormField label="Card expiry" description="days to reveal">
-          <Input
+          {(id) => <Input id={id}
             type="number"
             min={1}
             max={365}
             value={form.instanceExpiryDays}
             onChange={(e) => setForm((prev) => ({ ...prev, instanceExpiryDays: e.target.value }))}
             required
-          />
+          />}
         </FormField>
       </div>
 
@@ -500,36 +506,36 @@ function PrizeRow({ prize, onChange, onRemove }) {
     <div className="rounded-lg border border-line bg-surface-panel p-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
         <FormField label="Id" className="lg:col-span-1">
-          <Input
+          {(id) => <Input id={id}
             value={prize.id}
             onChange={(e) => onChange({ id: e.target.value })}
             maxLength={50}
             required
             className="py-2.5"
-          />
+          />}
         </FormField>
         <FormField label="Label" className="sm:col-span-2 lg:col-span-4">
-          <Input
+          {(id) => <Input id={id}
             value={prize.label}
             onChange={(e) => onChange({ label: e.target.value })}
             placeholder="Free Iced Coffee at the Café"
             maxLength={255}
             required
             className="py-2.5"
-          />
+          />}
         </FormField>
         <FormField label="Type" className="lg:col-span-2">
-          <Select
+          {(id) => <Select id={id}
             value={prize.type}
             onChange={(e) => onChange({ type: e.target.value })}
             className="py-2.5"
           >
             <option value="no_prize">No prize</option>
             <option value="voucher">Voucher</option>
-          </Select>
+          </Select>}
         </FormField>
         <FormField label="Probability" description="0–1" className="lg:col-span-2">
-          <Input
+          {(id) => <Input id={id}
             type="number"
             step="any"
             min={0}
@@ -539,11 +545,11 @@ function PrizeRow({ prize, onChange, onRemove }) {
             placeholder="0.25"
             required
             className="py-2.5"
-          />
+          />}
         </FormField>
         {isVoucher && (
           <FormField label="Valid for" description="days" className="lg:col-span-2">
-            <Input
+            {(id) => <Input id={id}
               type="number"
               min={1}
               max={365}
@@ -551,7 +557,7 @@ function PrizeRow({ prize, onChange, onRemove }) {
               onChange={(e) => onChange({ validity_days: e.target.value })}
               placeholder="30"
               className="py-2.5"
-            />
+            />}
           </FormField>
         )}
         <div className="flex items-end lg:col-span-1">
@@ -564,12 +570,12 @@ function PrizeRow({ prize, onChange, onRemove }) {
       </div>
       {isVoucher && (
         <FormField label="Terms" description="shown to the customer" className="mt-3">
-          <Textarea
+          {(id) => <Textarea id={id}
             value={prize.terms}
             onChange={(e) => onChange({ terms: e.target.value.slice(0, 500) })}
             rows={2}
             placeholder="Show this voucher at the counter. One per visit."
-          />
+          />}
         </FormField>
       )}
     </div>
@@ -666,7 +672,6 @@ function InstancesPanel({ instances }) {
 }
 
 function InstanceActions({ row }) {
-  const router = useRouter();
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -674,9 +679,7 @@ function InstanceActions({ row }) {
     setError("");
     startTransition(async () => {
       const result = await action();
-      if (result.ok) {
-        router.refresh();
-      } else {
+      if (!result.ok) {
         setError(result.error.message);
       }
     });

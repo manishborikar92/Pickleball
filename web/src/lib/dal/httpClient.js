@@ -160,7 +160,7 @@ async function persistRefreshedTokens(tokens) {
 
 async function parseResponse(response) {
   if (response.status === 204) {
-    return { payload: null, setCookie: getSetCookieHeader(response.headers) };
+    return { payload: null, setCookie: getSetCookieHeader(response.headers), status: response.status };
   }
   const payload = await response.json();
   if (!response.ok) {
@@ -171,7 +171,7 @@ async function parseResponse(response) {
       details: payload?.data,
     });
   }
-  return { payload, setCookie: getSetCookieHeader(response.headers) };
+  return { payload, setCookie: getSetCookieHeader(response.headers), status: response.status };
 }
 
 /**
@@ -185,7 +185,7 @@ async function parseResponse(response) {
  * @param {string} [options.refreshToken] - Refresh token (sent as Cookie).
  * @param {RequestCache} [options.cache="no-store"] - Per-call fetch cache policy.
  * @param {boolean} [options.retryOnUnauthorized=false] - On 401, refresh + retry once.
- * @returns {Promise<{ payload: object|null, setCookie: string|null }>}
+ * @returns {Promise<{ payload: object|null, setCookie: string|null, status: number }>}
  * @throws {ApiError} on non-2xx (after an optional single refresh-retry).
  */
 export async function apiRequest(path, {

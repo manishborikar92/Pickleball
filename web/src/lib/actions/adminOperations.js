@@ -1,5 +1,7 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+
 import { adminVenueRequest } from "@/lib/dal/adminOperations";
 import { ok, fail } from "@/lib/actions/result";
 import {
@@ -7,7 +9,7 @@ import {
   createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
 } from "@/lib/schemas/admin-operations";
 
-async function request({ venueId, permission, path, method, schema, input, idempotencyKey }) {
+async function request({ venueId, permission, path, method, schema, input, idempotencyKey, refreshPath }) {
   if (!venueIdSchema.safeParse(venueId).success) return fail(null, { message: "Invalid venue reference." });
   const parsed = schema?.safeParse(input);
   if (parsed && !parsed.success) {
@@ -20,6 +22,7 @@ async function request({ venueId, permission, path, method, schema, input, idemp
     const payload = await adminVenueRequest(venueId, permission, path, {
       method, body: parsed?.data, idempotencyKey,
     });
+    if (refreshPath) revalidatePath(refreshPath);
     return ok(payload?.data ?? null);
   } catch (error) {
     const details = error.status >= 400 && error.status < 500 ? error.details : null;
@@ -40,7 +43,7 @@ export async function saveOperatingHours(venueId, id, input) {
   if (id && !venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid schedule reference." });
   return request({
     venueId, permission: "edit_schedule", input, path: id ? `/schedules/${id}` : "/schedules",
-    method: id ? "PATCH" : "POST", schema: id ? updateHoursSchema : createHoursSchema,
+    method: id ? "PATCH" : "POST", schema: id ? updateHoursSchema : createHoursSchema, refreshPath: "/admin/schedule",
   });
 }
 
@@ -48,13 +51,13 @@ export async function saveScheduleException(venueId, id, input) {
   if (id && !venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
   return request({
     venueId, permission: "edit_schedule", input, schema: exceptionSchema,
-    path: id ? `/exceptions/${id}` : "/exceptions", method: id ? "PATCH" : "POST",
+    path: id ? `/exceptions/${id}` : "/exceptions", method: id ? "PATCH" : "POST", refreshPath: "/admin/schedule",
   });
 }
 
 export async function deleteScheduleException(venueId, id) {
   if (!venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
-  return request({ venueId, permission: "edit_schedule", path: `/exceptions/${id}`, method: "DELETE" });
+  return request({ venueId, permission: "edit_schedule", path: `/exceptions/${id}`, method: "DELETE", refreshPath: "/admin/schedule" });
 }
 
 export async function getAdminSlots(venueId, kind, date) {
@@ -83,6 +86,6 @@ export async function createAdminReservation(venueId, kind, idempotencyKey, inpu
   return request({
     venueId, idempotencyKey, permission: walkIn ? "walk_in_entry" : "manage_bookings",
     method: "POST", path: walkIn ? "/bookings/walk-in" : "/bookings/block",
-    schema: walkIn ? adminWalkInSchema : adminBlockSchema, input,
+    schema: walkIn ? adminWalkInSchema : adminBlockSchema, input, refreshPath: "/admin/bookings",
   });
 }

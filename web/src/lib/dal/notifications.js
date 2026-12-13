@@ -13,14 +13,12 @@ import { cookies } from "next/headers";
 
 import { apiRequest } from "@/lib/dal/httpClient";
 import { verifySession } from "@/lib/dal/session";
-import { getVenue } from "@/lib/dal/venues";
-import { hasPermission } from "@/lib/rbac";
+import { getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
 import {
   normalizeNotificationLogRow,
   normalizeNotificationSettings,
 } from "@/lib/normalizers";
 import { COOKIE_NAMES } from "@/config/auth.config";
-import { VENUE } from "@/config/venue.config";
 
 async function readTokens() {
   const store = await cookies();
@@ -30,17 +28,17 @@ async function readTokens() {
   };
 }
 
-function requirePanelPermission(session, permission) {
-  if (!session || !hasPermission(session.role, permission)) {
+function requirePanelPermission(session, venueId, permission) {
+  if (!venuePermission(session, venueId, permission)) {
     const err = new Error("Not authorized to view notification settings");
     err.code = "forbidden";
     throw err;
   }
 }
 
-/** Resolves the single active venue's id from the cached venue read. */
+/** Resolves the single active venue's id from live venue data. */
 async function resolveVenueId() {
-  const venue = await getVenue(VENUE.slug);
+  const venue = await getOperationsVenue();
   return venue.id;
 }
 
@@ -50,10 +48,8 @@ async function resolveVenueId() {
  * @returns {Promise<{ venueId: string, settings: object }>}
  */
 export async function getNotificationSettings() {
-  const session = await verifySession();
-  requirePanelPermission(session, "manage_venues");
-
-  const venueId = await resolveVenueId();
+  const [session, venueId] = await Promise.all([verifySession(), resolveVenueId()]);
+  requirePanelPermission(session, venueId, "manage_venues");
   const tokens = await readTokens();
   const { payload } = await apiRequest(
     `/api/v1/notifications/settings?venue_id=${venueId}`,
@@ -72,10 +68,8 @@ export async function getNotificationSettings() {
  * @returns {Promise<{ venueId: string, rows: object[], summary: object }>}
  */
 export async function getNotificationLog({ limit = 8 } = {}) {
-  const session = await verifySession();
-  requirePanelPermission(session, "manage_bookings");
-
-  const venueId = await resolveVenueId();
+  const [session, venueId] = await Promise.all([verifySession(), resolveVenueId()]);
+  requirePanelPermission(session, venueId, "manage_bookings");
   const params = new URLSearchParams({ venue_id: venueId, page: "1", limit: String(limit) });
   const tokens = await readTokens();
   const { payload } = await apiRequest(
