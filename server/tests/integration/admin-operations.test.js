@@ -106,7 +106,7 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal(saved.payments[0].gateway, 'cash');
     assert.deepEqual(saved.notifications.map((row) => row.type), ['review_request']);
     await mutation(http.post(`${base}/bookings/walk-in`), staff, key).send({ ...input, notes: 'Changed' }).expect(409);
-    await auth(http.post(`${api}/payments/${saved.payments[0].id}/refund`), manager).send({ amount: 500 }).expect(409);
+    await auth(http.post(`${base}/payments/${saved.payments[0].id}/refunds`), manager).set('Idempotency-Key', randomUUID()).send({ amount_minor: 50000, reason: 'Cash cannot be refunded online' }).expect(409);
     assert.equal(slotsAt(await available(today).expect(200), court.id).find((slot) => slot.start_time === '11:00').status, 'booked');
     const closure = await auth(http.post(`${base}/exceptions`), manager).send({ exception_date: today, exception_type: 'closed' }).expect(409);
     assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
@@ -188,7 +188,7 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal(await prisma.walletTransaction.count({ where: { bookingId: expired.id } }), 1);
   });
 
-  await t.test('a late sandbox payment racing an admin block never resurrects the hold or duplicates a credit', async () => {
+  await t.test('a late Razorpay payment racing an admin block never resurrects the hold or duplicates a credit', async () => {
     const payer = await fixture.person(null, 'customer_otp');
     await prisma.user.update({ where: { id: payer.user.id }, data: { walletCredits: 250 } });
     const checkout = { ...selection(court.id, today, '18:00'), venue_id: venue.id };
@@ -197,14 +197,22 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     await auth(http.post(`${api}/bookings/${bookingId}/waiver`), payer).send({
       time_acknowledged: true, policy_accepted: true,
     }).expect(200);
-    await auth(http.post(`${api}/bookings/${bookingId}/initiate-payment`), payer).send({ use_wallet_credits: true }).expect(200);
-    const payment = await prisma.payment.findFirstOrThrow({ where: { bookingId, gateway: 'sandbox' } });
-    await prisma.booking.update({ where: { id: bookingId }, data: { expiresAt: new Date(Date.now() - 1000) } });
     const repository = createBookingsRepository({ prisma });
-    const paid = repository.confirmProviderPayment({ bookingId, paymentId: payment.id, now: new Date(), payload: {} });
+    const { payment } = await repository.reservePayment({
+      bookingId, userId: payer.user.id, useWalletCredits: true, clock: () => new Date(),
+    });
+    const ref = payment.id.replaceAll('-', '');
+    const orderId = `order_${ref}`;
+    await prisma.payment.update({ where: { id: payment.id }, data: { razorpayOrderId: orderId, status: 'initiated' } });
+    await prisma.booking.update({ where: { id: bookingId }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const paid = repository.applyRazorpayCapture({
+      bookingId, paymentId: payment.id, clock: () => new Date(),
+      capture: { orderId, id: `pay_${ref}`, currency: 'INR', amount: 25000, method: 'upi', refundedAmount: 0 },
+    });
     const blocked = mutation(http.post(`${base}/bookings/block`), staff).send(block(court.id, today, '18:00')).expect(201);
     await Promise.all([paid, blocked]);
-    await Promise.all([repository.restoreWalletCredits({ bookingId }), repository.restoreWalletCredits({ bookingId })]);
+    assert.equal(await prisma.refund.count({ where: { paymentId: payment.id, status: 'queued' } }), 1);
+    await prisma.refund.deleteMany({ where: { paymentId: payment.id } });
     const stored = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { payments: true, slots: true } });
     assert.equal(stored.status, 'expired');
     assert.equal(stored.slots[0].status, 'expired');

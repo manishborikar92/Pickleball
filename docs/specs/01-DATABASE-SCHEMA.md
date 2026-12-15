@@ -398,7 +398,7 @@ The parent transaction record. One booking covers a contiguous time session acro
 | `waiver_accepted` | BOOLEAN | NOT NULL, default false | |
 | `waiver_accepted_at` | TIMESTAMPTZ | | |
 | `waiver_ip_address` | INET | | |
-| `access_pin` | CHAR(4) | | Single PIN grants access to all courts in this booking |
+| `access_pin` | CHAR(4) | Nullable | One PIN stored for a confirmed online booking and displayed to its owner. Physical access validation is deferred |
 | `notes` | TEXT | | Admin notes for walk-ins/blocks |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
@@ -411,7 +411,7 @@ AVAILABLE
     ▼
 PENDING_PAYMENT  ──── (10 min timeout + wallet rollback) ────► EXPIRED
     │
-    │ (wallet-only path OR PhonePe COMPLETED webhook/redirect)
+    │ (wallet-only path OR verified Razorpay capture)
     ▼
 CONFIRMED ─────── (play window ends) ───────► COMPLETED
     │
@@ -453,32 +453,30 @@ The index is retained. The partial GiST exclusion constraint `booking_slots_no_o
 
 ### `payments`
 
-One record per payment attempt. A single booking may have multiple `payments` records (one per retry attempt). Only one will reach `status = 'success'`.
+One online Razorpay intent per booking. Wallet-only and cash rows record internal settlement.
 
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `id` | UUID | PK | |
-| `booking_id` | UUID | FK → bookings.id, NOT NULL | |
-| `gateway` | PaymentGateway | NOT NULL, default 'phonepe' | Enum: phonepe, wallet, sandbox, cash |
-| `merchant_order_id` | VARCHAR(255) | UNIQUE | Exact gateway correlation key. Every PhonePe attempt receives a new 34-character `PP-<booking-prefix>-<64-bit-entropy>` value. Cash and wallet-only rows use NULL. |
-| `gateway_order_id` | VARCHAR(255) | | PhonePe's internal `orderId` (e.g., `OMO...`); filled from webhook |
-| `gateway_payment_id` | VARCHAR(255) | | PhonePe `transactionId` from `paymentDetails[0]`; filled on success |
-| `upi_vpa` | VARCHAR(255) | | UPI VPA used (e.g., `user@ybl`); filled from webhook `splitInstruments` |
-| `payment_mode` | VARCHAR(30) | | Gateway mode from the webhook, or `cash` for a walk-in |
-| `amount` | NUMERIC(10,2) | NOT NULL | Amount sent to the provider or received as cash. Wallet-only rows use 0.00. |
-| `currency` | CHAR(3) | NOT NULL, default 'INR' | |
-| `status` | VARCHAR(20) | NOT NULL, default 'initiated' | Enum: initiated, success, failed, refund_pending, refunded, refund_failed |
-| `webhook_received_at` | TIMESTAMPTZ | | Timestamp of first webhook receipt |
-| `idempotency_key` | VARCHAR(255) | UNIQUE | Provider-namespaced attempt key (for example, `phonepe:<merchant_order_id>`); used to deduplicate processing |
-| `merchant_refund_id` | VARCHAR(255) | UNIQUE | UUID generated before calling the Refund API; used for refund idempotency |
-| `refund_amount` | NUMERIC(10,2) | | Amount refunded via PhonePe (INR) |
-| `refund_initiated_at` | TIMESTAMPTZ | | |
-| `refund_completed_at` | TIMESTAMPTZ | | Set when `pg.refund.completed` webhook arrives |
-| `raw_webhook_payload` | JSONB | | Full webhook body stored for debugging and reconciliation |
-| `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
-| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+| Column | Type and constraints | Purpose |
+| --- | --- | --- |
+| `id`, `booking_id` | UUID primary key, UUID foreign key | Local reference and booking association |
+| `gateway` | `PaymentGateway`, required | `razorpay`, `wallet`, or `cash` |
+| `amount`, `currency` | NUMERIC(10,2), CHAR(3) | Ledger amount and currency. Razorpay orders require INR and ₹1 or more |
+| `status` | `PaymentStatus`, required | `order_pending`, `initiated`, `success`, or `failed` |
+| `receipt` | VARCHAR(40), unique when present | Stable Razorpay order receipt |
+| `razorpay_order_id`, `razorpay_payment_id` | VARCHAR(64), unique when present | Razorpay order and captured payment |
+| `razorpay_signature` | CHAR(64) | Verified Checkout HMAC if supplied |
+| `payment_mode` | VARCHAR(30) | Payment method when recorded |
+| `last_failure_at` | TIMESTAMPTZ | Failed attempt indicator for an open order, cleared when reopening Checkout |
+| `captured_at`, `applied_at` | TIMESTAMPTZ | Capture recorded and funds applied to booking |
+| `next_attempt_at`, `lease_until` | TIMESTAMPTZ | Reconciliation due time and lease |
+| `created_at`, `updated_at` | TIMESTAMPTZ | Ledger timestamps |
 
----
+### `refunds`
+
+References the local payment and the Razorpay payment ID. Stores the amount, reason, optional requesting actor, state, unique Razorpay refund ID, and nullable unique request key and receipt. The local request fingerprint binds retries to the original payload. A partial unique index allows one outstanding app-requested refund per capture. Reconciliation tracks attempts, lease deadlines, and processing time.
+
+### `razorpay_webhook_events`
+
+Stores a unique provider event ID, event type, and minimal normalized JSON needed to look up the payment or refund. Tracks receipt, processing, lease, retry timing, and the latest processing error code. The raw signed request is used for validation at intake.
 
 ### `wallet_transactions`
 
@@ -649,11 +647,11 @@ PostgreSQL notification outbox table. Scheduled notification records are created
 | `booking_slots` | (court_id, slot_date, slot_start_time) WHERE active | Partial Unique | **Core double-booking prevention** |
 | `booking_slots` | (booking_id) | B-tree | Fetch all slot units for a booking |
 | `booking_slots` | (court_id, slot_date) | B-tree | Availability query per court per date |
-| `payments` | (idempotency_key) | Unique | Webhook deduplication |
-| `payments` | (merchant_order_id) | Unique | Order status lookups and retries |
-| `payments` | (booking_id) | B-tree | All payment attempts for a booking |
-| `payments` | (merchant_refund_id) | Unique | Refund idempotency |
-| `payments` | (status) WHERE status IN ('initiated') | Partial | Missing webhook recovery job |
+| `payments` | (razorpay_order_id), (razorpay_payment_id), (receipt) | Unique | Provider and receipt lookup |
+| `payments` | (booking_id) | B-tree | All ledger rows for a booking |
+| `payments` | (booking_id) WHERE gateway = 'razorpay' | Partial unique | At most one Razorpay order reservation per booking |
+| `refunds` | (razorpay_refund_id), (request_key), (receipt) | Unique | Refund recovery and idempotency |
+| `payments`, `refunds`, `razorpay_webhook_events` | (next_attempt_at) | B-tree | Due reconciliation work |
 | `otp_requests` | (phone, created_at) | B-tree | Rate limiting |
 | `coupon_usages` | (coupon_id, phone) | B-tree | Per-phone usage check |
 | `venue_user_roles` | (user_id, venue_id) | Unique | One role per user per venue |

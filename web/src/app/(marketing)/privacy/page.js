@@ -61,7 +61,7 @@ export default function PrivacyPage() {
           <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
             <li>To authenticate logins via WhatsApp OTP.</li>
             <li>To dispatch booking confirmations, receipts, wallet credit updates, and closure alerts.</li>
-            <li>To process secure checkout payments via PhonePe.</li>
+            <li>To process secure checkout payments via Razorpay.</li>
             <li>To verify compliance with our mandatory Liability Waiver using logged IP and timestamp.</li>
           </ul>
         </section>
@@ -76,7 +76,7 @@ export default function PrivacyPage() {
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
             <li>
-              <strong>PhonePe Gateway:</strong> Booking amounts and transaction references are shared to generate payment links. PhonePe complies with Payment Card Industry Data Security Standards (PCI-DSS) and Indian banking regulations.
+              <strong>Razorpay Gateway:</strong> Booking amounts and transaction references are shared to create payment orders. Razorpay Checkout handles payment entry.
             </li>
             <li>
               <strong>Meta Cloud API (WhatsApp):</strong> Phone numbers and session names are transmitted to Meta Cloud servers to deliver automated OTP codes, confirmation receipts, and wallet notifications.

@@ -15,8 +15,8 @@ import { REFRESH_BUFFER_SECONDS } from "@/config/auth.config";
  * `Secure`, closing HI-1), and allow an explicit `COOKIE_SECURE` override.
  *
  * `sameSite` defaults to "lax" — required so cookies survive the top-level GET
- * navigations the app depends on (post-login redirects, the cross-site PhonePe
- * payment return). Privileged markers may opt into "strict".
+ * navigations the app depends on, including post-login redirects. Privileged
+ * markers may opt into "strict".
  *
  * @param {number} maxAge - Cookie lifetime in seconds.
  * @param {{ sameSite?: "lax" | "strict" | "none" }} [options]

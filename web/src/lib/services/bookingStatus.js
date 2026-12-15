@@ -53,7 +53,8 @@ export async function resolveBookingResult(bookingId, session, { getBooking } = 
       // a failed state — the booking record stays pending_payment (slots remain held
       // for retry within the TTL), so booking.status alone cannot distinguish it from
       // a genuinely in-flight payment. Inspect the payment ledger.
-      if (getLatestPayment(booking)?.status === "failed") {
+      const payment = getLatestPayment(booking);
+      if (payment?.status === "failed" || payment?.lastAttemptFailed) {
         return { status: "failed", booking, receipt };
       }
 

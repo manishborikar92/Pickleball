@@ -34,7 +34,7 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.ok(response.body.paths['/bookings/hold']);
   assert.ok(response.body.paths['/bookings/{bookingId}/waiver']);
   assert.ok(response.body.paths['/bookings/{bookingId}/initiate-payment']);
-  assert.ok(response.body.paths['/payments/status/{merchantOrderId}']);
+  assert.ok(response.body.paths['/payments/{paymentId}']);
   assert.ok(response.body.paths['/reviews']);
   assert.ok(response.body.paths['/reviews'].post);
   assert.ok(response.body.paths['/reviews'].get);
@@ -108,9 +108,11 @@ test('OpenAPI JSON covers every built-in HTTP route', async () => {
     'GET /api/v1/bookings/{bookingId}',
     'POST /api/v1/bookings/{bookingId}/waiver',
     'POST /api/v1/bookings/{bookingId}/initiate-payment',
-    'GET /api/v1/payments/status/{merchantOrderId}',
-    'GET /api/v1/payments/verify',
-    'POST /api/v1/payments/webhooks/phonepe',
+    'GET /api/v1/payments/{paymentId}',
+    'POST /api/v1/payments/{paymentId}/verify',
+    'POST /api/v1/payments/webhooks/razorpay',
+    'POST /api/v1/admin/venues/{venueId}/payments/{paymentId}/refunds',
+    'GET /api/v1/admin/venues/{venueId}/payments/{paymentId}/refunds/{refundId}',
     'POST /api/v1/reviews',
     'GET /api/v1/reviews',
     'GET /api/v1/reviews/me',

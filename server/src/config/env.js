@@ -47,16 +47,11 @@ const envSchema = Joi.object({
   NOTIFICATIONS_DISPATCH_LIMIT: Joi.number().integer().min(1).default(100),
   SHUTDOWN_TIMEOUT_MS: Joi.number().integer().positive().default(10000),
 
-  // PhonePe Payment Gateway — credentials provided via merchant dashboard.
-  PHONEPE_CLIENT_ID: Joi.string().allow('').default(''),
-  PHONEPE_CLIENT_SECRET: Joi.string().allow('').default(''),
-  PHONEPE_CLIENT_VERSION: Joi.number().integer().positive().default(1),
-  PHONEPE_MERCHANT_ID: Joi.string().allow('').default(''),
-  PHONEPE_ENV: Joi.string().valid('SANDBOX', 'PRODUCTION').default('SANDBOX'),
-  PHONEPE_WEBHOOK_USERNAME: Joi.string().allow('').default(''),
-  PHONEPE_WEBHOOK_PASSWORD: Joi.string().allow('').default(''),
+  RAZORPAY_KEY_ID: Joi.string().pattern(/^rzp_(test|live)_[A-Za-z0-9]+$/).allow('').default(''),
+  RAZORPAY_KEY_SECRET: Joi.string().trim().allow('').default(''),
+  RAZORPAY_WEBHOOK_SECRET: Joi.string().trim().allow('').default(''),
 
-  // Browser return target for PhonePe payment redirects.
+  // Trusted browser origin for admin authentication emails.
   FRONTEND_BASE_URL: Joi.string().uri().default('http://localhost:3000'),
   ADMIN_AUTH_EMAIL_MODE: Joi.string().valid('disabled', 'resend').default('disabled'),
   RESEND_API_KEY: Joi.string().allow('').default(''),
@@ -102,7 +97,8 @@ export const buildConfig = (overrides = {}) => {
   });
 
   if (error) {
-    const message = error.details.map((detail) => detail.message).join('; ');
+    const message = error.details.map((detail) => detail.path[0]?.startsWith('RAZORPAY_')
+      ? `${detail.path[0]} is invalid` : detail.message).join('; ');
     throw new Error(`Invalid environment configuration: ${message}`);
   }
 
@@ -146,11 +142,17 @@ export const buildConfig = (overrides = {}) => {
       throw new Error('ALLOWED_ORIGINS must contain at least one origin in production');
     }
 
-    // PhonePe credentials are mandatory in production/staging.
-    const phonePeRequired = ['PHONEPE_CLIENT_ID', 'PHONEPE_CLIENT_SECRET', 'PHONEPE_MERCHANT_ID', 'PHONEPE_WEBHOOK_USERNAME', 'PHONEPE_WEBHOOK_PASSWORD'];
-    const phonePeMissing = phonePeRequired.filter((key) => !value[key]);
-    if (phonePeMissing.length > 0) {
-      throw new Error(`PhonePe credentials must be set in ${value.NODE_ENV}: ${phonePeMissing.join(', ')}`);
+  }
+
+  if (value.NODE_ENV !== 'test') {
+    const required = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'];
+    const missing = required.filter((key) => !value[key]);
+    if (missing.length) throw new Error(`Missing Razorpay configuration: ${missing.join(', ')}`);
+    if (value.RAZORPAY_KEY_SECRET === value.RAZORPAY_WEBHOOK_SECRET) {
+      throw new Error('Razorpay API and webhook secrets must be distinct');
+    }
+    if (value.NODE_ENV !== 'production' && value.RAZORPAY_KEY_ID.startsWith('rzp_live_')) {
+      throw new Error('Use Razorpay Test Mode outside production');
     }
   }
 
@@ -226,14 +228,10 @@ export const buildConfig = (overrides = {}) => {
       otpTemplateName: value.WHATSAPP_OTP_TEMPLATE_NAME || undefined,
       otpTemplateLanguage: value.WHATSAPP_OTP_TEMPLATE_LANGUAGE || undefined,
     },
-    phonepe: {
-      clientId: value.PHONEPE_CLIENT_ID || undefined,
-      clientSecret: value.PHONEPE_CLIENT_SECRET || undefined,
-      clientVersion: value.PHONEPE_CLIENT_VERSION,
-      merchantId: value.PHONEPE_MERCHANT_ID || undefined,
-      env: value.PHONEPE_ENV,
-      webhookUsername: value.PHONEPE_WEBHOOK_USERNAME || undefined,
-      webhookPassword: value.PHONEPE_WEBHOOK_PASSWORD || undefined,
+    razorpay: {
+      keyId: value.RAZORPAY_KEY_ID,
+      keySecret: value.RAZORPAY_KEY_SECRET,
+      webhookSecret: value.RAZORPAY_WEBHOOK_SECRET,
     },
     bookings: {
       taxRate: value.BOOKING_TAX_RATE,

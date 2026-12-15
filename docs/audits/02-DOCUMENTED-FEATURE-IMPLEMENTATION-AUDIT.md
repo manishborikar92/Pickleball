@@ -16,7 +16,7 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
     - [Item 1.3: Admin Password Reset Request & Confirmation Flow](#item-13-admin-password-reset-request--confirmation-flow)
     - [Item 1.4: Admin Forced Password Change Flow](#item-14-admin-forced-password-change-flow)
   - [2.2 Booking & Court Access Control](#22-booking--court-access-control)
-    - [Item 2.1: Court Access PIN Generation & Display](#item-21-court-access-pin-generation--display)
+    - [Item 2.1: Online Booking PIN Generation & Display](#item-21-online-booking-pin-generation--display)
     - [Item 2.2: Admin Booking Slots & Schedule Management (Operating Hours, Exceptions, Walk-Ins, Admin Blocks)](#item-22-admin-booking-slots--schedule-management-operating-hours-exceptions-walk-ins-admin-blocks)
   - [2.3 Notifications & Messaging (WhatsApp)](#23-notifications--messaging-whatsapp)
     - [Item 3.1: Scheduled WhatsApp Booking Reminders (T-24h / T-2h)](#item-31-scheduled-whatsapp-booking-reminders-t-24h--t-2h)
@@ -37,14 +37,14 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
     - [Item 6.5: Admin Force-Cancellation & Credit Issuance Endpoint](#item-65-admin-force-cancellation--credit-issuance-endpoint)
   - [2.7 Payments & Settlement Operations](#27-payments--settlement-operations)
     - [Item 7.1: Nightly Settlement Reconciliation Job](#item-71-nightly-settlement-reconciliation-job)
-    - [Item 7.2: Complete Replacement of PhonePe with Razorpay Payment Gateway](#item-72-complete-replacement-of-phonepe-with-razorpay-payment-gateway)
+    - [Item 7.2: Razorpay Payment Gateway](#item-72-razorpay-payment-gateway)
   - [2.8 Media Storage & Photo Uploads](#28-media-storage--photo-uploads)
     - [Item 8.1: Cloudflare R2 Integration for Court & Review Photos](#item-81-cloudflare-r2-integration-for-court--review-photos)
   - [2.9 Rewards & Gamification (Scratch Cards)](#29-rewards--gamification-scratch-cards)
     - [Item 9.1: Reward Engine Mechanism](#item-91-reward-engine-mechanism)
   - [2.10 Developer & Testing Infrastructure](#210-developer--testing-infrastructure)
     - [Item 10.1: Web Modernization Tooling & Testing Scaffolding (Phases 6–7)](#item-101-web-modernization-tooling--testing-scaffolding-phases-67)
-- [3. Final Verification](#3-final-verification)
+- [3. Verification scope](#3-verification-scope)
 
 ---
 
@@ -56,7 +56,7 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 | 2 | **Admin Auth & Lifecycle** | Admin Account Activation & Password Setup Flow | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §2.5, `docs/specs/02-API-SPECIFICATION.md` §3 |
 | 3 | **Admin Auth & Lifecycle** | Admin Password Reset Request & Confirmation | **Implemented** (live Resend verification pending) | `docs/product/03-UI-UX-SPECIFICATION.md` §6.3–6.4, `docs/specs/02-API-SPECIFICATION.md` §3 |
 | 4 | **Admin Auth & Lifecycle** | Admin Forced Password Change Flow | **Implemented** | `docs/product/03-UI-UX-SPECIFICATION.md` §6.5, `docs/specs/02-API-SPECIFICATION.md` §3 |
-| 5 | **Booking & Access Control** | Court Access PIN Generation & Display | **Partial** | `docs/product/02-BUSINESS-LOGIC.md` §5.2, `docs/specs/01-DATABASE-SCHEMA.md` Domain A |
+| 5 | **Booking & Access Control** | Online Booking PIN Generation & Display | **Implemented for confirmed online bookings. Court access integration deferred.** | [Item 2.1](#item-21-online-booking-pin-generation--display) |
 | 6 | **Booking & Access Control** | Admin Booking Slots & Schedule Management (Hours, Exceptions, Walk-Ins, Blocks) | **Complete** | Business Logic §§3, 6.4–6.5, 10.1 and API Specification §10 |
 | 7 | **Notifications & Messaging** | Scheduled WhatsApp Booking Reminders (T-24h / T-2h) | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §8, `docs/adrs/ADR-011-notifications-module.md` |
 | 8 | **Notifications & Messaging** | Post-Session WhatsApp Review Requests | **Implemented** | `docs/product/02-BUSINESS-LOGIC.md` §8, `docs/adrs/ADR-011-notifications-module.md` |
@@ -71,8 +71,8 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 | 17 | **Admin Operations** | Admin Venue Settings Manager | **Partial** | `docs/product/03-UI-UX-SPECIFICATION.md` §7, `docs/specs/02-API-SPECIFICATION.md` §11 |
 | 18 | **Admin Operations** | Admin Court Details & Status Management API | **Missing** | `docs/product/03-UI-UX-SPECIFICATION.md` §7 |
 | 19 | **Admin Operations** | Admin Force-Cancellation & Credit Issuance Endpoint | **Partial** | `docs/product/02-BUSINESS-LOGIC.md` §7, `docs/specs/02-API-SPECIFICATION.md` §11 |
-| 20 | **Payments & Settlement** | Nightly Settlement Reconciliation Job | **Missing** | `docs/integrations/02-PAYMENT-INTEGRATION.md` §11.2 |
-| 21 | **Payments & Settlement** | Complete Replacement of PhonePe with Razorpay Payment Gateway | **Pending Replacement** | Project Architecture Requirement, `docs/integrations/02-PAYMENT-INTEGRATION.md` |
+| 20 | **Payments & Settlement** | Nightly Settlement Reconciliation Job | **Deferred** | [Item 7.1](#item-71-nightly-settlement-reconciliation-job) |
+| 21 | **Payments & Settlement** | Razorpay Payment Gateway | **Implemented. Core Test Mode flows verified.** | [Item 7.2](#item-72-razorpay-payment-gateway) |
 | 22 | **Media & Storage** | Cloudflare R2 Integration for Photos | **Missing** | `docs/product/01-PROJECT-OVERVIEW.md` §4.4, `docs/product/04-FUTURE-WORK.md` §2 |
 | 23 | **Rewards & Gamification** | Reward Engine (Scratch Cards) | **Implemented** | `docs/adrs/ADR-010-rewards-module.md` |
 | 24 | **Testing & CI Tooling** | Web Modernization E2E Testing & CI Scaffolding | **Partial** | `docs/plans/web-modernization/README.md` §Status, `06-implementation-plan.md` Phases 6–7 |
@@ -147,18 +147,17 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 
 ### 2.2 Booking & Court Access Control
 
-#### Item 2.1: Court Access PIN Generation & Display
+#### Item 2.1: Online Booking PIN Generation & Display
 * **Source Documentation Reference(s):**
   * `docs/product/02-BUSINESS-LOGIC.md` Section 5.2 (Step 6)
   * `docs/product/03-UI-UX-SPECIFICATION.md` Section 2.5 ("Booking Confirmation Screen")
-  * `docs/specs/01-DATABASE-SCHEMA.md` Domain A (`access_pin` column)
-  * `docs/audits/01-END-USER-GAP-ANALYSIS.md` Section 2 ("Court Access PIN Display")
-* **Current Implementation Status:** Partial
-* **Brief Description of Documentation Specification:** The system generates a random 4-digit PIN upon booking payment confirmation and stores it in `bookings.access_pin`. The booking confirmation card and booking detail screens display the court access PIN.
-* **Brief Description of Codebase Reality:** The database schema in `server/prisma/schema.prisma` includes `accessPin String? @map("access_pin") @db.Char(4)`. However, `server/src/modules/bookings/bookings.service.js` does not generate a 4-digit PIN during booking confirmation, and `web/src/components/features/booking/BookingDetailView.js` does not render the PIN field.
-* **The Exact Gap That Remains:** Random 4-digit PIN generation in `bookings.service.js` upon confirmation and display rendering in `BookingDetailView.js`.
+  * `docs/specs/01-DATABASE-SCHEMA.md` Domain D (`access_pin` column)
+  * `docs/audits/01-END-USER-GAP-ANALYSIS.md` Section 2 ("Online Booking PIN Display")
+* **Online booking PIN**. Implemented for confirmed online bookings. The existing `bookings.access_pin` column receives one four-digit PIN in the confirmation transaction after a verified Razorpay capture or internal wallet settlement. The owner-only booking detail response and confirmation screen show it while the booking is confirmed.
+* **Verification**. PostgreSQL tests check that concurrent capture signals preserve one PIN. A real Razorpay Test Mode checkout showed it on the customer confirmation screen.
+* **Remaining**. Door and smart-lock integration is deferred. The PIN is stored and displayed only.
 * **Dependent Files / Modules / Areas:**
-  * Backend: `server/src/modules/bookings/bookings.service.js`
+  * Backend: `server/src/modules/bookings/bookings.repository.js` and `bookings.service.js`
   * Frontend: `web/src/components/features/booking/BookingDetailView.js`
 
 ---
@@ -214,7 +213,7 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
   * `docs/integrations/01-WHATSAPP-INTEGRATION.md` Section 2.4 (#6) & Section 5.3
 * **Current Implementation Status:** Deferred / Not Implemented
 * **Brief Description of Documentation Specification:** Meta requires registering a Webhook Callback URL (`GET /api/v1/webhooks/whatsapp`) that verifies `hub.challenge` and `hub.verify_token` for initial integration activation.
-* **Brief Description of Codebase Reality:** No WhatsApp webhook verification route (`GET /webhooks/whatsapp` or `POST /webhooks/whatsapp`) exists in `server/src/routes/index.js` or `server/src/modules/notifications/`. The only webhook route in the system is `POST /payments/webhooks/phonepe`.
+* **Brief Description of Codebase Reality:** No WhatsApp webhook verification route (`GET /webhooks/whatsapp` or `POST /webhooks/whatsapp`) exists in `server/src/routes/index.js` or `server/src/modules/notifications/`. The only webhook route in the system is `POST /payments/webhooks/razorpay`.
 * **The Exact Gap That Remains:** Missing WhatsApp webhook router and handshake handler endpoints in backend Express API.
 * **Dependent Files / Modules / Areas:**
   * Backend: `server/src/routes/index.js`, `server/src/modules/notifications/`
@@ -375,61 +374,23 @@ Fully implemented features (such as PostgreSQL/Prisma migration, customer-side s
 
 #### Item 7.1: Nightly Settlement Reconciliation Job
 * **Source Documentation Reference(s):**
-  * `docs/integrations/02-PAYMENT-INTEGRATION.md` Section 11.2 ("Daily Reconciliation")
-* **Current Implementation Status:** Missing
-* **Brief Description of Documentation Specification:** A daily background job running after midnight downloads/ingests PhonePe settlement reports, cross-references transaction IDs against successful payments, and flags settlement discrepancies to admins.
-* **Brief Description of Codebase Reality:** `server/src/modules/payments/reconciliation.service.js` implements the 15-minute missing webhook recovery sweep (`reconcileStalePayments`). However, no nightly settlement report ingestion or transaction matching job exists.
+  * [Project Overview §2](../product/01-PROJECT-OVERVIEW.md#2-mvp-scope-vs-future-enhancements)
+* **Current Implementation Status:** Deferred
+* **Brief Description of Documentation Specification:** A daily background job running after midnight downloads/ingests Razorpay settlement reports, cross-references transaction IDs against successful payments, and flags settlement discrepancies to admins.
+* **Payment recovery today**. The `reconcile-razorpay` worker in `server/src/server.js` calls the payment service to reconcile orders, payments, webhook events, and refunds. The separate settlement-report job remains deferred.
 * **The Exact Gap That Remains:** Missing nightly settlement report fetch/parsing job, transaction matching service, and admin discrepancy notification/flagging mechanism.
 * **Dependent Files / Modules / Areas:**
-  * Backend: `server/src/modules/payments/reconciliation.service.js`, `server/src/core/scheduler.js`
+  * Backend payment recovery: `server/src/modules/payments/payments.service.js` and `server/src/server.js`
 
 ---
 
-#### Item 7.2: Complete Replacement of PhonePe with Razorpay Payment Gateway
-* **Source Documentation Reference(s):**
-  * `docs/integrations/02-PAYMENT-INTEGRATION.md` (to be rewritten for Razorpay)
-  * `docs/adrs/ADR-004-booking-lifecycle-payments.md`
-  * `docs/specs/02-API-SPECIFICATION.md` Section 7 & Section 8
-  * Project Architecture Clarification (Pre-Launch Total Gateway Replacement)
-* **Current Implementation Status:** Pending Full Replacement
-* **Brief Description of Documentation Specification:**
-  The PhonePe Payment Gateway (PG) integration is to be completely replaced with a Razorpay-native, secure, maintainable, and production-ready implementation across the entire repository. Because the system is pre-launch and in active development, this is a clean, total replacement rather than a backward-compatible migration; no PhonePe legacy code, fallback paths, or leftover artifacts are to be retained.
+#### Item 7.2: Razorpay Payment Gateway
 
-  The target specification spans three core phases:
-  1. **Discovery, Analysis & Research Documentation:**
-     - Comprehensive analysis of the existing PhonePe implementation across payment lifecycle flows, order ID generation with crypto-entropy retries, API endpoints (`POST /bookings/:id/initiate-payment`, `GET /payments/verify`, `POST /payments/webhooks/phonepe`, `GET /payments/status/:orderId`), client-server redirect protocol, payment state transitions in PostgreSQL (`Payment` model, `PaymentStatus` enum), webhook handling, configuration, environment variables, dependencies, tests, and documentation.
-     - In-depth research using official Razorpay documentation to define the optimal integration architecture for this platform: Razorpay Standard Checkout / Custom SDK flow, Orders API (`orders.create`), Payment Verification (`razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`), server-side HMAC-SHA256 signature validation, Webhooks (`payment.captured`, `payment.failed`, `order.paid`, `refund.processed`), Refund APIs, error taxonomies, and idempotent retry strategies.
-     - Documenting the research, official citations, legacy vs. target payment flows, and architectural decisions under `docs/` (updating `docs/integrations/02-PAYMENT-INTEGRATION.md` and related ADRs/specs) for long-term project reference.
-  2. **Razorpay-Native Implementation & Total Codebase Purge:**
-     - Implement clean Razorpay services and repositories using the official Razorpay SDK / REST APIs rather than adapting legacy PhonePe code.
-     - Database schema updates: Replace PhonePe fields (`phonepe_merchant_order_id`, `phonepe_transaction_id`, etc.) with Razorpay-native identifiers (`razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`, `razorpay_refund_id`), update Prisma schema, and run migrations.
-     - Backend endpoints: Replace PhonePe routes, controllers, and providers with Razorpay order creation, payment verification, webhook ingestion with secret signature validation, status polling, and refund endpoints.
-     - Frontend checkout integration: Replace the PhonePe redirect flow with the Razorpay standard modal / checkout flow, handling client callbacks, payment dismissal, and checkout recovery state.
-     - Environment & configuration: Replace all `PHONEPE_*` environment variables in `env.js`, `.env.example`, and config files with `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, etc.
-     - Complete eradication of PhonePe: Systematically remove all PhonePe packages (`@phonepe/pg-sdk-node`), files (`phonepe-payment.provider.js`, `phonepe-auth.js`, etc.), imports, routes, controllers, utilities, tests, mocks, scripts, comments, documentation entries, and deployment/CI references.
-  3. **End-to-End Verification & Validation:**
-     - Validate that Razorpay operates as the sole payment provider in sandbox/test mode with full coverage of order creation, successful capture, signature verification, booking confirmation, PIN generation, reward triggering, and refunds.
-     - Validate failure modes: payment rejection, user modal dismissal, network timeouts, duplicate webhook events, and retry idempotency.
-     - Verify that automated test suites, linting, and build pass cleanly, followed by a repository-wide search confirming zero leftover PhonePe references.
-* **Brief Description of Codebase Reality:**
-  The current codebase contains a fully built PhonePe PG v2 implementation:
-  - Backend: `@phonepe/pg-sdk-node` dependency, `server/src/modules/payments/phonepe-payment.provider.js`, `phonepe-auth.js`, `verify.controller.js`, `webhook.controller.js`, `webhook.routes.js`, PhonePe route handlers in `payments.routes.js`, and PhonePe environment schema in `server/src/config/env.js`.
-  - Database: `server/prisma/schema.prisma` defines payment columns and indexes centered on PhonePe order/transaction references.
-  - Frontend: `web/src/app/(customer)/booking/redirect/page.js`, `web/src/lib/services/checkout.js`, and PhonePe redirect handling in `BookingFlow.js`.
-  - Documentation: `docs/integrations/02-PAYMENT-INTEGRATION.md`, `ADR-004-booking-lifecycle-payments.md`, `docs/specs/02-API-SPECIFICATION.md`, and `docs/superpowers/plans/2026-07-21-payment-redirect-completion.md` are all authored around PhonePe PG v2.
-* **The Exact Gap That Remains:**
-  Complete replacement of the PhonePe integration with Razorpay across all layers:
-  1. Authoring the official Razorpay research and architecture documentation under `docs/`.
-  2. Implementing Razorpay backend order creation, payment verification, webhook receiver, status checks, and refund services.
-  3. Implementing frontend Razorpay checkout modal integration and response handling.
-  4. Updating Prisma schema with Razorpay payment columns/enums and executing migrations.
-  5. Updating environment configuration and removing all `PHONEPE_*` variables.
-  6. Removing all PhonePe files, dependencies, routes, mocks, tests, and documentation references.
-  7. Performing end-to-end sandbox verification and codebase-wide remnant scans.
-* **Dependent Files / Modules / Areas:**
-  * Backend: `server/package.json`, `server/src/config/env.js`, `server/prisma/schema.prisma`, `server/src/modules/payments/*`, `server/src/modules/bookings/*`, `server/src/routes/index.js`
-  * Frontend: `web/src/app/(customer)/booking/*`, `web/src/lib/services/checkout.js`, `web/src/components/features/booking/*`, `web/src/lib/dal/*`
-  * Documentation: `docs/integrations/02-PAYMENT-INTEGRATION.md`, `docs/adrs/ADR-004-booking-lifecycle-payments.md`, `docs/specs/01-DATABASE-SCHEMA.md`, `docs/specs/02-API-SPECIFICATION.md`, `docs/ai/01-IMPLEMENTATION-OVERVIEW.md`, `docs/ai/03-IMPLEMENTATION-STATUS.md`
+* **References:** [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md), [Test Mode setup](../integrations/04-RAZORPAY-TEST-SETUP.md), and [Booking and Payment ADR](../adrs/ADR-004-booking-lifecycle-payments.md).
+
+* **Implementation**. Razorpay Standard Checkout uses a stored order and owner-authenticated verification. The API processes signed events through a durable queue and tracks the return of unapplied captures in a separate ledger. Confirmation generates an online booking PIN and invokes the existing reward and notification planners.
+
+* **Verification**. Test Mode browser runs covered capture, checkout dismissal, failure and retry, webhook recovery, PIN display, reward reveal, and an automatic late-capture refund. A provider-generated refund failure and physical-device or live UPI behavior remain unverified. Notification scheduling used dry-run delivery. The legacy local development database is retained separately. A fresh Razorpay database is used for verification and pre-launch deployment.
 
 ---
 

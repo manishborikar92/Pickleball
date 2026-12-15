@@ -184,7 +184,7 @@ Prettier + prettier-plugin-tailwindcss; Husky + lint-staged; `checkJs` + CI `tsc
 | No CSP (status quo) | No XSS backstop for a payments app |
 | Single static SRI-backed CSP (**chosen**) | Strict policy that preserves SSG/PPR and CDN caching; `'unsafe-inline'` on script-src is the accepted residual, mitigated by SRI + `connect-src` |
 
-**Consequences:** Closes CR-5, HI-1, HI-8, LO-11, LO-12; adds CSP-maintenance discipline (allowlists for PhonePe, MapTiler, the API); one policy to maintain instead of two.
+**Consequences:** Closes CR-5, HI-1, HI-8, LO-11, LO-12; adds CSP-maintenance discipline (allowlists for Razorpay, MapTiler, the API); one policy to maintain instead of two.
 
 **Priority:** High (CR-5 is Critical).
 

@@ -30,9 +30,9 @@
 | Domain Name | ₹117 | GoDaddy — ₹99 + 18% GST (Year 1 rate) |
 | Development Fee | ₹10,000 | Agentic AI |
 | Meta Business Verification | ₹0 | Requires GST / Udyam documents |
-| Payment Gateway (PhonePe) | ₹0 | UPI-only promotional offer |
+| Payment gateway (Razorpay) | Account pricing | [Razorpay Pricing](https://razorpay.com/pricing/) |
 | SSL Certificate | ₹0 | Free via Let's Encrypt + Certbot |
-| **Total** | **₹10,117** | Paid once at launch |
+| **Known setup costs** | **₹10,117** | Excludes any account-specific payment gateway charges |
 
 ---
 
@@ -130,6 +130,8 @@ All rates include **18% GST**. Estimates based on **900 bookings/month (maximum 
 
 ### C2. Year 1 Projection
 
+The yearly projections exclude account-specific Razorpay fees and associated tax.
+
 | Component | Cost |
 |---|---|
 | One-time Setup | ₹10,117 |
@@ -156,11 +158,11 @@ All rates include **18% GST**. Estimates based on **900 bookings/month (maximum 
 
 ## Part D — Revenue & ROI Projections
 
-Assuming a **booking price of ₹400 per session**.
+Assuming a **booking price of ₹400 per session**. The modeled costs and break-even estimates exclude Razorpay processing fees and associated tax. Use the merchant agreement to include those charges in a forecast.
 
 ### D1. Annual Revenue vs. Platform Cost
 
-| Bookings / Month | Monthly Revenue | Annual Revenue | Year 1 Platform Cost | Year 1 Net Profit | Cost as % of Revenue |
+| Bookings / Month | Monthly Revenue | Annual Revenue | Year 1 Modeled Cost | Revenue Less Modeled Cost | Modeled Cost as % of Revenue |
 |---|---|---|---|---|---|
 | **200** | ₹80,000 | ₹9,60,000 | ~₹20,221 | **~₹9,39,779** | **2.1%** |
 | **500** | ₹2,00,000 | ₹24,00,000 | ~₹20,221 | **~₹23,79,779** | **0.8%** |
@@ -193,5 +195,5 @@ Assuming a **booking price of ₹400 per session**.
 | Backups | Hetzner automated backups (+20% = ~₹90/month) |
 | Backend + Database | Hosted on the same VM via Dokploy |
 | Frontend | Cloudflare Pages — free, Indian edge delivery |
-| Payment gateway fee | ₹0 (PhonePe UPI promo) |
+| Payment gateway fee | Use the Razorpay merchant agreement and dashboard |
 | Domain renewal (Year 2+) | ~₹1,061/year |

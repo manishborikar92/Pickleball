@@ -138,8 +138,9 @@ test('Multi-tenant isolation: user with permission in Venue A cannot refund paym
         bookingId: bookingB.id,
         amount: 500,
         status: 'success',
-        gateway: 'sandbox',
-        merchantOrderId: 'TEST-ORDER-B-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        gateway: 'razorpay', receipt: bookingB.id,
+        razorpayOrderId: 'order_' + bookingB.id.replaceAll('-', ''),
+        razorpayPaymentId: 'pay_' + bookingB.id.replaceAll('-', ''), capturedAt: new Date(),
       },
     });
 
@@ -177,9 +178,10 @@ test('Multi-tenant isolation: user with permission in Venue A cannot refund paym
 
     // 7. Attempt to refund Payment B (Venue B) using Venue A admin token
     const response = await request(app)
-      .post(`/api/v1/payments/${paymentB.id}/refund`)
+      .post(`/api/v1/admin/venues/${venueB.id}/payments/${paymentB.id}/refunds`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ amount: 500 });
+      .set('Idempotency-Key', bookingB.id)
+      .send({ amount_minor: 50000, reason: 'Isolation regression' });
 
     // 8. Assert that it is rejected with 403 Forbidden because User is only manager at Venue A
     assert.equal(response.status, 403);

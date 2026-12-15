@@ -12,15 +12,22 @@ import { notFound } from './middleware/not-found.middleware.js';
 import { errorHandler } from './middleware/error-handler.middleware.js';
 import { createRouter } from './routes/index.js';
 import { ApiResponse } from './utils/api-response.js';
+import { createDefaultAuthService } from './modules/auth/index.js';
+import { createDefaultPaymentsService } from './modules/payments/index.js';
+import { createPaymentsWebhookRouter } from './modules/payments/webhook.routes.js';
 
 const defaultStartedAt = new Date();
 
 const createApp = ({
   configOverrides = {},
   configureRoutes,
+  paymentsService: injectedPaymentsService,
+  webhookSecret,
   startedAt = defaultStartedAt,
 } = {}) => {
   const config = buildConfig(configOverrides);
+  const authService = createDefaultAuthService({ config });
+  const paymentsService = injectedPaymentsService || createDefaultPaymentsService({ config, authService });
   const app = express();
 
   app.set('config', config);
@@ -33,11 +40,11 @@ const createApp = ({
   app.use(cors(createCorsOptions(config)));
   app.use(requestLogger);
   app.use(cookieParser());
+  app.use(config.app.apiPrefix, createPaymentsWebhookRouter({
+    paymentsService, secret: webhookSecret ?? (config.isTest ? undefined : config.razorpay.webhookSecret),
+  }));
   app.use(express.json({
     limit: config.security.jsonBodyLimit,
-    verify: (req, _res, buffer) => {
-      req.rawBody = buffer;
-    },
   }));
   app.use(express.urlencoded({
     extended: true,
@@ -55,6 +62,8 @@ const createApp = ({
 
   app.use(config.app.apiPrefix, createRateLimiter(config), createRouter({
     config,
+    authService,
+    paymentsService,
     startedAt,
     configureRoutes,
   }));

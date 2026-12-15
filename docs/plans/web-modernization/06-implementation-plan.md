@@ -45,17 +45,17 @@ A phased, sequenced plan to execute the modernization. Each phase is independent
 **Steps:**
 1. Add HSTS + tighten headers in `next.config.mjs` (`Strict-Transport-Security`, keep `nosniff`/`Referrer-Policy`, set `Permissions-Policy` to allow `geolocation=(self)`); drop deprecated `X-XSS-Protection` (LO-11).
 2. **Public-page CSP:** enable `experimental.sri: { algorithm: 'sha256' }` and validate strict CSP on marketing/landing/venue pages (keeps SSG/PPR).
-3. **Dynamic-surface CSP:** generate a per-request nonce in `proxy.js`, inject via `x-nonce` + the CSP header for dashboard/admin/checkout; allowlist `connect-src` for the API, PhonePe, MapTiler; `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`.
+3. **Dynamic-surface CSP:** generate a per-request nonce in `proxy.js`, inject via `x-nonce` + the CSP header for dashboard/admin/checkout; allowlist `connect-src` for the API, Razorpay, MapTiler; `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`.
 4. `secure: true` whenever HTTPS (HI-1); `sameSite:"strict"` for admin/refresh cookies (LO-12); add `serverActions.allowedOrigins` if deployed behind a proxy domain (ME-5); add `export const viewport` with `themeColor` (LO-9).
 
 **Validation gate:**
-- CSP report-only first: deploy with `Content-Security-Policy-Report-Only`, confirm **zero violations** across all routes (especially PhonePe checkout iframe + MapTiler tiles), then switch to enforcing.
+- CSP report-only first: deploy with `Content-Security-Policy-Report-Only`, confirm **zero violations** across all routes (especially Razorpay checkout iframe + MapTiler tiles), then switch to enforcing.
 - Lighthouse/security-headers scan shows CSP + HSTS present; no console CSP errors on the booking → payment flow.
 - `npm run build` green.
 
 **Rollback:** CSP can revert to report-only or be removed via `next.config`; headers are config-only.
 
-**Risk:** a too-strict CSP can break the PhonePe iframe or map tiles → mitigated by the report-only rollout.
+**Risk:** a too-strict CSP can break the Razorpay iframe or map tiles → mitigated by the report-only rollout.
 
 ---
 
@@ -196,7 +196,7 @@ A phased, sequenced plan to execute the modernization. Each phase is independent
 **Goal:** real coverage of the flows unit tests can't reach (ADR-W008). Begin the **E2E for auth/booking/RBAC before Phase 2 merges** to protect the keystone refactor.
 
 **Steps:**
-1. Playwright (run against `next build && next start`): login/OTP, onboarding, booking → payment (sandbox), admin login, **RBAC denial** (a `staff` user is denied `/admin/settings` — would have caught CR-1), token-expiry checkout recovery.
+1. Playwright (run against `next build && next start`): login/OTP, onboarding, booking → payment in Razorpay Test Mode, admin login, **RBAC denial** (a `staff` user is denied `/admin/settings` — would have caught CR-1), token-expiry checkout recovery.
 2. Vitest + RTL: client components (forms, `SlotGrid`, `OrderSummary`, table).
 3. Extend `node:test` to services/DAL with injected fetch.
 4. Async Server Components covered by Playwright (per official guidance).
@@ -242,7 +242,7 @@ Phases 0, 1, 6, and 7a can start immediately and in parallel. Phase 2 is the key
 |---|---|---|---|
 | Phase 2 regresses auth/checkout | Med | High | Land E2E (7a) first; preview deploy; manual verification vs live backend (unit suite mocks the DB) |
 | ~~Backend doesn't return role/permissions in `/users/me`~~ | ~~Med~~ | ~~High (blocks HI-10)~~ | **Resolved:** backend and DAL now use the singular `role` contract, preserve `venue_roles`, and fail closed when role data is missing. |
-| CSP breaks PhonePe iframe / MapTiler | Med | Med | Report-only rollout; explicit `connect-src`/`frame-src` allowlists |
+| CSP breaks Razorpay iframe / MapTiler | Med | Med | Report-only rollout; explicit `connect-src`/`frame-src` allowlists |
 | Over-caching leaks stale availability | Low | Med | Only cache venue config; availability stays uncached behind Suspense; tag-based invalidation |
 | Single-flight refresh under horizontal scaling | Low | Med | Rely on documented backend grace window; add per-instance single-flight |
 | Scope creep into optional libraries | Med | Low | Non-goals in [05 §3](./05-proposed-architecture-and-adrs.md) keep the surface minimal |

@@ -18,7 +18,8 @@ Below is the structured layout of the documentation in this repository:
   - [02-API-SPECIFICATION.md](specs/02-API-SPECIFICATION.md) — JSON payloads, REST routing paths, and authentication.
 - **External Integrations (`docs/integrations/`)**
   - [01-WHATSAPP-INTEGRATION.md](integrations/01-WHATSAPP-INTEGRATION.md) — Cloud API notification templates, rates, and outbound messaging architecture.
-  - [02-PAYMENT-INTEGRATION.md](integrations/02-PAYMENT-INTEGRATION.md) — PhonePe checkout redirects, webhook signatures, and refunds.
+  - [02-PAYMENT-INTEGRATION.md](integrations/02-PAYMENT-INTEGRATION.md) — Razorpay Standard Checkout, webhook signatures, and refunds.
+  - [04-RAZORPAY-TEST-SETUP.md](integrations/04-RAZORPAY-TEST-SETUP.md) — Test Mode API keys, webhook setup, and local configuration checklist for Item 7.2.
 - **Operations & VM Runbooks (`docs/operations/`)**
   - [01-COSTING-ANALYSIS.md](operations/01-COSTING-ANALYSIS.md) — SMS, Meta messages, and payment transaction cost spreadsheets.
   - [02-SETUP-GUIDE.md](operations/02-SETUP-GUIDE.md) — Hetzner VM creation, Dokploy config, local environment setup, and seeding.

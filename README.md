@@ -1,6 +1,6 @@
 # Pickleball Court Booking Platform
 
-A production-grade, end-to-end court booking and player engagement platform tailored for Pickleball venues. The system features a responsive Next.js frontend, an Express.js/PostgreSQL backend abstracted via Prisma ORM, automated WhatsApp OTP authentication, and PhonePe payment integration.
+A production-grade, end-to-end court booking and player engagement platform tailored for Pickleball venues. The system features a responsive Next.js frontend, an Express.js/PostgreSQL backend abstracted via Prisma ORM, automated WhatsApp OTP authentication, and Razorpay payment integration.
 
 ---
 
@@ -52,7 +52,7 @@ This platform solves these friction points through:
 │   ├── README.md                  # Documentation entrypoint & ADR registry
 │   ├── product/                   # Business requirements & logic specs
 │   ├── specs/                     # API & Database schema contracts
-│   ├── integrations/              # PhonePe & WhatsApp gateway specifications
+│   ├── integrations/              # Razorpay & WhatsApp gateway specifications
 │   ├── operations/                # VM deployment, Dokploy config, & costings
 │   ├── ai/                        # AI context (Implementation details)
 │   └── adrs/                      # Architectural Decision Records
@@ -123,7 +123,7 @@ This platform solves these friction points through:
 - **Business Logic & RBAC Rules**: [docs/product/02-BUSINESS-LOGIC.md](docs/product/02-BUSINESS-LOGIC.md)
 - **Database Schema Schema**: [docs/specs/01-DATABASE-SCHEMA.md](docs/specs/01-DATABASE-SCHEMA.md)
 - **API Rest Routing**: [docs/specs/02-API-SPECIFICATION.md](docs/specs/02-API-SPECIFICATION.md)
-- **PhonePe Payment webhook Verification**: [docs/integrations/02-PAYMENT-INTEGRATION.md](docs/integrations/02-PAYMENT-INTEGRATION.md)
+- **Razorpay Payment webhook Verification**: [docs/integrations/02-PAYMENT-INTEGRATION.md](docs/integrations/02-PAYMENT-INTEGRATION.md)
 - **VM Setup & Dokploy configuration**: [docs/operations/02-SETUP-GUIDE.md](docs/operations/02-SETUP-GUIDE.md)
 
 ---

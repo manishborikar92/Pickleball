@@ -16,7 +16,7 @@
 | Dokploy | Server deployment & management | Free | https://dokploy.com |
 | Cloudflare | DNS, CDN, DDoS, R2 storage, frontend hosting | Free | https://www.cloudflare.com |
 | Meta Cloud API | WhatsApp messaging | Pay-per-use | https://developers.facebook.com/docs/whatsapp/cloud-api |
-| PhonePe PG | Payment gateway | Free (UPI promo) | https://developer.phonepe.com |
+| Razorpay | Payment gateway | Account pricing | [Razorpay Pricing](https://razorpay.com/pricing/) |
 
 > **Frontend note:** The frontend is hosted on **Cloudflare Pages** — not on the Hetzner server. This serves assets from Cloudflare's Indian edge nodes (Mumbai, Chennai), making the frontend near-instant for Indian users, while keeping the server fully dedicated to the API and database.
 
@@ -249,7 +249,6 @@ Set the build settings for the Next.js App Router frontend:
 1. Under **Environment Variables**, add the API base URL and other required variables:
    - `NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in`
    - `NEXT_PUBLIC_MAPTILER_KEY=<your_maptiler_api_key>`
-   - `NEXT_PUBLIC_PHONEPE_ENV=PRODUCTION`
 2. Click **Save and Deploy**
 
 ### 6.4 Connect Your Custom Domain
@@ -281,22 +280,9 @@ Set the build settings for the Next.js App Router frontend:
 
 ---
 
-## Step 8 — Set Up PhonePe Payment Gateway
+## Step 8 — Set up Razorpay
 
-**Link:** https://developer.phonepe.com
-**Cost:** ₹0 (UPI-only promotional offer)
-
-1. Go to https://developer.phonepe.com and register as a merchant
-2. Complete KYC with your GST / Udyam documents
-3. Get your **Merchant ID** and **API Key** from the dashboard
-4. Test in the sandbox environment before going live
-5. Add live credentials to Dokploy environment variables
-
-> **Docs:** https://developer.phonepe.com/v1/docs
-
-
-
----
+Follow the [Razorpay Test Mode setup](../integrations/04-RAZORPAY-TEST-SETUP.md) on a non-production environment. Configure the private API environment and the HTTPS webhook for each Razorpay mode separately. See the [payment integration](../integrations/02-PAYMENT-INTEGRATION.md) for signing, refunds, and recovery.
 
 ## Environment Variables Checklist
 
@@ -326,9 +312,10 @@ R2_SECRET_ACCESS_KEY=
 R2_BUCKET_NAME=baseline-arena-uploads
 R2_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com
 
-# PhonePe
-PHONEPE_MERCHANT_ID=
-PHONEPE_API_KEY=
+# Razorpay
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
 
 # App
 NODE_ENV=production
@@ -339,7 +326,6 @@ PORT=3000
 ```
 NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in
 NEXT_PUBLIC_MAPTILER_KEY=your_maptiler_api_key_here
-NEXT_PUBLIC_PHONEPE_ENV=PRODUCTION
 ```
 
 ---
@@ -382,6 +368,4 @@ NEXT_PUBLIC_PHONEPE_ENV=PRODUCTION
 **Payments & Messaging**
 - [ ] Meta Business Verification completed
 - [ ] WhatsApp Cloud API phone number added and billing configured
-- [ ] PhonePe merchant account approved (KYC done)
-
-
+- [ ] Razorpay merchant account approved and Test Mode verification recorded

@@ -100,6 +100,13 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
                 <span className="text-xs font-bold text-foreground text-right">{timeSlot}</span>
               </div>
 
+              {booking.accessPin && (
+                <div className="flex items-center justify-between border-b border-line/40 pb-3">
+                  <span className="text-xs font-semibold text-muted sm:text-sm">Court access PIN</span>
+                  <span className="font-mono font-semibold text-foreground select-all">{booking.accessPin}</span>
+                </div>
+              )}
+
               {receipt && (
                 <div className="bg-surface-soft/40 p-4 rounded-xl space-y-2 text-xs sm:text-sm">
                   {receipt.creditsApplied > 0 && (

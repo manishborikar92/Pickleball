@@ -36,10 +36,8 @@ import {
   normalizeBookingDetailResponse,
   normalizeHoldResponse,
   normalizePaymentInitiationResponse,
-  normalizePaymentVerifyResponse,
 } from "../src/lib/normalizers.js";
 import { createBookingHold, confirmHeldBooking, runCheckout } from "../src/lib/services/checkout.js";
-import { isLikelyMerchantOrderId, resolvePaymentRedirectPath } from "../src/lib/services/paymentRedirect.js";
 
 test("role permissions are permission-key based and expandable", () => {
   assert.equal(hasPermission("manager", "edit_pricing"), true);
@@ -222,8 +220,8 @@ test("getLatestPayment returns the most recent payment by createdAt", () => {
 
   const booking = {
     payments: [
-      { id: "p1", status: "failed", merchantOrderId: "PP-1", createdAt: "2026-06-29T10:00:00.000Z" },
-      { id: "p2", status: "initiated", merchantOrderId: "PP-2", createdAt: "2026-06-29T10:05:00.000Z" },
+      { id: "p1", status: "failed", createdAt: "2026-06-29T10:00:00.000Z" },
+      { id: "p2", status: "initiated", createdAt: "2026-06-29T10:05:00.000Z" },
     ],
   };
   // Latest by createdAt wins regardless of array order.
@@ -544,19 +542,22 @@ test("normalizeHoldResponse maps snake_case hold fields to camelCase (ME-2)", ()
   assert.equal(hold.sessionDurationMins, 120);
 });
 
-test("normalizePaymentInitiationResponse discriminates confirmed vs redirect (ME-2/HI-13)", () => {
+test("normalizePaymentInitiationResponse discriminates confirmed vs checkout (ME-2/HI-13)", () => {
   assert.equal(normalizePaymentInitiationResponse({ type: "wallet_only", booking_id: "b" }).kind, "confirmed");
   assert.equal(normalizePaymentInitiationResponse({ type: "already_confirmed", booking_id: "b" }).kind, "confirmed");
 
-  const redirect = normalizePaymentInitiationResponse({
-    type: "phonepe",
+  const checkout = normalizePaymentInitiationResponse({
+    type: "razorpay",
     booking_id: "b",
-    merchant_order_id: "PP-9",
-    redirect_url: "https://mercury.phonepe.com/pay/xyz",
+    razorpay_order_id: "order_9",
+    key_id: "rzp_test_example", payment_id: "p", amount_minor: 10000, currency: "INR",
   });
-  assert.equal(redirect.kind, "redirect");
-  assert.equal(redirect.merchantOrderId, "PP-9");
-  assert.equal(redirect.redirectUrl, "https://mercury.phonepe.com/pay/xyz");
+  assert.equal(checkout.kind, "checkout");
+  assert.equal(checkout.orderId, "order_9");
+  assert.equal(checkout.amountMinor, 10000);
+  assert.equal(normalizePaymentInitiationResponse({type:"order_pending"}).kind, "order_pending");
+  assert.equal(normalizePaymentInitiationResponse({type:"payment_pending"}).kind, "payment_pending");
+  assert.equal(normalizePaymentInitiationResponse({type:"razorpay"}).kind, "error");
 });
 
 test("createBookingHold resolves the normalized hold with bookingId and expiresAt (hold-first)", async () => {
@@ -581,7 +582,7 @@ test("createBookingHold throws hold_failed when the hold has no bookingId", asyn
       { createHold: async () => ({ bookingId: null }) },
       { selection: {} },
     ),
-    /Could not create booking hold/,
+    /Could not restore the booking hold/,
   );
 });
 
@@ -591,14 +592,14 @@ test("createBookingHold throws hold_failed when expiresAt is missing or invalid"
       { createHold: async () => ({ bookingId: "bk-1", expiresAt: "" }) },
       { selection: {} },
     ),
-    /missing its expiry time/,
+    /Could not restore the booking hold/,
   );
   await assert.rejects(
     () => createBookingHold(
       { createHold: async () => ({ bookingId: "bk-1", expiresAt: "not-a-date" }) },
       { selection: {} },
     ),
-    /missing its expiry time/,
+    /Could not restore the booking hold/,
   );
 });
 
@@ -616,18 +617,17 @@ test("confirmHeldBooking returns a confirmed result for a wallet-only payment (H
   assert.deepEqual(calls, [["waiver", "bk-1"], ["pay", "bk-1", { useWalletCredits: true }]]);
 });
 
-test("confirmHeldBooking returns a redirect result for a gateway payment (HI-13)", async () => {
+test("confirmHeldBooking returns Checkout details for a gateway payment (HI-13)", async () => {
   const result = await confirmHeldBooking(
     {
       acceptWaiver: async () => {},
-      initiatePayment: async () => ({ kind: "redirect", redirectUrl: "https://pay", merchantOrderId: "PP-2" }),
+      initiatePayment: async () => ({ kind: "checkout", orderId: "order_Example" }),
     },
     { bookingId: "bk-2" },
   );
-  assert.equal(result.kind, "redirect");
+  assert.equal(result.kind, "checkout");
   assert.equal(result.bookingId, "bk-2");
-  assert.equal(result.redirectUrl, "https://pay");
-  assert.equal(result.merchantOrderId, "PP-2");
+  assert.equal(result.orderId, "order_Example");
 });
 
 test("confirmHeldBooking rejects without a bookingId and never calls the backend", async () => {
@@ -650,11 +650,11 @@ test("confirmHeldBooking throws payment_init_failed when initiation returns neit
     () => confirmHeldBooking(
       {
         acceptWaiver: async () => {},
-        initiatePayment: async () => ({ kind: "redirect", redirectUrl: "" }),
+        initiatePayment: async () => ({ kind: "error" }),
       },
       { bookingId: "bk-3" },
     ),
-    /Payment could not be initiated/,
+    /Payment could not be started/,
   );
 });
 
@@ -669,16 +669,16 @@ test("runCheckout commits hold → waiver → pay in order and threads expiresAt
       acceptWaiver: async (id) => { calls.push(["waiver", id]); },
       initiatePayment: async (id, opts) => {
         calls.push(["pay", id, opts]);
-        return { kind: "redirect", redirectUrl: "https://pay", merchantOrderId: "PP-9" };
+        return { kind: "checkout", orderId: "order_Example" };
       },
     },
     { selection: { venue_id: "v" }, useWalletCredits: true },
   );
   assert.deepEqual(calls.map((c) => c[0]), ["hold", "waiver", "pay"]);
-  assert.equal(result.kind, "redirect");
+  assert.equal(result.kind, "checkout");
   assert.equal(result.bookingId, "bk-9");
   assert.equal(result.expiresAt, "2026-07-19T10:10:00.000Z"); // starts the payment-window countdown
-  assert.equal(result.redirectUrl, "https://pay");
+  assert.equal(result.orderId, "order_Example");
 });
 
 test("runCheckout returns a confirmed result with expiresAt for wallet-only payments", async () => {
@@ -706,7 +706,7 @@ test("runCheckout stops at a failed hold — waiver and payment are never called
       },
       { selection: {} },
     ),
-    /Could not create booking hold/,
+    /Could not restore the booking hold/,
   );
   assert.deepEqual(calls, []);
 });
@@ -1076,79 +1076,20 @@ test("formatCountdown renders m:ss with zero-padded seconds", () => {
   assert.equal(formatCountdown(NaN), "0:00");
 });
 
-test("isLikelyMerchantOrderId accepts provider-shaped ids and rejects junk", () => {
-  // Real provider shapes: PhonePe (PP-<hex>) and sandbox (SANDBOX-<uuid>).
-  assert.equal(isLikelyMerchantOrderId("PP-44444444444444444444"), true);
-  assert.equal(isLikelyMerchantOrderId("SANDBOX-44444444-4444-4444-8444-444444444444"), true);
-  // Too short, empty, wrong type, or unsafe characters.
-  assert.equal(isLikelyMerchantOrderId("PP-1"), false);
-  assert.equal(isLikelyMerchantOrderId(""), false);
-  assert.equal(isLikelyMerchantOrderId(null), false);
-  assert.equal(isLikelyMerchantOrderId(undefined), false);
-  assert.equal(isLikelyMerchantOrderId(42), false);
-  assert.equal(isLikelyMerchantOrderId("PP-abc?def=ghi"), false);
-  assert.equal(isLikelyMerchantOrderId("../../../etc/passwd"), false);
-  assert.equal(isLikelyMerchantOrderId(`PP-${"a".repeat(300)}`), false);
+test("keeps the committed hold when initiating Razorpay checkout times out", async () => {
+  const expiresAt = "2026-07-19T10:10:00.000Z";
+  const result = await runCheckout({
+    createHold: async () => ({ bookingId: "bk-1", expiresAt }),
+    acceptWaiver: async () => {},
+    initiatePayment: async () => { throw Error("temporarily unreachable"); },
+  }, { selection: {} });
+  assert.equal(result.kind, "error");
+  assert.equal(result.bookingId, "bk-1");
+  assert.equal(result.expiresAt, expiresAt);
 });
 
-test("resolvePaymentRedirectPath lands every verified order on the unified booking page", () => {
-  // COMPLETED, FAILED, and PENDING all resolve to /booking/[bookingId] — the
-  // unified page renders confirmation, failure + retry, or polling itself.
-  for (const state of ["COMPLETED", "FAILED", "PENDING", "UNKNOWN"]) {
-    const path = resolvePaymentRedirectPath({ ok: true, data: { bookingId: "booking-1", state } });
-    assert.equal(path, "/booking/booking-1");
-  }
-});
-
-test("resolvePaymentRedirectPath maps failures to whitelisted error destinations", () => {
-  assert.equal(
-    resolvePaymentRedirectPath({ ok: false, error: { code: "bad_request" } }),
-    "/booking/error?type=missing_order_id",
-  );
-  assert.equal(
-    resolvePaymentRedirectPath({ ok: false, error: { code: "not_found" } }),
-    "/booking/error?type=notFound",
-  );
-  assert.equal(
-    resolvePaymentRedirectPath({ ok: false, error: { code: "server_error" } }),
-    "/booking/error?type=api_failure",
-  );
-  // Defensive: a success without a bookingId can't be routed to a booking.
-  assert.equal(
-    resolvePaymentRedirectPath({ ok: true, data: { bookingId: "" } }),
-    "/booking/error?type=api_failure",
-  );
-  assert.equal(resolvePaymentRedirectPath(null), "/booking/error?type=api_failure");
-});
-
-test("resolvePaymentRedirectPath never reflects unsafe booking ids into the path", () => {
-  // The bookingId comes from our own backend, but encode defensively anyway.
-  const path = resolvePaymentRedirectPath({ ok: true, data: { bookingId: "a/b?c" } });
-  assert.equal(path, "/booking/a%2Fb%3Fc");
-});
-
-test("normalizePaymentVerifyResponse maps the verify payload to camelCase", () => {
-  const normalized = normalizePaymentVerifyResponse({
-    merchant_order_id: "PP-abc123",
-    booking_id: "booking-9",
-    booking_status: "confirmed",
-    payment_status: "success",
-    state: "COMPLETED",
-  });
-  assert.deepEqual(normalized, {
-    merchantOrderId: "PP-abc123",
-    bookingId: "booking-9",
-    bookingStatus: "confirmed",
-    paymentStatus: "success",
-    state: "COMPLETED",
-  });
-
-  // PENDING responses omit statuses; UNKNOWN is the defensive default state.
-  assert.deepEqual(normalizePaymentVerifyResponse({}), {
-    merchantOrderId: "",
-    bookingId: "",
-    bookingStatus: "",
-    paymentStatus: "",
-    state: "UNKNOWN",
-  });
+test("leaves the Razorpay minimum payable when only part of a booking can use credits", () => {
+  const split = getCheckoutBreakdown({totalAmount: 500}, 499.75);
+  assert.equal(split.walletApplied, 499);
+  assert.equal(split.amountPayable, 1);
 });

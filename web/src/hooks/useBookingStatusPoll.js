@@ -1,82 +1,49 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useEffectEvent } from "react";
 import { getBookingStatusAction } from "@/lib/actions/booking";
 import { getLatestPayment } from "@/lib/bookingEngine";
 
-/**
- * Client-side hook to poll for the booking status.
- * Polling is active only while the status remains "pending_payment".
- * Once resolved, it triggers the callback to refresh the page.
- *
- * @param {Object}   params
- * @param {string}   params.bookingId - Booking UUID.
- * @param {string}   params.initialStatus - Initial database booking status.
- * @param {Function} params.onComplete - Callback executed when the status transitions from "pending_payment".
- * @param {number}   [params.intervalMs=4000] - Polling interval.
- * @param {number}   [params.maxPolls=15] - Maximum number of polls before timeout.
- */
-export function useBookingStatusPoll({
-  bookingId,
-  initialStatus,
-  onComplete,
-  intervalMs = 4000,
-  maxPolls = 15,
-}) {
-  const [status, setStatus] = useState(initialStatus);
-  const pollCountRef = useRef(0);
-  const [error, setError] = useState(null);
-  
-  // Track onComplete via ref to prevent effect resets if function identity changes
-  const onCompleteRef = useRef(onComplete);
-  useEffect(() => {
-    onCompleteRef.current = onComplete;
-  }, [onComplete]);
+export function useBookingStatusPoll({ bookingId, onComplete, showFailed = false, maxPolls = 15 }) {
+  const [message, setMessage] = useState("");
+  const [cycle, setCycle] = useState(0);
+  const complete = useEffectEvent(onComplete);
 
   useEffect(() => {
-    if (status !== "pending_payment") {
-      return;
+    let stopped = false;
+    let timer;
+    let polls = 0;
+
+    async function poll() {
+      polls += 1;
+      const result = await getBookingStatusAction(bookingId).catch(() => null);
+      if (stopped) return;
+      if (result?.ok) {
+        const booking = result.data;
+        const payment = getLatestPayment(booking);
+        if (booking.status !== "pending_payment" || (showFailed && (payment?.status === "failed" || payment?.lastAttemptFailed))
+          || (booking.expiresAt && new Date(booking.expiresAt).getTime() <= Date.now())) {
+          complete();
+          return;
+        }
+      } else if ([400, 401, 403, 404].includes(result?.error?.status)) {
+        setMessage("We couldn't verify this payment. Please check your bookings.");
+        return;
+      }
+
+      if (polls >= maxPolls) {
+        setMessage("We’re still waiting for payment confirmation. You can check again or return to your bookings.");
+        return;
+      }
+      timer = setTimeout(poll, Math.min(8000, 2200 + polls * 500));
     }
 
-    const intervalId = setInterval(async () => {
-      if (pollCountRef.current >= maxPolls) {
-        clearInterval(intervalId);
-        setStatus("expired");
-        setError("Payment verification timed out. If you have completed the payment, it will reflect on your dashboard shortly.");
-        if (onCompleteRef.current) onCompleteRef.current("expired");
-        return;
-      }
+    timer = setTimeout(poll, cycle ? 0 : 2000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [bookingId, cycle, maxPolls, showFailed]);
 
-      pollCountRef.current += 1;
-      const res = await getBookingStatusAction(bookingId);
+  function refresh() {
+    setMessage("");
+    setCycle((current) => current + 1);
+  }
 
-      if (!res.ok) {
-        // A 4xx (auth/ownership/not-found) is terminal — stop and surface it
-        // rather than spinning until timeout (ME-7). Transient/5xx: keep polling.
-        if (res.error.status >= 400 && res.error.status < 500) {
-          clearInterval(intervalId);
-          setStatus("error");
-          setError("We couldn't verify this payment. Please check your bookings.");
-          if (onCompleteRef.current) onCompleteRef.current("error");
-        }
-        return;
-      }
-
-      const booking = res.data;
-
-      // Resolve when the booking leaves pending_payment, OR when the booking is
-      // still pending but its latest payment has failed (a failure keeps the
-      // booking in pending_payment, so status alone never signals it). In both
-      // cases the parent refreshes so the server resolver can render the right view.
-      const paymentFailed = getLatestPayment(booking)?.status === "failed";
-
-      if (booking && (booking.status !== "pending_payment" || paymentFailed)) {
-        clearInterval(intervalId);
-        setStatus(booking.status);
-        if (onCompleteRef.current) onCompleteRef.current(booking.status);
-      }
-    }, intervalMs);
-
-    return () => clearInterval(intervalId);
-  }, [bookingId, status, intervalMs, maxPolls]);
-
-  return { status, error };
+  return { message, refresh };
 }

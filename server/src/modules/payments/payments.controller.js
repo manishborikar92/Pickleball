@@ -1,37 +1,30 @@
+import { asyncHandler, BadRequestError } from '../../utils/api-error.js';
 import { ApiResponse } from '../../utils/api-response.js';
-import { asyncHandler } from '../../utils/api-error.js';
-
-const requestContext = (req) => ({
-  requestId: req.id,
-  ipAddress: req.ip,
-  userAgent: req.get('user-agent') || null,
-});
+import { uuid } from '../../validators/common.validator.js';
 
 export const createPaymentsController = ({ paymentsService }) => ({
   getPaymentStatus: asyncHandler(async (req, res) => {
-    const result = await paymentsService.getPaymentStatus({
-      userId: req.auth.subject,
-      merchantOrderId: req.validated.params.merchantOrderId,
-      requestContext: requestContext(req),
-    });
-    res.json(ApiResponse.success(result));
+    const status = await paymentsService.getPaymentStatus({ id: req.validated.params.paymentId, userId: req.auth.subject });
+    res.set('Cache-Control', 'no-store').json(ApiResponse.success(status));
   }),
-
-  refundPayment: asyncHandler(async (req, res) => {
-    const result = await paymentsService.refundPayment({
-      paymentId: req.validated.params.paymentId,
-      amount: req.validated.body.amount,
-      userId: req.auth.subject,
+  verifyPayment: asyncHandler(async (req, res) => {
+    const status = await paymentsService.verifyPayment({
+      id: req.validated.params.paymentId, userId: req.auth.subject, input: req.validated.body,
     });
-    res.json(ApiResponse.success(result, 'Refund initiated'));
+    res.status(status.payment_status === 'success' ? 200 : 202).json(ApiResponse.success(status));
   }),
-
-  retryRefund: asyncHandler(async (req, res) => {
-    const result = await paymentsService.retryRefund({
-      paymentId: req.validated.params.paymentId,
-      userId: req.auth.subject,
+  requestRefund: asyncHandler(async (req, res) => {
+    const requestKey = uuid.required().validate(req.get('Idempotency-Key'));
+    if (requestKey.error) throw new BadRequestError('Supply a UUID Idempotency-Key', { code: 'INVALID_IDEMPOTENCY_KEY' });
+    const result = await paymentsService.requestRefund({
+      ...req.validated.params, userId: req.auth.subject, requestKey: requestKey.value, input: req.validated.body,
     });
-    res.json(ApiResponse.success(result, 'Refund retry initiated'));
+    const { replay, ...refund } = result;
+    res.status(replay ? 200 : 202).json(ApiResponse.success(refund));
+    paymentsService.wake();
+  }),
+  getRefundStatus: asyncHandler(async (req, res) => {
+    const status = await paymentsService.getRefundStatus({ ...req.validated.params, userId: req.auth.subject });
+    res.set('Cache-Control', 'no-store').json(ApiResponse.success(status));
   }),
 });
-

@@ -9,7 +9,7 @@
 - Admin password authentication, venue-scoped invitations, activation, email recovery, and forced password change. Live Resend delivery requires configuration and an approved smoke test.
 - Customer onboarding through `POST /auth/onboarding`.
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
-- Booking availability, hold lock concurrency, waiver, PhonePe payment, wallet credits, reviews, and reward engine APIs.
+- Booking availability, hold lock concurrency, waiver, Razorpay payment, wallet credits, reviews, and reward engine APIs.
 - Venue-scoped operating hours, daily exceptions, cash walk-ins, administrative court blocks, and the admin bookings list.
 - In-process scheduler (`core/scheduler.js`) driving slot hold cleanup, payment reconciliation, reward expiry, and PostgreSQL outbox notification dispatch (T-24h/T-2h reminders, post-session review requests — ADR-011).
 - Admin settings UI (`/admin/settings`) with accessible notification toggles and recent activity log.
@@ -24,7 +24,7 @@
 - WhatsApp Business API production credentials, approved utility templates (`reminder_t24`, `reminder_t2h`, `review_request`), phone-number ID, and setting `NOTIFICATIONS_TRANSPORT_MODE=live` (~30 days out).
 - Production OTP delivery monitoring and alerting.
 - Verified Resend sender, secrets, scheduler, and an approved live delivery check for admin invitation and recovery email.
-- PhonePe production credentials and live merchant endpoint deployment.
+- Razorpay production credentials and live merchant endpoint deployment.
 - Cloudflare R2 credentials and storage provider implementation for court/review images.
 - Production deployment environment, secrets, domains, HTTPS, and backup/restore procedures.
 

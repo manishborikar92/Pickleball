@@ -52,7 +52,7 @@ export default function TermsPage() {
           </p>
           <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
             <li>
-              <strong>UPI Checkout:</strong> Payments are processed securely via the PhonePe payment gateway (UPI-only).
+              <strong>UPI Checkout:</strong> Payments are processed securely via the Razorpay payment gateway (UPI-only).
             </li>
             <li>
               <strong>Non-Refundable:</strong> All confirmed customer bookings are final and 100% non-refundable and non-reschedulable under any circumstances.

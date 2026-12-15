@@ -46,43 +46,17 @@ The customer self-service profile update (`PATCH /users/me`) and its `/dashboard
 * **User Impact:** High (Without a timer, users have no idea how much time they have to pay; slot hoarding or locking conflicts are hidden).
 * **Dependencies:** None.
 
-### Court Access PIN Display
-* **Current Status:** Completely Missing
-* **Documented in:** [02-BUSINESS-LOGIC.md](file:///c:/Users/manis/Projects/Pickleball/docs/product/02-BUSINESS-LOGIC.md) Section 5.2 Step 6, [03-UI-UX-SPECIFICATION.md](file:///c:/Users/manis/Projects/Pickleball/docs/product/03-UI-UX-SPECIFICATION.md) Section 2.5 ("Booking Confirmation Screen"), [schema.prisma](file:///c:/Users/manis/Projects/Pickleball/server/prisma/schema.prisma)
-* **Description:** 
-  The Prisma schema defines `accessPin String? @map("access_pin") @db.Char(4)` ([schema.prisma:451](file:///c:/Users/manis/Projects/Pickleball/server/prisma/schema.prisma#L451)). The UI/UX Specification notes that the booking confirmation card should display the "Court access PIN (if smart lock integration is active — future feature)." Currently, no pin generation exists on the backend, and `BookingDetailView.js` does not render this field.
-* **Missing Pieces:**
-  * Implement random 4-digit PIN generation upon payment confirmation in `bookings.service.js`.
-  * Update `BookingDetailView.js` to display the PIN for confirmed bookings.
-* **User Impact:** Low (Future smart lock integration blocker).
-* **Dependencies:** None.
+### Online Booking PIN Display
 
-### Payment Redirect Backend Exposure
-* **Current Status:** ✅ Implemented 2026-07-19
-* **Documented in:** [02-PAYMENT-INTEGRATION.md](file:///c:/Users/manis/Projects/Pickleball/docs/integrations/02-PAYMENT-INTEGRATION.md) Section 1.2 ("System Architecture") and Section 3.3 Steps 7–8, [02-API-SPECIFICATION.md](file:///c:/Users/manis/Projects/Pickleball/docs/specs/02-API-SPECIFICATION.md) Section 8
-* **Description:**
-  During checkout, the PhonePe payment provider formerly sent the customer's browser through a direct backend callback. That exposed the backend domain and port in the URL bar, showed a raw HTTP redirect, and created cross-origin routing complexity.
-* **Delivered:**
-  * PhonePe (and the sandbox provider) now configure `merchantUrls.redirectUrl` as `${FRONTEND_BASE_URL}/booking/redirect?orderId=${merchantOrderId}` — the customer's browser only ever sees the frontend domain (`phonepe-payment.provider.js`, `sandbox-payment.provider.js`). The iFrame `CONCLUDED` callback in `BookingClient` likewise navigates to the same-origin `/booking/redirect` route instead of the backend.
-  * The new `/booking/redirect` route (named for its role as the `redirectUrl` target, per official PhonePe terminology — "callback" is reserved for the S2S webhook) renders a themed "Confirming Your Payment" interstitial (`PaymentRedirectView`, fully prerendered static shell — the spinner paints instantly) and verifies the order through `verifyPaymentAction`. Verification runs Next-server-to-Express — an improvement over the proposed browser-side fetch: no CORS at all, and the backend origin never appears even in the browser's network log.
-  * A new public backend endpoint `GET /api/v1/payments/verify?orderId=...` (PhonePe's "Verify Payment Response" step) verifies with the PhonePe Order Status API and processes terminal states idempotently through the same pipeline as the webhook, returning JSON. It resolves the order against the database before any provider call (404 for junk input) and degrades to `state: "UNKNOWN"` with the booking reference when the gateway is unreachable, so the customer still lands on their booking.
-  * All verified orders — COMPLETED, FAILED, and PENDING — land on the unified `/booking/[bookingId]` page (confirmation, failure + retry, or polling from the payment ledger); `/booking/error?type=...` is reserved for unresolvable orders. The backend-hosted browser-redirect handler has been removed entirely — the verify endpoint is the only post-payment verification surface.
-* **User Impact:** High (Aesthetic discontinuity, security risk of leaking internal backend ports, and CORS verification friction).
-* **Dependencies:** None.
+Confirmed online bookings have a four-digit PIN. The online confirmation transaction stores it after a verified capture or internal wallet settlement, and the owner sees it in booking details. Smart-lock and door access remain deferred.
 
-### Unique `merchantOrderId` Generation on Payment Retry
-* **Current Status:** ✅ Implemented 2026-07-21
-* **Documented in:** [02-PAYMENT-INTEGRATION.md](file:///c:/Users/manis/Projects/Pickleball/docs/integrations/02-PAYMENT-INTEGRATION.md) Section 9.2 ("Retry Logic")
-* **Description:**
-  When a gateway payment fails or is cancelled, the payment record transitions to `failed` in the database while the underlying booking hold remains active (`pending_payment` state) for the duration of its 10-minute TTL. Clicking "Try Again" on the failure screen or resuming payment from the booking page invokes `POST /api/v1/bookings/:id/initiate-payment` to create a new gateway checkout order. The former booking-only ID would have made every retry use the same gateway order and PhonePe would reject it with HTTP 400.
-* **Delivered:**
-  * `generateMerchantOrderId` now produces `PP-<14-char-booking-prefix>-<16-hex-char-crypto-suffix>` (34 characters). The fresh 64-bit cryptographic suffix makes each gateway attempt distinct while remaining below PhonePe's 35-character maximum.
-  * The generated value is persisted in the unique `payments.merchant_order_id` column before it is returned to the client. `getPaymentWithBooking` resolves that exact ledger value for verification, webhooks, protected status polling, and reconciliation, so retry attempts cannot be confused.
-  * Unit coverage proves retry values differ, retain the traceable booking prefix, use PhonePe-safe characters, and fit the length limit.
-* **User Impact:** High (Prevents users from retrying payment when a gateway attempt fails or is cancelled).
-* **Dependencies:** None.
+### Checkout and Payment Verification
 
----
+Razorpay opens in a modal. The authenticated Server Action submits the Checkout signature, and the customer sees the result on the booking detail screen. The signed webhook and reconciliation recover missed Checkout callbacks.
+
+### Same-order Payment Retry
+
+Until the hold expires, an eligible retry uses the existing Razorpay order. A failed attempt leaves the order payable and the wallet reservation in place. Dismissing checkout lets the customer resume. The stable receipt and database claim prevent concurrent initialization from creating a second order.
 
 ## 3. Notifications
 
@@ -169,7 +143,7 @@ graph TD
         C1["Scheduled WhatsApp Reminders (T-24h/T-2h) — ✅ INFRA DONE (Meta pending)"]
         C2["Post-Session Review Requests — ✅ INFRA DONE (Meta pending)"]
         C4["Reward Engine (Scratch Cards) — ✅ DONE"]
-        C6["Court Access PIN Display"]
+        C6["Smart-lock and door access — deferred"]
     end
 
     A3 --> B2
@@ -180,8 +154,7 @@ graph TD
 
 1. **10-Minute Hold Countdown Timer & Hold Lock Timing** — ✅ Implemented 2026-07-19
    * *Rationale:* Essential to prevent users from attempting checkout on expired/taken slots, and coordinates client-server timing. Delivered as a hold-first checkout with a live countdown, sessionStorage-backed payment resume, and graceful expiry handling.
-2. **Unique `merchantOrderId` Generation on Payment Retry** — ✅ Implemented 2026-07-21
-   * *Rationale:* Prevents PhonePe API HTTP 400 rejection on payment retries by appending a unique attempt counter suffix to `merchantOrderId`.
+2. **Same-order payment retry** — preserves the active hold and reopens the same Razorpay order.
 3. **Admin account lifecycle** — Implemented and verified locally 2026-12-12. Venue super admins can invite and resend, and admins can activate, reset a password, and complete a required password change.
    * *Remaining:* Deploy the coordinated schema and server change, configure the verified Resend sender, and run the authorized live delivery check. See [ADR-013](../adrs/ADR-013-admin-account-lifecycle.md).
 
@@ -194,8 +167,7 @@ graph TD
    * *Rationale:* Greatly improves multi-court selection workflow efficiency. Delivered as an accent-border highlight (with legend and accessible labels) on slots open across all courts.
 2. **Prevention of Asymmetric Multi-Court Selections in UI** — ✅ Implemented 2026-07-19
    * *Rationale:* Prevents validation alerts on checkout submit by locking inputs earlier. Delivered via the mirrored session-range selection reducer with jump-fill and proactive session caps.
-3. **Payment Redirect Backend Exposure** â€” ✅ Implemented 2026-07-19
-   * *Rationale:* PhonePe now returns to the frontend `/booking/redirect` interstitial, which verifies server-to-server and never exposes the backend origin in the browser.
+3. **Razorpay Checkout and Payment Verification** — Core flows verified in Test Mode on 2026-12-15. See [Item 7.2](02-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#item-72-razorpay-payment-gateway) for remaining verification.
 
 ---
 
@@ -208,5 +180,4 @@ graph TD
    * *Rationale:* Automates review gathering. Shares the same outbox + dispatcher; sends only once the booking is `completed`, with the direct `/review/{bookingId}` link (ADR-011).
 3. **Reward Engine (Scratch Cards & Voucher Prizes)** — ✅ Implemented 2026-07-16
    * *Rationale:* Promotes engagement via post-booking gamification (scratch cards). Delivered with voucher-only prizes and staff-tracked redemption (ADR-010).
-4. **Court Access PIN Generation & Display**
-   * *Rationale:* Preparation for unmanned/smart lock court operations.
+4. **Smart-lock and Door Access Integration** — Deferred. PIN generation and display for confirmed online bookings are implemented.

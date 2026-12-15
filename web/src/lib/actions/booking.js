@@ -27,9 +27,7 @@ import {
   normalizePricePreviewResponse,
   normalizeHoldResponse,
   normalizePaymentInitiationResponse,
-  normalizePaymentVerifyResponse,
 } from "@/lib/normalizers";
-import { isLikelyMerchantOrderId } from "@/lib/services/paymentRedirect";
 import { bookingSelectionSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
 import { COOKIE_NAMES } from "@/config/auth.config";
@@ -141,9 +139,9 @@ function holdErrorMessage(error) {
  * review step leaves no server-side state. Returns a discriminated result the
  * client acts on; `expiresAt` (on success) starts the 10-minute payment window.
  *
- * @returns {Promise<{kind:"confirmed"|"redirect"|"conflict"|"error", ...}>}
+ * @returns {Promise<{kind:"confirmed"|"checkout"|"order_pending"|"payment_pending"|"conflict"|"error", ...}>}
  */
-export async function checkoutBookingAction(selection, { useWalletCredits = true } = {}) {
+export async function checkoutBookingAction(selection, { useWalletCredits = true, requestKey } = {}) {
   const parsed = bookingSelectionSchema.safeParse(selection);
   if (!parsed.success) {
     return { kind: "error", code: "bad_request", message: "Complete a valid court and time selection." };
@@ -161,7 +159,7 @@ export async function checkoutBookingAction(selection, { useWalletCredits = true
     return await runCheckout(
       {
         createHold: async (body) => {
-          const { payload } = await request("/api/v1/bookings/hold", { method: "POST", body });
+          const { payload } = await request("/api/v1/bookings/hold", { method: "POST", body, idempotencyKey: requestKey });
           return normalizeHoldResponse(payload.data);
         },
         acceptWaiver: async (bookingId) => {
@@ -199,7 +197,7 @@ export async function checkoutBookingAction(selection, { useWalletCredits = true
  * (HI-13). A 410 means the hold expired before the user paid — the client
  * releases its local state and returns to the grid.
  *
- * @returns {Promise<{kind:"confirmed"|"redirect"|"error", ...}>}
+ * @returns {Promise<{kind:"confirmed"|"checkout"|"order_pending"|"payment_pending"|"error", ...}>}
  */
 export async function confirmHeldBookingAction(bookingId, { useWalletCredits = true } = {}) {
   if (!bookingId) {
@@ -241,52 +239,28 @@ export async function confirmHeldBookingAction(bookingId, { useWalletCredits = t
   }
 }
 
-/**
- * Verifies a payment for the `/booking/redirect` page (PhonePe's "Verify
- * Payment Response" step, run when the gateway redirects the browser back).
- *
- * Calls the public backend verify endpoint server-side (the backend origin
- * never reaches the browser), which checks the order with the gateway's
- * Order Status API and processes terminal states idempotently. Deliberately
- * session-free: the gateway redirect must resolve even if the session lapsed
- * mid-payment, and the endpoint reveals nothing beyond the booking reference —
- * `/booking/[bookingId]` itself enforces session + ownership.
- *
- * Retries once on transport/5xx failures: the backend already degrades
- * gracefully (state UNKNOWN with the booking reference), so only an unreachable
- * backend surfaces here, and a deploy blip shouldn't strand a paying customer.
- *
- * @param {string} orderId - The gateway `merchantOrderId` from the redirect URL.
- * @returns {Promise<{ ok: true, data: { bookingId: string } } | { ok: false, error: object }>}
- */
-export async function verifyPaymentAction(orderId) {
-  const merchantOrderId = typeof orderId === "string" ? orderId.trim() : "";
-  if (!isLikelyMerchantOrderId(merchantOrderId)) {
-    return fail(null, { code: "bad_request", status: 400, message: "Missing or invalid payment reference." });
+export async function verifyPaymentAction(paymentId, proof) {
+  const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+  if (!uuid.test(paymentId || "") || !/^order_[A-Za-z0-9]{1,58}$/.test(proof?.razorpay_order_id || "")
+    || !/^pay_[A-Za-z0-9]{1,60}$/.test(proof?.razorpay_payment_id || "")
+    || !/^[a-f0-9]{64}$/i.test(proof?.razorpay_signature || "")) {
+    return fail(null, { code: "bad_request", status: 400, message: "Invalid payment reference." });
   }
-
-  const verify = async () => {
-    const { payload } = await apiRequest(
-      `/api/v1/payments/verify?orderId=${encodeURIComponent(merchantOrderId)}`,
-    );
-    const data = normalizePaymentVerifyResponse(payload.data);
-    if (data.bookingId) {
-      revalidatePath(`/booking/${data.bookingId}`);
-    }
-    return ok(data);
-  };
-
+  const session = await verifySession();
+  if (!session?.user) return fail(null, { code: "unauthorized", status: 401, message: "Sign in to view your booking." });
   try {
-    return await verify();
+    const tokens = await readTokens();
+    const { payload } = await apiRequest(`/api/v1/payments/${paymentId}/verify`, {
+      method: "POST", body: {
+        razorpay_order_id: proof.razorpay_order_id,
+        razorpay_payment_id: proof.razorpay_payment_id,
+        razorpay_signature: proof.razorpay_signature,
+      }, ...tokens, retryOnUnauthorized: true,
+    });
+    const bookingId = payload.data?.booking_id;
+    if (uuid.test(bookingId || "")) revalidatePath(`/booking/${bookingId}`);
+    return ok({ bookingStatus: payload.data?.booking_status });
   } catch (error) {
-    const retriable = !error?.status || error.status >= 500;
-    if (retriable) {
-      try {
-        return await verify();
-      } catch (retryError) {
-        return fail(retryError, { message: "Could not verify the payment right now." });
-      }
-    }
     return fail(error, { message: "Could not verify the payment right now." });
   }
 }
@@ -296,7 +270,7 @@ export async function verifyPaymentAction(orderId) {
  * a failed gateway payment). No new hold is created — the slot hold is still valid
  * within its TTL. Returns the same discriminated result as checkout.
  *
- * @returns {Promise<{kind:"confirmed"|"redirect"|"error", ...}>}
+ * @returns {Promise<{kind:"confirmed"|"checkout"|"order_pending"|"payment_pending"|"error", ...}>}
  */
 export async function retryPaymentAction(bookingId, { useWalletCredits = true } = {}) {
   if (!bookingId) {
@@ -316,20 +290,7 @@ export async function retryPaymentAction(bookingId, { useWalletCredits = true } 
       ...tokens,
       retryOnUnauthorized: true,
     });
-    const payment = normalizePaymentInitiationResponse(payload.data);
-
-    if (payment.kind === "confirmed") {
-      return { kind: "confirmed", bookingId };
-    }
-    if (payment.redirectUrl) {
-      return {
-        kind: "redirect",
-        bookingId,
-        merchantOrderId: payment.merchantOrderId,
-        redirectUrl: payment.redirectUrl,
-      };
-    }
-    return { kind: "error", code: "payment_init_failed", message: "Payment could not be initiated. Please try again." };
+    return normalizePaymentInitiationResponse(payload.data);
   } catch (error) {
     return { kind: "error", code: error?.code || "api_error", message: error?.message || "Could not restart the payment." };
   }

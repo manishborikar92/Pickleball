@@ -35,7 +35,7 @@ ALTER TABLE "reward_instances"
 
 -- Sweep support: the reward-instance expiry sweeper repeatedly scans for
 -- pending instances past their expiry. A partial index keeps that scan cheap
--- as revealed/expired rows accumulate (same pattern as payments_initiated_idx).
+-- as revealed/expired rows accumulate.
 CREATE INDEX "reward_instances_pending_expiry_idx"
 ON "reward_instances" ("expires_at")
 WHERE "status" = 'pending';

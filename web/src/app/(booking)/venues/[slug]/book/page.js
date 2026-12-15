@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import Script from "next/script";
 import { BookingClient } from "@/components/features/booking";
 import { getLiveVenue, getVenue } from "@/lib/dal/venues";
 import { getAvailabilitySnapshot } from "@/lib/dal/availability";
@@ -118,10 +117,6 @@ export default async function BookPage({ params, searchParams }) {
     },
   };
 
-  const phonePeSrc = process.env.NEXT_PUBLIC_PHONEPE_ENV === "PRODUCTION"
-    ? "https://mercury.phonepe.com/web/bundle/checkout.js"
-    : "https://mercury-uat.phonepe.com/web/bundle/checkout.js";
-
   return (
     <>
       <JsonLd data={locationSchema} />
@@ -137,7 +132,6 @@ export default async function BookPage({ params, searchParams }) {
           walletBalance={walletBalance}
         />
       </Suspense>
-      <Script src={phonePeSrc} strategy="lazyOnload" />
     </>
   );
 }

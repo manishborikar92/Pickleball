@@ -6,7 +6,7 @@ Approved
 ## Context
 The Pickleball court booking platform requires:
 1. **Concurrency Safety**: Preventing two players from booking the same court at the same time.
-2. **Payment Integration Flexibility**: Developing and testing the system locally without live payment gateway accounts (PhonePe) while making it simple to switch later.
+2. **Payment integrity** with a single online provider and recoverable order, capture, and refund operations.
 3. **Compliance Logging**: Keeping durable audit records of user waiver acceptances.
 
 ## Decision
@@ -22,13 +22,13 @@ This constraint is evaluated atomically in database transactions at hold time. C
 
 [ADR-014](ADR-014-admin-calendar-consistency.md) adds interval exclusion for shifted overlaps and short row locks for calendar revalidation and booking state changes.
 
-### 2. Payment Gateway Abstraction
-To keep the booking logic decoupled from PhonePe-specific SDKs/APIs, we implement a payment provider interface:
-- `createPaymentOrder({ booking, amount, currency })`
-- `getPaymentStatus({ merchantOrderId })`
-- `normalizeWebhookEvent({ headers, body })`
+### 2. Razorpay Standard Checkout
 
-A `sandbox` provider implements this interface, logging callbacks and facilitating mock checkout redirects for local testing and CI runs.
+The API uses the Razorpay REST endpoints and initiates one order per booking from the stored price and wallet reservation. A stable receipt and database lease make concurrent initiation and uncertain responses recoverable. The web app opens Razorpay Standard Checkout in a modal, then an authenticated Server Action forwards the signed response. Checkout uses the API key secret. The webhook uses the independent secret and the raw request body.
+
+A durable webhook event record and a shared capture transaction support repeat delivery and reconciliation. The booking lock protects the transition to confirmed, which also generates the access PIN, issues rewards, and schedules notifications. Expired holds release reserved credits and any later unapplied capture enters the refund ledger.
+
+Options considered were the official Node SDK, direct REST with the existing fetch runtime, and a hosted redirect. Direct REST keeps the documented order and refund operations in a small client. Standard Checkout handles payment entry in the provider UI. See the [payment integration](../integrations/02-PAYMENT-INTEGRATION.md) for API and recovery decisions.
 
 ### 3. Compliance and Waiver Logging
 To satisfy legal waiver evidence requirements, we store signing logs directly in the target `Booking` model fields (`waiverAccepted`, `waiverAcceptedAt`, `waiverIpAddress`) rather than implementing a separate, heavy database audit logging module or audit event store.
@@ -39,5 +39,5 @@ The `pending_payment` status represents both a hold and a pending transaction. T
 ## Consequences
 - **Robust Concurrency**: Database constraints serve as the final, absolute guard against double-bookings.
 - **Improved Performance**: Database unique index lookups are significantly faster and consume fewer connection resources than application-managed locking states.
-- **Gateway Isolation**: Live payment gateways (PhonePe) can be plugged in without changing the core bookings service.
+- **Gateway boundary**. The Razorpay REST client maintains authentication and API shape independently of booking transactions.
 - **Simplified Auditing**: Waiver compliance audits require only simple queries on the `bookings` table.

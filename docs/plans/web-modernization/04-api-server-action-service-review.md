@@ -41,7 +41,7 @@ This is the dedicated review the brief requires. It (1) explains the current arc
 
 - **Booking page read:** `book/page.js:27` → `api.js:getVenue` (re-throws) → `getVenueBySlugAction` → `apiRequest` → backend; then `api.js:getAvailability` (sequential) → action → apiRequest. `generateMetadata` independently calls `getVenue` again (double fetch, no dedupe).
 - **Availability re-fetch (client):** `BookingClient.js:75` calls `getVenueAvailabilityAction` **directly** (bypassing `api.js`).
-- **Checkout (client):** `BookingClient.js:283-303` calls hold → waiver → initiate-payment in sequence, then branches on `payment.type`/`redirect_url` to drive PhonePe. **The transaction lives in the client.**
+- **Checkout (client):** `BookingClient.js` invokes the checkout Server Action for hold, waiver, and initiation. The result opens Razorpay Standard Checkout or displays the committed booking state.
 - **Booking status (server):** `booking/[bookingId]/page.js:16` → `resolveBookingResult` → `await import("./api.js")` → `getBookingById` (re-throws) → action → apiRequest; the resolver catches and **string-matches** the thrown message to reconstruct status.
 - **Poll (client):** `useBookingStatusPoll.js:49` → `api.js:getBookingById` (throws; swallowed).
 

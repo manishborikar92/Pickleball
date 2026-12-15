@@ -4,7 +4,7 @@
 Approved (2026-07-31)
 
 ## Context
-When customers navigate the booking flow (`/venues/[slug]/book`), selecting a date, court(s), slot time range, or applying a coupon, refreshing the browser (F5), returning from a payment gateway redirect, or experiencing a browser crash previously reset all transient selections.
+When customers navigate the booking flow (`/venues/[slug]/book`), selecting a date, court(s), slot time range, or applying a coupon, refreshing the browser (F5), dismissing payment checkout, or experiencing a browser crash previously reset all transient selections.
 
 We evaluated several state persistence mechanisms:
 1. **Pure URL Search Parameters**: Storing all state (`?date=...&courts=...&start=...&end=...&coupon=...`) in the URL. While highly shareable, this clutters the URL, exposes promotional coupon codes in shared links, and risks slot contention if a shared link contains stale slot selections.
@@ -28,14 +28,14 @@ We adopted the **Hybrid Persistence Architecture**:
 
 3. **Active Payment Hold via `sessionStorage` (`pb:hold:${venueId}`)**:
    - Active 10-minute slot holds persist under `pb:hold:${venueId}`.
-   - Restores the 10-minute `useCountdown` timer and gateway resume snapshot across page reloads and payment gateway returns.
+   - Restores the 10-minute `useCountdown` timer and gateway resume snapshot across page reloads and checkout dismissal.
    - Re-verifies hold status asynchronously with the backend (`getBookingStatusAction`) on client mount.
 
 4. **Transient UI State (In-Memory Only)**:
    - Modals, dialogs, toast alerts, loading spinners, and error messages remain strictly in React component state.
 
 ## Consequences
-- **User Experience**: Users can refresh the page, return from payment gateways, or bookmark specific dates without losing their selection or facing broken state.
+- **User Experience**: Users can refresh the page, resume payment checkout, or bookmark specific dates without losing their selection or facing broken state.
 - **Privacy & Security**: Promotional coupon codes and payment hold UUIDs remain private in `sessionStorage` and are not leaked into shareable URLs.
 - **Multi-Tab Isolation**: `sessionStorage` guarantees that separate tabs browsing different dates or venues operate independently without state collisions.
 - **Server Component Compatibility**: Next.js 16 App Router Server Components pre-fetch availability for requested URL dates cleanly during SSR.

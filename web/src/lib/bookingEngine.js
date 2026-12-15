@@ -373,8 +373,11 @@ export function getCheckoutBreakdown(quote = {}, walletBalance = 0) {
   const tax = Number(taxAmount || 0);
   // Clamp the balance so bad data can't credit more than the order total or push
   // the UPI amount negative (same guard as getPaymentReceiptDetails, LO-2).
-  const walletApplied = Math.min(Math.max(0, Number(walletBalance || 0)), total);
-  const amountPayable = Math.max(0, total - walletApplied);
+  const totalPaise = Math.round(total * 100);
+  const walletPaise = Math.min(Math.max(0, Math.round(Number(walletBalance || 0) * 100)), totalPaise);
+  const appliedPaise = walletPaise === totalPaise ? walletPaise : Math.max(0, Math.min(walletPaise, totalPaise - 100));
+  const walletApplied = appliedPaise / 100;
+  const amountPayable = (totalPaise - appliedPaise) / 100;
 
   return {
     subtotal: Number(subtotal || 0),

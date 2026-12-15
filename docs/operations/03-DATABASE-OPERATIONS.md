@@ -131,6 +131,10 @@ Take a verified backup and stop older API instances before applying this migrati
 
 Migration validation uses a disposable PostgreSQL database. The new upgrade test applies the prior migrations to an isolated test schema, checks both preflight failures, and verifies credential preservation and selective revocation. Restore the backup with the matching API version if a schema rollback is necessary.
 
+### Razorpay pre-launch baseline
+
+Apply the current migration chain to a new database. The earlier local development database contains test bookings, wallet entries, and prior-provider payment and refund history. Retain that database intact as the historical development copy. Its test records are excluded from the fresh Razorpay database and from deployment. Use the current migration chain and seed data for the new local environment. Run the migration command only against the new target so the earlier Prisma migration history and original payment references stay intact.
+
 ### Admin booking calendar migration
 
 `20261213120000_admin_booking_calendar` adds the `cash` gateway enum value, admin booking creator and replay metadata, and the partial `booking_slots_no_overlap` GiST exclusion constraint. Existing booking records retain their IDs, times, and amounts. Schedule and exception rows retain their existing structure.
@@ -210,7 +214,7 @@ In September 2026, the application database was fully migrated from Supabase (`a
    - **27 Base Tables**: Exact row counts verified across all application entities.
    - **18 Enums**: All enum labels and sort orders validated.
    - **283 Total Constraints**: 27 Primary Keys, 43 Foreign Keys, 21 Check Constraints, and 192 Not Null constraints.
-   - **83 Indexes**: Including 7 partial indexes (`booking_slots_no_double_book`, `payments_one_initiated_payment_per_booking`, `active_refresh_tokens_session_idx`, `admin_credentials_pending_activation_idx`, `payments_initiated_idx`, `reward_instances_pending_expiry_idx`, `users_onboarding_incomplete_idx`).
+   - **83 Indexes**: Including 7 partial indexes supporting slot reservations, payment attempts, refresh tokens, admin activation, reward expiry, and incomplete onboarding.
    - **11 Prisma Migrations**: Synchronized with `_prisma_migrations`.
 4. **Backup Preservation**: Validated export archives (`supabase_public_backup.dump` and `supabase_public_backup.sql`) were relocated to safe long-term host storage (`C:\Users\manis\Backups\Pickleball\`).
 
@@ -252,11 +256,8 @@ Coolify Host VM
 4. **Coolify Automated Backups**:
    - Enable Coolify's native PostgreSQL backup feature (under Database Settings → Backups).
    - Configure recurring snapshots (e.g., daily at 02:00 UTC) with S3 or local disk storage retention. Do not rely solely on Docker volume persistence.
-5. **Initial Data Seeding**:
-   - Restore the verified SQL backup into the Coolify PostgreSQL instance using the internal CLI or temporary SSH tunnel:
-     ```bash
-     cat backup.sql | docker exec -i <coolify-postgres-container-id> psql -v ON_ERROR_STOP=1 -U <COOLIFY_PG_USER> -d <COOLIFY_PG_DB>
-     ```
+5. **Initial Database Setup**:
+   - Start the pre-launch Razorpay deployment with an empty database. Apply the current migrations and populate the site with approved production seed data. Keep the historical development backup separate.
 6. **Deployment Command**:
    - Set the application pre-deploy command to run migrations automatically:
      ```bash

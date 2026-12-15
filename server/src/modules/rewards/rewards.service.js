@@ -112,7 +112,7 @@ const serializeMechanism = (mechanism) => ({
  * Issuance runs inside the booking-confirmation transaction (spec §12.2): a
  * booking is never confirmed without its instances, and a rolled-back
  * confirmation never leaves orphaned instances. Duplicate trigger signals
- * (webhook redelivery, redirect + webhook races) are absorbed by the
+ * (webhook redelivery and competing Checkout verification) are absorbed by the
  * UNIQUE (booking_id, mechanism_id) constraint.
  */
 export const createRewardIssuanceService = ({

@@ -1,18 +1,11 @@
-import { Router } from 'express';
-
+import express from 'express';
 import { createWebhookController } from './webhook.controller.js';
 
-/**
- * Webhook routes — mounted at /api/v1/payments/webhooks.
- *
- * No authentication middleware (webhook auth is handled in controller via SHA256).
- * Body is standard JSON parsed by Express's built-in json() middleware.
- */
-export const createPaymentsWebhookRouter = ({ bookingsService, reconciliationService, config } = {}) => {
-  const router = Router();
-  const controller = createWebhookController({ bookingsService, reconciliationService, config });
+export const RAZORPAY_WEBHOOK_PATH = '/payments/webhooks/razorpay';
 
-  router.post('/phonepe', controller.handleWebhook);
-
+export function createPaymentsWebhookRouter({ paymentsService, secret }) {
+  const router = express.Router();
+  router.post(RAZORPAY_WEBHOOK_PATH, express.raw({ type: 'application/json', limit: '256kb', inflate: false }),
+    createWebhookController({ paymentsService, secret }));
   return router;
-};
+}

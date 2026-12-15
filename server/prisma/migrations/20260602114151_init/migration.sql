@@ -26,10 +26,10 @@ CREATE TYPE "BookingStatus" AS ENUM ('pending_payment', 'confirmed', 'expired', 
 CREATE TYPE "BookingType" AS ENUM ('online', 'walk_in', 'admin_block');
 
 -- CreateEnum
-CREATE TYPE "PaymentGateway" AS ENUM ('phonepe', 'wallet');
+CREATE TYPE "PaymentGateway" AS ENUM ('razorpay', 'wallet');
 
 -- CreateEnum
-CREATE TYPE "PaymentStatus" AS ENUM ('initiated', 'success', 'failed', 'refund_pending', 'refunded', 'refund_failed');
+CREATE TYPE "PaymentStatus" AS ENUM ('order_pending', 'initiated', 'success', 'failed');
 
 -- CreateEnum
 CREATE TYPE "WalletTransactionType" AS ENUM ('credit_issued', 'credit_redeemed');
@@ -349,22 +349,20 @@ CREATE TABLE "booking_slots" (
 CREATE TABLE "payments" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "booking_id" UUID NOT NULL,
-    "gateway" "PaymentGateway" NOT NULL DEFAULT 'phonepe',
-    "merchant_order_id" VARCHAR(255),
-    "gateway_order_id" VARCHAR(255),
-    "gateway_payment_id" VARCHAR(255),
-    "upi_vpa" VARCHAR(255),
+    "gateway" "PaymentGateway" NOT NULL,
     "payment_mode" VARCHAR(30),
     "amount" DECIMAL(10,2) NOT NULL,
     "currency" CHAR(3) NOT NULL DEFAULT 'INR',
-    "status" "PaymentStatus" NOT NULL DEFAULT 'initiated',
-    "webhook_received_at" TIMESTAMPTZ(6),
-    "idempotency_key" VARCHAR(255),
-    "merchant_refund_id" VARCHAR(255),
-    "refund_amount" DECIMAL(10,2),
-    "refund_initiated_at" TIMESTAMPTZ(6),
-    "refund_completed_at" TIMESTAMPTZ(6),
-    "raw_webhook_payload" JSONB,
+    "status" "PaymentStatus" NOT NULL,
+    "receipt" VARCHAR(40),
+    "razorpay_order_id" VARCHAR(64),
+    "razorpay_payment_id" VARCHAR(64),
+    "razorpay_signature" CHAR(64),
+    "last_failure_at" TIMESTAMPTZ(6),
+    "captured_at" TIMESTAMPTZ(6),
+    "applied_at" TIMESTAMPTZ(6),
+    "next_attempt_at" TIMESTAMPTZ(6),
+    "lease_until" TIMESTAMPTZ(6),
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(6) NOT NULL,
 
@@ -537,13 +535,13 @@ CREATE INDEX "booking_slots_booking_id_idx" ON "booking_slots"("booking_id");
 CREATE INDEX "booking_slots_court_id_slot_date_idx" ON "booking_slots"("court_id", "slot_date");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "payments_merchant_order_id_key" ON "payments"("merchant_order_id");
+CREATE UNIQUE INDEX "payments_receipt_key" ON "payments"("receipt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "payments_idempotency_key_key" ON "payments"("idempotency_key");
+CREATE UNIQUE INDEX "payments_razorpay_order_id_key" ON "payments"("razorpay_order_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "payments_merchant_refund_id_key" ON "payments"("merchant_refund_id");
+CREATE UNIQUE INDEX "payments_razorpay_payment_id_key" ON "payments"("razorpay_payment_id");
 
 -- CreateIndex
 CREATE INDEX "payments_booking_id_idx" ON "payments"("booking_id");

@@ -153,6 +153,7 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
     expiresAt: booking.expires_at,
     waiverAccepted: Boolean(booking.waiver_accepted),
     waiverAcceptedAt: booking.waiver_accepted_at,
+    accessPin: booking.access_pin,
     venue: booking.venue ? normalizeVenueResponse(booking.venue) : null,
     slots: (booking.slots || []).map((slot) => ({
       id: slot.id,
@@ -169,7 +170,9 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
     payments: (booking.payments || []).map((payment) => ({
       id: payment.id,
       gateway: payment.gateway,
-      merchantOrderId: payment.merchant_order_id,
+      lastAttemptFailed: Boolean(payment.last_attempt_failed),
+      amountRefunded: Number(payment.amount_refunded || 0),
+      refunds: payment.refunds || [],
       amount: Number(payment.amount || 0),
       status: payment.status,
       createdAt: payment.created_at,
@@ -204,41 +207,19 @@ export function normalizeHoldResponse(payload = {}) {
   };
 }
 
-/**
- * Normalizes an initiate-payment response into a stable, discriminated camelCase
- * shape (ME-2 / HI-13). The backend `type` becomes `kind`:
- *   - "wallet_only" | "already_confirmed" → the booking is (or will be) confirmed
- *   - a gateway name (e.g. "phonepe")     → a redirect/iframe checkout is required
- * @param {object} payload
- */
 export function normalizePaymentInitiationResponse(payload = {}) {
-  const type = payload.type;
-  const isConfirmed = type === "wallet_only" || type === "already_confirmed";
-  return {
-    kind: isConfirmed ? "confirmed" : "redirect",
-    gatewayType: type,
-    bookingId: payload.booking_id,
-    merchantOrderId: payload.merchant_order_id ?? "",
-    redirectUrl: payload.redirect_url ?? "",
-    expiresAt: payload.expires_at,
-  };
-}
-
-/**
- * Normalizes the payment verification response (`GET /payments/verify`)
- * into camelCase (ME-2). `state` is the provider's order state (COMPLETED |
- * FAILED | PENDING | CREATED | UNKNOWN); redirect routing only needs
- * `bookingId` — the unified booking page derives its view from the ledger.
- * @param {object} payload
- */
-export function normalizePaymentVerifyResponse(payload = {}) {
-  return {
-    merchantOrderId: payload.merchant_order_id ?? "",
-    bookingId: payload.booking_id ?? "",
-    bookingStatus: payload.booking_status ?? "",
-    paymentStatus: payload.payment_status ?? "",
-    state: payload.state ?? "UNKNOWN",
-  };
+  const base = { bookingId: payload.booking_id, expiresAt: payload.expires_at };
+  if (["wallet_only", "already_confirmed"].includes(payload.type)) return { ...base, kind: "confirmed" };
+  if (payload.type === "order_pending") return { ...base, kind: "order_pending" };
+  if (payload.type === "payment_pending") return { ...base, kind: "payment_pending" };
+  if (payload.type === "razorpay" && payload.key_id && payload.razorpay_order_id && payload.payment_id
+      && Number.isSafeInteger(payload.amount_minor) && payload.amount_minor >= 100 && payload.currency === "INR") {
+    return {
+      ...base, kind: "checkout", paymentId: payload.payment_id, keyId: payload.key_id,
+      orderId: payload.razorpay_order_id, amountMinor: payload.amount_minor, currency: payload.currency,
+    };
+  }
+  return { ...base, kind: "error" };
 }
 
 export function normalizeWalletResponse(payload = {}) {

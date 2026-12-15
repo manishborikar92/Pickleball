@@ -24,10 +24,8 @@
 
 /** Third-party origins the app legitimately talks to. */
 export const MAPTILER_ORIGIN = "https://api.maptiler.com";
-export const PHONEPE_ORIGINS = [
-  "https://mercury.phonepe.com",
-  "https://mercury-uat.phonepe.com",
-];
+const RAZORPAY_CHECKOUT_ORIGIN = "https://checkout.razorpay.com";
+const RAZORPAY_API_ORIGIN = "https://api.razorpay.com";
 
 /**
  * Resolves the backend API origin (scheme + host) for the `connect-src` allowlist.
@@ -52,7 +50,6 @@ export function getApiOrigin() {
 export function buildContentSecurityPolicy() {
   const isDev = process.env.NODE_ENV === "development";
   const api = getApiOrigin();
-  const phonepe = PHONEPE_ORIGINS.join(" ");
 
   // Inline RSC bootstrap scripts require 'unsafe-inline' on static/PPR output.
   // Dev additionally needs 'unsafe-eval' for React Refresh / error overlays.
@@ -64,12 +61,12 @@ export function buildContentSecurityPolicy() {
     "object-src 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'",
-    `script-src ${scriptSrc}`,
+    `script-src ${scriptSrc} ${RAZORPAY_CHECKOUT_ORIGIN}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${MAPTILER_ORIGIN}`,
     "font-src 'self' data:",
-    `connect-src 'self' ${api} ${MAPTILER_ORIGIN} ${phonepe}`,
-    `frame-src 'self' ${phonepe}`,
+    `connect-src 'self' ${api} ${MAPTILER_ORIGIN} ${RAZORPAY_CHECKOUT_ORIGIN} ${RAZORPAY_API_ORIGIN}`,
+    `frame-src 'self' ${RAZORPAY_CHECKOUT_ORIGIN} ${RAZORPAY_API_ORIGIN}`,
     "worker-src 'self' blob:",
   ];
 

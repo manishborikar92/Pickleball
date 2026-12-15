@@ -669,6 +669,8 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `POST /bookings/hold`
 
+Clients may send UUID `Idempotency-Key` to replay an identical customer hold request. The same key with a different selection returns 409.
+
 *Protected (requires JWT + onboarding complete via `requireOnboarding` middleware).* Validates the full selection and attempts to lock all N×M slot units atomically. All-or-nothing — if any single slot unit is taken the entire request fails. The `user_id` is taken from the JWT; no `session_id` is required.
 
 **Body:**
@@ -740,7 +742,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `GET /bookings/:bookingId`
 
-*Protected.* Returns full booking details. User can only access their own bookings.
+*Protected.* Returns full booking details to the owner. `access_pin` contains the four-digit display PIN while a new online booking is confirmed and is null otherwise. The payment summary includes a failed-attempt indicator and refund status where applicable.
 
 **Response `200`:**
 ```json
@@ -773,6 +775,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
     "total_amount": 3780.00,
     "credits_applied": 0.00,
     "expires_at": "2025-05-17T04:29:00Z",
+    "access_pin": null,
     "waiver_accepted": false,
     "waiver_accepted_at": null,
     "slots": [
@@ -821,193 +824,35 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `POST /bookings/:bookingId/initiate-payment`
 
-*Protected.* Computes the final price quote, applies wallet credits, creates a PhonePe order, and returns the PhonePe-hosted pay page URL. The frontend uses this URL with PhonePe's JS bundle to open the pay page (iFrame or redirect mode).
+*Protected, onboarded booking owner.* Requires an active hold and accepted waiver. Accepts `use_wallet_credits` (boolean, default false). The amount and currency come from the held booking and wallet.
 
-**Body:**
-```json
-{ "use_wallet_credits": true }
-```
-
-**Response `200` — Wallet-only (no PhonePe involved):**
-```json
-{
-  "success": true,
-  "message": "Payment initiated",
-  "data": {
-    "type": "wallet_only",
-    "booking_id": "<uuid>",
-    "credits_applied": 689.50,
-    "total_amount": 689.50,
-    "phonepe_amount": 0,
-    "booking_status": "confirmed"
-  }
-}
-```
-
-**Response `200` — PhonePe UPI payment required:**
-```json
-{
-  "success": true,
-  "message": "Payment initiated",
-  "data": {
-    "type": "phonepe",
-    "merchant_order_id": "PP-abc123",
-    "redirect_url": "https://mercury-uat.phonepe.com/transact/uat_v2?token=...",
-    "credits_applied": 200.00,
-    "phonepe_amount": 489.50,
-    "total_amount": 689.50,
-    "expires_at": "2025-05-17T04:29:00Z",
-    "payment_id": "<uuid>"
-  }
-}
-```
-
-**Response `200` — Booking already confirmed:**
-```json
-{
-  "success": true,
-  "message": "Payment initiated",
-  "data": {
-    "type": "already_confirmed",
-    "booking_id": "<uuid>",
-    "booking_status": "confirmed"
-  }
-}
-```
-
-**Errors:**
-- `422 Unprocessable Entity` — waiver not yet accepted (code `WAIVER_REQUIRED`).
-- `410 Gone` — booking hold has expired (code `BOOKING_EXPIRED`).
-- `402 Payment Required` — PhonePe order creation failed.
+- **200** returns `type` of `wallet_only`, `already_confirmed`, or `razorpay`. Razorpay responses include `payment_id` (local UUID), `booking_id`, `razorpay_order_id`, `key_id`, `amount_minor` (paise), `currency`, and `expires_at`.
+- **202** returns `order_pending` or `payment_pending` with the booking and payment references so the customer can recover the attempt.
+- **404** booking unavailable to the caller. **409** incompatible state. **410** hold expired. **422** waiver or minimum amount invalid. **503** checkout creation unavailable.
 
 ---
 
 ## 8. Payment & Refund Endpoints
 
-These endpoints support payment verification, status checks, and manager-initiated refunds.
+### `POST /payments/:paymentId/verify`
 
-### `GET /payments/verify`
+*Protected, onboarded payment owner.* Accepts `razorpay_order_id`, `razorpay_payment_id`, and `razorpay_signature`. Verifies the signature and applies the authoritative capture if available. Returns 200 for a recorded capture, 202 while pending, 400 for an invalid signature, and 404 for an unknown or non-owned reference.
 
-*Public.* PhonePe's "Verify Payment Response" step, backing the frontend `/booking/redirect` page (the target of `merchantUrls.redirectUrl`). PhonePe shares no transaction status client-side, so the frontend calls this endpoint **server-side** (Next.js server → Express, no CORS) to fetch the authoritative state via the Order Status API and reconcile the payment, then routes the customer to the unified booking page. Public because the gateway redirect carries no auth context; it reveals nothing beyond the booking reference — `/booking/:bookingId` itself enforces session + ownership.
+### `GET /payments/:paymentId`
 
-**Query params:** `orderId` (the gateway `merchantOrderId`) — required, 6–255 chars.
+*Protected, onboarded payment owner.* A read-only status snapshot keyed by local UUID. Returns `payment_id`, `booking_id`, `booking_status`, `payment_status`, `last_attempt_failed`, `currency`, `amount_minor`, and a minimal `refunds` list. Payment states are `order_pending`, `initiated`, `success`, and `failed`. Refund states are `queued`, `pending`, `processed`, and `failed`.
 
-**Behaviour:**
-1. Resolve the payment from the database — `404` for unknown `orderId` (no provider call is spent on garbage input).
-2. Call PhonePe Order Status API with `orderId`.
-3. `COMPLETED` / `FAILED` → process the event idempotently (same pipeline as the webhook).
-4. `PENDING` / `CREATED` → return the booking reference without processing.
-5. Provider unreachable → return `state: "UNKNOWN"` with the booking reference (webhook remains the primary confirmation).
+### `POST /payments/webhooks/razorpay`
 
-**Response `200`:**
-```json
-{
-  "success": true,
-  "message": "Success",
-  "data": {
-    "merchant_order_id": "PP-abc123",
-    "booking_id": "<uuid>",
-    "booking_status": "confirmed",
-    "payment_status": "success",
-    "state": "COMPLETED"
-  }
-}
-```
+*Provider-signed.* Validates the raw request using `X-Razorpay-Signature` and stores supported events under `X-Razorpay-Event-Id` before sending 204. Supports `payment.captured`, `payment.failed`, `order.paid`, `refund.processed`, and `refund.failed`. Invalid signatures receive 401. A database failure allows redelivery.
 
-**`state` values:** `COMPLETED`, `FAILED`, `PENDING`, `CREATED`, `UNKNOWN`. For `PENDING`/`CREATED`/`UNKNOWN`, `booking_status` and `payment_status` are omitted.
+### `POST /admin/venues/:venueId/payments/:paymentId/refunds`
 
-**Errors:**
-- `400 Bad Request` — missing or malformed `orderId`.
-- `404 Not Found` — no payment exists for the given `orderId`.
+*Venue-scoped admin-password session with `issue_credits`.* For an unapplied Razorpay capture associated with an expired or cancelled booking. Requires UUID `Idempotency-Key` and a `reason`. Optional `amount_minor` is an integer in paise. Returns 202 for a queued request and 200 for a matching replay. Rejects applied captures, ineligible payments, overlapping refunds, and mismatched replays with 409. An out-of-range amount receives 422.
 
----
+### `GET /admin/venues/:venueId/payments/:paymentId/refunds/:refundId`
 
-### `GET /payments/status/:merchantOrderId`
-
-*Protected.* Polls the backend for the current payment state. Available to the frontend for PENDING polling; the iFrame `CONCLUDED` callback itself navigates to `/booking/redirect`, which verifies via `GET /payments/verify`.
-
-**Response `200`:**
-```json
-{
-  "success": true,
-  "message": "Success",
-  "data": {
-    "merchant_order_id": "PP-abc123",
-    "booking_id": "<uuid>",
-    "booking_status": "confirmed",
-    "payment_status": "success"
-  }
-}
-```
-
-**`payment_status` values:** `initiated`, `success`, `failed`, `refund_pending`, `refunded`, `refund_failed`
-
----
-
-### `POST /payments/webhooks/phonepe`
-
-*Public (verified by PhonePe SHA256 auth header).* Receives server-to-server payment event callbacks (webhooks). This is the **primary** confirmation mechanism — the `GET /payments/verify` endpoint (run on the post-payment redirect) is the secondary. Both are idempotent.
-
-**Headers:** `Authorization: SHA256(username:password)` — verified against `PHONEPE_WEBHOOK_USERNAME:PHONEPE_WEBHOOK_PASSWORD` before any processing.
-
-**Events handled:**
-
-| Event | `payload.state` | Action |
-|---|---|---|
-| `checkout.order.completed` | `COMPLETED` | Confirm booking; finalize wallet deduction; send WhatsApp |
-| `checkout.order.failed` | `FAILED` | Rollback wallet credits; update payment to failed |
-| `pg.refund.accepted` | — | Update payment to `refund_pending` |
-| `pg.refund.completed` | — | Update payment to `refunded`; notify user via WhatsApp |
-| `pg.refund.failed` | — | Alert admin; consider wallet credit fallback |
-
-**Critical rules:**
-- Always respond `200 OK` **before** async processing — never let processing errors prevent the 200 response.
-- Use `payload.state` for the terminal state, not solely the event name.
-- Check `payments.idempotency_key` before processing — skip silently if already in `success` state.
-- `expireAt` and `timestamp` are epoch **milliseconds**.
-
-**Response:** Always `200 OK`.
-
----
-
-### `POST /payments/:paymentId/refund`
-
-*Protected (Requires `issue_credits` permission for the associated venue).* Initiates a refund for a payment.
-
-**Body (`application/json`):**
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `amount` | Number | No | Optional amount to refund. If omitted, full refund may be issued. |
-
-**Response `200`:**
-```json
-{
-  "success": true,
-  "message": "Refund initiated",
-  "data": {
-    "status": "refunded",
-    "merchantRefundId": "REFUND-abc123xyz"
-  }
-}
-```
-
----
-
-### `POST /payments/:paymentId/refund/retry`
-
-*Protected (Requires `issue_credits` permission for the associated venue).* Retries a previously failed refund attempt.
-
-**Response `200`:**
-```json
-{
-  "success": true,
-  "message": "Refund retry initiated",
-  "data": {
-    "status": "refunded",
-    "merchantRefundId": "REFUND-abc123xyz"
-  }
-}
-```
+*Same venue scope and permission.* Returns the local refund ID, local payment ID, status, amount in paise, and the Razorpay refund ID once assigned.
 
 ---
 

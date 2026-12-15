@@ -6,12 +6,12 @@
   },
   "item": [
     {
-      "name": "Get payment status",
+      "name": "Get the current payment status for your booking",
       "request": {
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/payments/status/:merchantOrderId",
+          "raw": "{{baseUrl}}/api/v1/payments/:paymentId",
           "host": [
             "{{baseUrl}}"
           ],
@@ -19,12 +19,11 @@
             "api",
             "v1",
             "payments",
-            "status",
-            ":merchantOrderId"
+            ":paymentId"
           ],
           "variable": [
             {
-              "key": "merchantOrderId",
+              "key": "paymentId",
               "value": ""
             }
           ]
@@ -42,26 +41,7 @@
       }
     },
     {
-      "name": "Verify payment (PhonePe Verify Payment Response step)",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/payments/verify",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "payments",
-            "verify"
-          ]
-        }
-      }
-    },
-    {
-      "name": "PhonePe webhook callback receiver",
+      "name": "Verify a Razorpay Checkout response for your booking",
       "request": {
         "method": "POST",
         "header": [
@@ -72,7 +52,68 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/payments/webhooks/phonepe",
+          "raw": "{{baseUrl}}/api/v1/payments/:paymentId/verify",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "payments",
+            ":paymentId",
+            "verify"
+          ],
+          "variable": [
+            {
+              "key": "paymentId",
+              "value": ""
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"razorpay_order_id\": \"order_Example123\",\n  \"razorpay_payment_id\": \"pay_Example123\",\n  \"razorpay_signature\": \"\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Accept a signed Razorpay event",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "X-Razorpay-Signature",
+            "value": "",
+            "type": "text"
+          },
+          {
+            "key": "X-Razorpay-Event-Id",
+            "value": "",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/payments/webhooks/razorpay",
           "host": [
             "{{baseUrl}}"
           ],
@@ -81,105 +122,17 @@
             "v1",
             "payments",
             "webhooks",
-            "phonepe"
+            "razorpay"
           ]
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"response\": \"\"\n}",
+          "raw": "{}",
           "options": {
             "raw": {
               "language": "json"
             }
           }
-        }
-      }
-    },
-    {
-      "name": "Initiate a refund for a payment",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json",
-            "type": "text"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/payments/:paymentId/refund",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "payments",
-            ":paymentId",
-            "refund"
-          ],
-          "variable": [
-            {
-              "key": "paymentId",
-              "value": ""
-            }
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"amount\": 500\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessToken}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Retry a failed refund",
-      "request": {
-        "method": "POST",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/payments/:paymentId/refund/retry",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "payments",
-            ":paymentId",
-            "refund",
-            "retry"
-          ],
-          "variable": [
-            {
-              "key": "paymentId",
-              "value": ""
-            }
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessToken}}",
-              "type": "string"
-            }
-          ]
         }
       }
     }

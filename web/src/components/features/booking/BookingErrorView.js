@@ -1,6 +1,7 @@
 import { Card, Button } from "@/components/shared";
 import { ShieldAlert, LogIn, Calendar, Lock, AlertTriangle, ArrowRight } from "lucide-react";
 import { VENUE } from "@/config/venue.config";
+import { getLatestPayment } from "@/lib/bookingEngine";
 
 /**
  * Presentational component for various booking error/exception views.
@@ -61,6 +62,13 @@ export function BookingErrorView({ type, booking, redirectBookingId, message }) 
   }
 
   if (type === "expired") {
+    const payment = getLatestPayment(booking);
+    const refunds = payment?.refunds || [];
+    const refundMessage = refunds.some((refund) => ["queued", "pending"].includes(refund.status))
+      ? "Your payment arrived after the hold expired. A refund is being processed."
+      : refunds.some((refund) => refund.status === "failed")
+        ? "Your payment arrived after the hold expired. Please contact support about your refund."
+        : payment?.amountRefunded > 0 ? "A refund has been processed for this payment." : "";
     return (
       <div className="flex items-center justify-center px-4 py-16 sm:py-24 w-full">
         <Card className="w-full max-w-lg p-8 text-center border-t-4 border-t-amber-500">
@@ -71,6 +79,7 @@ export function BookingErrorView({ type, booking, redirectBookingId, message }) 
           <p className="mb-6 text-muted text-sm leading-relaxed">
             The 10-minute hold window for these courts has expired. The slots have been released for other players.
           </p>
+          {refundMessage && <p className="mb-6 text-sm text-muted" role="status">{refundMessage}</p>}
           <Button href={retryUrl} className="w-full justify-center">
             <span>Book New Slots</span>
             <ArrowRight className="ml-1.5 h-4 w-4" />
@@ -89,7 +98,7 @@ export function BookingErrorView({ type, booking, redirectBookingId, message }) 
           </div>
           <h1 className="mb-2 text-2xl font-bold text-foreground">Booking Cancelled</h1>
           <p className="mb-6 text-muted text-sm leading-relaxed">
-            This reservation has been cancelled. If any payment was captured, wallet credits have been automatically refunded to your balance.
+            This reservation has been cancelled. Check your booking history for details or contact support with questions about your wallet balance.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Button href="/dashboard/bookings" variant="primary" className="w-full sm:w-auto">
@@ -111,10 +120,6 @@ export function BookingErrorView({ type, booking, redirectBookingId, message }) 
     notFound: {
       header: "Booking Not Found",
       desc: "We couldn't locate this booking record. Check the link, or view all your reservations in your dashboard.",
-    },
-    missing_order_id: {
-      header: "Payment Not Identified",
-      desc: "We couldn't identify your payment. If you completed a transaction it will appear on your dashboard shortly — otherwise please try booking again.",
     },
     api_failure: {
       header: "Something Went Wrong",

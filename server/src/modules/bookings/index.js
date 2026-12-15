@@ -6,17 +6,21 @@ import { createBookingSelectionService } from './booking-selection.service.js';
 import { createBookingsRepository } from './bookings.repository.js';
 import { createBookingsService } from './bookings.service.js';
 
+export const createDefaultBookingsRepository = ({
+  rewardIssuance,
+  notificationPlanner,
+} = {}) => createBookingsRepository({
+  rewardIssuance: rewardIssuance ?? createDefaultRewardIssuanceService(),
+  notificationPlanner: notificationPlanner ?? createDefaultNotificationPlanner(),
+});
+
 export const createDefaultBookingsService = ({
   config = defaultConfig,
   venueService,
-  paymentProvider,
   rewardIssuance,
   notificationPlanner,
 } = {}) => {
-  const repository = createBookingsRepository({
-    rewardIssuance: rewardIssuance ?? createDefaultRewardIssuanceService(),
-    notificationPlanner: notificationPlanner ?? createDefaultNotificationPlanner(),
-  });
+  const repository = createDefaultBookingsRepository({ rewardIssuance, notificationPlanner });
   const availabilityService = venueService;
   const selectionService = createBookingSelectionService();
   const pricingService = createBookingPricingService({
@@ -28,7 +32,5 @@ export const createDefaultBookingsService = ({
     availabilityService,
     selectionService,
     pricingService,
-    paymentProvider,
   });
 };
-

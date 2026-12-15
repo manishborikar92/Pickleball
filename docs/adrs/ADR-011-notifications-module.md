@@ -16,10 +16,10 @@ Meta WhatsApp Business delivery is intentionally deferred (~30 days). The goal i
 Key facts established during analysis:
 
 - **The stack is PostgreSQL-only.** No Redis exists anywhere; ADR-002 explicitly defers Redis to "a future scaling option." BullMQ therefore cannot be used without introducing a new infrastructure dependency.
-- **An in-process scheduler already exists.** `server/src/core/scheduler.js` (`createScheduler`) is a sequential interval poller — no overlap, drains in-flight work on shutdown, error-isolated per job — already running five sweepers (`purge-expired-records`, `expire-pending-holds`, `sweep-completed-bookings`, `sweep-expired-reward-instances`, `reconcile-stale-payments`) from `server.js`. All other deferred/periodic work already runs this way.
+- **An in-process scheduler already exists.** `server/src/core/scheduler.js` (`createScheduler`) is a sequential interval poller — no overlap, drains in-flight work on shutdown, error-isolated per job — running background jobs such as `purge-expired-records`, `expire-pending-holds`, `sweep-completed-bookings`, `sweep-expired-reward-instances`, and `reconcile-razorpay` from `server.js`.
 - **Scale is small.** ~250 bookings/month, single venue. Timing precision equal to the scheduler interval (30s–5min) is far tighter than T-24h/T-2h/post-session require.
 - **Booking confirmation paths** in `bookings.repository.js` include wallet and provider confirmation, internal confirmation, and admin walk-in creation. These paths share the transaction-local reward and notification hooks.
-- **Phantom/late payments must not schedule.** `handleProviderPaymentEvent` sets `forceExpire: isSessionEnded`, so a payment landing after the session already ended transitions the booking to `expired` (not `confirmed`) inside `confirmProviderPayment`.
+- **Phantom/late payments must not schedule.** `applyRazorpayCapture` checks the hold and session deadlines within the booking transaction. Ineligible captures expire pending holds without scheduling reminders.
 
 ## Decision
 

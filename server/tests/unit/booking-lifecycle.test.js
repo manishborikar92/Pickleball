@@ -38,6 +38,7 @@ function createService(repositoryOverrides = {}) {
           coupon: null,
         };
       },
+      async lockCustomerHoldRequests() {},
       async countActivePendingHolds() {
         return 0;
       },
@@ -231,41 +232,10 @@ test('expirePendingHolds delegates idempotent expiry to repository and logs coun
   assert.equal(expireInput.now.toISOString(), '2026-06-17T04:00:00.000Z');
 });
 
-test('initiatePayment transitions booking to expired and throws 410 when hold is expired', async () => {
-  let expiredBookingId;
-  const service = createService({
-    async getBookingForPayment({ bookingId, userId }) {
-      return {
-        id: bookingId,
-        userId,
-        status: 'pending_payment',
-        expiresAt: new Date('2026-06-17T03:59:00.000Z'), // expired relative to clock T04:00
-        waiverAccepted: true,
-      };
-    },
-    async expireBooking({ bookingId }) {
-      expiredBookingId = bookingId;
-      return { id: bookingId, status: 'expired' };
-    },
-  });
-
-  await assert.rejects(() => service.initiatePayment({
-    userId,
-    bookingId: 'booking-expired-id',
-    input: {},
-  }), (err) => {
-    assert.equal(err.statusCode, 410);
-    assert.equal(err.details?.code, 'BOOKING_EXPIRED');
-    return true;
-  });
-
-  assert.equal(expiredBookingId, 'booking-expired-id');
-});
-
 test('acceptWaiver guards booking status correctly', async () => {
   // 1. Not found
   const serviceNotFound = createService({
-    async getBookingForPayment() {
+    async findBookingForWaiver() {
       return null;
     },
   });
@@ -276,7 +246,7 @@ test('acceptWaiver guards booking status correctly', async () => {
 
   // 2. Already confirmed
   const serviceConfirmed = createService({
-    async getBookingForPayment() {
+    async findBookingForWaiver() {
       return { id: 'b1', status: 'confirmed' };
     },
   });
@@ -291,7 +261,7 @@ test('acceptWaiver guards booking status correctly', async () => {
 
   // 3. Not pending_payment (e.g. cancelled)
   const serviceCancelled = createService({
-    async getBookingForPayment() {
+    async findBookingForWaiver() {
       return { id: 'b1', status: 'cancelled' };
     },
   });
@@ -307,7 +277,7 @@ test('acceptWaiver guards booking status correctly', async () => {
   // 4. Expired hold transitions to expired and throws 410
   let expiredBookingId;
   const serviceExpired = createService({
-    async getBookingForPayment() {
+    async findBookingForWaiver() {
       return { id: 'b1', status: 'pending_payment', expiresAt: new Date('2026-06-17T03:59:00.000Z') };
     },
     async expireBooking({ bookingId }) {
@@ -328,7 +298,7 @@ test('acceptWaiver guards booking status correctly', async () => {
   // 5. Valid hold accepts waiver
   let waiverUpdates;
   const serviceValid = createService({
-    async getBookingForPayment() {
+    async findBookingForWaiver() {
       return { id: 'b1', status: 'pending_payment', expiresAt: new Date('2026-06-17T04:10:00.000Z') };
     },
     async acceptWaiver({ userId, bookingId, acceptedAt, ipAddress }) {
@@ -434,60 +404,3 @@ test('sweepCompletedBookings is idempotent and handles empty sweep gracefully', 
   assert.equal(result.swept_count, 0);
   assert.equal(result.updated_count, 0);
 });
-
-test('handleProviderPaymentEvent rejects late webhook if session play window ended', async () => {
-  let forceExpireArg = null;
-  const mockBookingEnded = {
-    id: 'b-ended',
-    status: 'pending_payment',
-    expiresAt: new Date('2026-06-17T04:10:00.000Z'),
-    slotDate: new Date('2026-06-16T00:00:00.000Z'),
-    sessionStartTime: new Date('1970-01-01T09:00:00.000Z'),
-    sessionEndTime: new Date('1970-01-01T10:00:00.000Z'),
-    venueId: venueId,
-  };
-
-  const mockBookingEndedWithVenue = {
-    ...mockBookingEnded,
-    venue: { id: venueId, timezone: 'Asia/Kolkata' },
-  };
-
-  const service = createService({
-    async getPaymentWithBooking() {
-      return { id: 'p-1', bookingId: 'b-ended', status: 'initiated', amount: 500, booking: mockBookingEndedWithVenue };
-    },
-    async getBookingForReconciliation() {
-      return mockBookingEnded;
-    },
-    async getHoldContext() {
-      return { venue: { id: venueId, timezone: 'Asia/Kolkata' } };
-    },
-    async confirmProviderPayment({ forceExpire }) {
-      forceExpireArg = forceExpire;
-      return { booking: { id: 'b-ended', status: 'expired' }, payment: { id: 'p-1', status: 'success' } };
-    },
-  });
-
-  service.availabilityService = {
-    async getVenueById() {
-      return { id: venueId, timezone: 'Asia/Kolkata' };
-    },
-  };
-
-  let onLatePaymentArg = null;
-  service.onLatePayment = async (arg) => {
-    onLatePaymentArg = arg;
-  };
-
-  const response = await service.handleProviderPaymentEvent({
-    merchantOrderId: 'order-1',
-    state: 'COMPLETED',
-    payload: {},
-  });
-
-  assert.equal(forceExpireArg, true);
-  assert.equal(response.booking_status, 'expired');
-  assert.ok(onLatePaymentArg);
-  assert.equal(onLatePaymentArg.bookingId, 'b-ended');
-});
-

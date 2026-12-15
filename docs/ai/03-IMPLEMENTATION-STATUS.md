@@ -23,9 +23,8 @@ We classify codebase features using the following lifecycle states:
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
 | Admin Walk-Ins & Court Blocks | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
-| Payment Abstraction | **Built** | `docs/adrs/ADR-004-booking-lifecycle-payments.md` | `server/src/modules/payments` |
-| Sandbox Payment Provider | **Built** (test-only) | `docs/adrs/ADR-004-booking-lifecycle-payments.md` | `server/src/modules/payments/sandbox-payment.provider.js` |
-| PhonePe Payments | **Built** | `docs/integrations/02-PAYMENT-INTEGRATION.md` | `server/src/modules/payments/phonepe-payment.provider.js` |
+| Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [verification scope](../audits/02-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#item-72-razorpay-payment-gateway) | `server/src/modules/payments` |
+| Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [PIN audit](../audits/02-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#item-21-online-booking-pin-generation--display) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
 | Wallet Transaction Logic | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/users` |
 | Reviews & Moderation | **Built** | `docs/product/01-PROJECT-OVERVIEW.md` | `server/src/modules/reviews` |
 | Reward Engine (Scratch Cards & Vouchers) | **Built** | `docs/adrs/ADR-010-rewards-module.md` | `server/src/modules/rewards` |
@@ -62,20 +61,19 @@ We classify codebase features using the following lifecycle states:
 - [x] **Expiry Daemon**: The sweeper, payment path, and competing reservation path use the same booking expiry and wallet restoration routine. Initiated provider payments remain available for late reconciliation.
 - [x] **Admin Bookings**: Venue list and filters, server-quoted cash walk-ins, reasoned court blocks, and idempotent reservation creation.
 - [x] **Session-Range Slot Selection (web)**: All slot-grid clicks run through the pure `reduceSlotClick` reducer (`web/src/lib/bookingEngine.js`) — one shared time range mirrored across every selected court (asymmetric selections are unrepresentable), jump-fill to a distant slot with auto-selected intermediates, and proactive 12-slot / 8-court session caps mirroring the backend Joi validators. Shared-availability start times (`getSharedAvailableSlotTimes`) render an accent-border highlight on slots open across all courts.
-- [x] **Commit-on-Confirm Checkout & Hybrid Persistence (web)**: Nothing is reserved during review; `checkoutBookingAction` runs hold → waiver → initiate-payment in one server pass at the final Confirm & Pay click (`runCheckout` in `web/src/lib/services/checkout.js`). `/venues/[slug]/book` uses the **Hybrid Persistence Architecture**: selected dates sync to URL search params (`?date=YYYY-MM-DD`) for deep-linking and SSR pre-fetching in `BookPage`; draft court selections, time ranges, and coupons persist in `sessionStorage` (`pb:draft:${venueId}`, version: 1, 2-hour TTL) with live availability intersection on mount; active holds persist under `pb:hold:${venueId}`. `useCountdown` drives the live 10-minute payment countdown, allowing reloads and gateway returns to resume payment (`confirmHeldBookingAction`). Expiry releases local state and returns the user to the grid.
+- [x] **Commit-on-Confirm Checkout & Hybrid Persistence (web)**: Nothing is reserved during review; `checkoutBookingAction` runs hold → waiver → initiate-payment in one server pass at the final Confirm & Pay click (`runCheckout` in `web/src/lib/services/checkout.js`). `/venues/[slug]/book` uses the **Hybrid Persistence Architecture**: selected dates sync to URL search params (`?date=YYYY-MM-DD`) for deep-linking and SSR pre-fetching in `BookPage`; draft court selections, time ranges, and coupons persist in `sessionStorage` (`pb:draft:${venueId}`, version: 1, 2-hour TTL) with live availability intersection on mount; active holds persist under `pb:hold:${venueId}`. `useCountdown` drives the live 10-minute payment countdown, allowing reloads and checkout dismissal to resume payment (`confirmHeldBookingAction`). Expiry releases local state and returns the user to the grid.
 
-### 2.4 Payments & Webhooks (Built)
-- [x] **Neutral Payment Provider Abstraction**: Isolated 3-method interface (`createPaymentOrder`, `getPaymentStatus`, `refundPayment`) under `server/src/modules/payments/payment-provider.js`.
-- [x] **Sandbox Payment Gateway**: Test-only provider facilitating mock checkouts. Only used when `NODE_ENV=test`.
-- [x] **PhonePe PG v2 Provider**: Production payment provider (`phonepe-payment.provider.js`) using raw `fetch` with OAuth token management, 5xx retry, and 401 token refresh. Each gateway attempt receives a fresh 34-character merchant order ID with 64 bits of cryptographic entropy, so retries never reuse a PhonePe order.
-- [x] **Shared Provider Factory**: Single `provider-factory.js` creates provider once, shared between bookings (initiation) and payments (reconciliation) modules.
-- [x] **PhonePe Webhook Handler**: S2S callback controller with SHA256 auth verification, immediate 200 response, and async event processing.
-- [x] **Frontend Redirect Landing + Verification**: PhonePe and sandbox return to `/booking/redirect`; its themed interstitial uses a Server Action to call the public JSON `GET /payments/verify` endpoint server-to-server. The endpoint resolves the exact payment-ledger ID before calling PhonePe, processes terminal states idempotently, and falls back to the booking page with `UNKNOWN` when the gateway is unavailable. No backend-hosted browser-redirect route is exposed.
-- [x] **Background Reconciliation Job**: `scripts/reconcile-stale-payments.mjs` recovers missing webhooks for payments stuck >15 minutes.
+### 2.4 Payments & Webhooks (Core Test Mode flows verified)
+- [x] **Order creation**. One order per booking with a durable receipt, guarded wallet reservation, and recoverable order creation.
+- [x] **Razorpay verification**. Owner-authenticated checkout signature and captured amount checks. Signed raw-body webhooks enter a durable queue.
+- [x] **Checkout recovery**. The Standard Checkout modal resumes the same order and loads booking status from the API after submission.
+- [x] **Unapplied capture recovery**. The scheduler and reconciliation command share the same durable processing path for late captures and exceptional refunds.
 
-### 2.5 Wallet & Cancellations (Built)
-- [x] **Wallet Credits Schema**: Prisma balance tracks (`User.walletCredits`).
-- [x] **Refund Credit workflows**: Transactions reserve credits at initiation and roll back credits to user wallets immediately upon hold expiration.
+### 2.5 Wallet & Cancellations
+
+- [x] **Wallet balance and ledger**. `User.walletCredits` and `wallet_transactions` record internal credits.
+- [x] **Checkout reservation**. An open order keeps its wallet allocation across payment attempts until the hold ends or settles.
+- [ ] **Facility-initiated cancellation**. The documented wallet-credit policy remains outside the Razorpay work. The administrative cancellation endpoint and screen remain pending.
 
 ### 2.6 Reviews (Built)
 - [x] **Review Submission API**: `POST /reviews` records a 1–5 rating and optional comment for the caller's own **completed** booking; enforces ownership, completion, and one-review-per-booking (unique `booking_id`).
@@ -88,7 +86,7 @@ We classify codebase features using the following lifecycle states:
 - [ ] **Photo Uploads**: `photo_url` reserved in schema; awaiting Cloudflare R2 integration. (*Deferred*)
 
 ### 2.7 Rewards (Built)
-- [x] **Atomic Issuance**: A `rewardIssuance` service is injected into the bookings repository and runs inside all three booking-confirmation transactions (`confirmWalletOnlyPayment`, `confirmProviderPayment`, `confirmBooking`) — a booking is never confirmed without its reward instances. Duplicate webhook/redirect signals are absorbed by the `(booking_id, mechanism_id)` unique constraint.
+- [x] **Atomic Issuance**. The bookings repository issues eligible rewards in the same transaction as online capture, wallet confirmation, and admin walk-ins. The `(booking_id, mechanism_id)` unique constraint prevents duplicate issuance.
 - [x] **Weighted Prize Draw**: Server-side cumulative-probability draw over `config.prizes` at issuance; the outcome and a frozen `config_snapshot` are stored and never serialized to the client until reveal.
 - [x] **Reveal API**: `POST /rewards/instances/:id/reveal` validates ownership (404), pending status (409 `REWARD_ALREADY_REVEALED`), and expiry (410 `REWARD_EXPIRED`, with lazy expiry for sweeper lag). A status-guarded `updateMany` makes concurrent reveals first-wins.
 - [x] **Voucher Fulfillment**: Prizes are external offer vouchers (`no_prize` | `voucher` — never wallet credits, per ADR-010). At reveal, a unique `RWD-XXXXXXXX` code and `validity_days` redemption window are stamped atomically in the reveal transaction.
@@ -112,7 +110,7 @@ We classify codebase features using the following lifecycle states:
 ### 2.9 Scheduled Notifications (Built — delivery pending Meta)
 Implements the T-24h/T-2h reminders and post-session review requests of `docs/product/02-BUSINESS-LOGIC.md` §8 (ADR-011).
 - [x] **PostgreSQL Outbox + In-Process Dispatcher**: A `notifications` table (idempotency `UNIQUE(booking_id, type)`, `(status, scheduled_for)` index) is the outbox; the existing `core/scheduler.js` runs a `dispatch-due-notifications` job that claims due rows atomically (`scheduled → sending`), re-checks booking eligibility at dispatch time, retries with backoff, and dead-letters at `maxAttempts`. No BullMQ/pg-boss, no Redis — see ADR-011 for why.
-- [x] **Planner Injected at Confirm**: A `notificationPlanner` service is injected into the bookings repository and runs inside all three confirm transactions (`confirmWalletOnlyPayment`, `confirmProviderPayment`, `confirmBooking`), scheduling reminder (`reminder_t24`, `reminder_t2h` from the session-start UTC) and review (`review_request` at session-end UTC) rows atomically. Phantom/force-expired payments schedule nothing; duplicate confirms are absorbed by the unique constraint.
+- [x] **Planner Injected at Confirm**: A `notificationPlanner` service is injected into the bookings repository and runs inside online capture and wallet confirmation, plus admin walk-ins, scheduling reminder (`reminder_t24`, `reminder_t2h` from the session-start UTC) and review (`review_request` at session-end UTC) rows atomically. Phantom/force-expired payments schedule nothing; duplicate confirms are absorbed by the unique constraint.
 - [x] **Eligibility Re-check at Dispatch**: Reminders send while `confirmed|walk_in`, `skipped` if the session already ended, `cancelled` if voided; the review request sends only once `completed` (released back to `scheduled` while the completion sweeper catches up, giving up after a 48h max delay).
 - [x] **Transport Abstraction (Dry-Run by Default)**: `notifications.transport.js` generalizes the OTP-provider pattern — dry-run (log + `provider: 'dry_run'`) until `NOTIFICATIONS_TRANSPORT_MODE=live` and the three approved templates are configured, then POSTs the utility template to the Meta Graph API. Scheduling/business logic never call the transport directly.
 - [x] **Review Link**: The review request carries the absolute link `${FRONTEND_BASE_URL}/review/{bookingId}` (the existing owner-verified review page).

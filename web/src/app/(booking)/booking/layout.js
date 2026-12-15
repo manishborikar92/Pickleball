@@ -1,9 +1,7 @@
 import { Header, Footer } from "@/components/layout";
 
 /**
- * Shared layout for post-payment booking status routes (/booking/[bookingId],
- * /booking/redirect, /booking/error). Provides consistent Header/Footer shell and
- * centered layout for confirmation, receipt, redirect, and error views.
+ * Shared header, footer, and centered layout for booking status and receipts.
  */
 export default function BookingStatusLayout({ children }) {
   return (

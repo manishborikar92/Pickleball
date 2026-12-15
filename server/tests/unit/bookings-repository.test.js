@@ -1,186 +1,117 @@
 import assert from 'node:assert/strict';
+import { randomInt } from 'node:crypto';
 import test from 'node:test';
 import { getPrisma } from '../../src/lib/prisma.js';
 import { createBookingsRepository } from '../../src/modules/bookings/bookings.repository.js';
+import { createPaymentsRepository } from '../../src/modules/payments/payments.repository.js';
 
-test('BookingsRepository - confirmProviderPayment state transitions', async (t) => {
+async function fixture(t) {
   const prisma = getPrisma();
-  const repository = createBookingsRepository({ prisma });
-
-  // Generate unique suffix for database integrity
-  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  const phone = `+91999999${Math.floor(1000 + Math.random() * 9000)}`;
-
-  // 1. Setup global prerequisites: User and Venue
-  const user = await prisma.user.create({
-    data: {
-      name: 'Test Repo User',
-      phone,
-      isPhoneVerified: true,
-      walletCredits: 500,
-    },
-  });
-
-  const venue = await prisma.venue.create({
-    data: {
-      name: 'Test Repo Venue',
-      slug: `test-repo-venue-${suffix}`,
-      address: '123 Test St',
-      city: 'Test City',
-      timezone: 'Asia/Kolkata',
-      rolloverTime: new Date('1970-01-01T08:00:00.000Z'),
-    },
-  });
-
-  const court = await prisma.court.create({
-    data: {
-      venueId: venue.id,
-      name: 'Court 1',
-      environment: 'indoor',
-      status: 'active',
-    },
-  });
+  const time = (s) => new Date(`1970-01-01T${s}:00Z`);
+  const user = await prisma.user.create({ data: { name: 'Payment DB fixture', phone: `+9198${randomInt(10000000, 99999999)}`, walletCredits: 400 } });
+  const venue = await prisma.venue.create({ data: { name: 'Payment DB fixture', slug: user.id, address: 'Test', city: 'Test', timezone: 'UTC', rolloverTime: time('07:00') } });
+  const court = await prisma.court.create({ data: { name: 'Test court', venueId: venue.id, environment: 'outdoor' } });
+  const bookingRepo = createBookingsRepository({ prisma });
+  const payments = createPaymentsRepository({ prisma });
+  const now = new Date('2026-06-20T08:00:00Z');
+  const clock = () => now;
+  const eventId = `test-${user.id}`;
 
   t.after(async () => {
-    // Cleanup everything
-    await prisma.payment.deleteMany({ where: { booking: { userId: user.id } } }).catch(() => {});
-    await prisma.bookingSlot.deleteMany({ where: { courtId: court.id } }).catch(() => {});
-    await prisma.booking.deleteMany({ where: { userId: user.id } }).catch(() => {});
-    await prisma.court.delete({ where: { id: court.id } }).catch(() => {});
-    await prisma.venue.delete({ where: { id: venue.id } }).catch(() => {});
-    await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+    await prisma.razorpayWebhookEvent.deleteMany({ where: { id: eventId } });
+    await prisma.refund.deleteMany({ where: { payment: { booking: { userId: user.id } } } });
+    await prisma.walletTransaction.deleteMany({ where: { userId: user.id } });
+    await prisma.booking.deleteMany({ where: { userId: user.id } });
+    await prisma.court.delete({ where: { id: court.id } });
+    await prisma.venue.delete({ where: { id: venue.id } });
+    await prisma.user.delete({ where: { id: user.id } });
   });
 
-  await t.test('Test 1 & Test 3: Late payment after expiry where cleanup has NOT executed, and wallet credit preservation', async () => {
-    const now = new Date('2026-06-20T12:00:00.000Z');
-    const expiresAt = new Date('2026-06-20T11:55:00.000Z'); // expired 5 mins ago
+  async function hold(start, end, expiresAt = new Date(now.getTime() + 600000), waiverAccepted = true) {
+    const slotDate = new Date('2026-06-21T00:00:00Z');
+    const booking = await prisma.booking.create({ data: {
+      venueId: venue.id, userId: user.id, slotDate, sessionStartTime: time(start), sessionEndTime: time(end),
+      sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1, baseAmount: 500, totalAmount: 500, expiresAt, waiverAccepted,
+    } });
+    await prisma.bookingSlot.create({ data: { bookingId: booking.id, courtId: court.id, slotDate, slotStartTime: time(start),
+      slotEndTime: time(end), unitPrice: 500, status: 'pending_payment' } });
+    return booking;
+  }
 
-    // Create booking in pending_payment status but expired
-    const booking = await prisma.booking.create({
-      data: {
-        venueId: venue.id,
-        userId: user.id,
-        slotDate: new Date('2026-06-20T00:00:00.000Z'),
-        sessionStartTime: new Date('1970-01-01T09:00:00.000Z'),
-        sessionEndTime: new Date('1970-01-01T10:00:00.000Z'),
-        sessionDurationMins: 60,
-        courtCount: 1,
-        slotUnitCount: 1,
-        status: 'pending_payment',
-        baseAmount: 500,
-        totalAmount: 500,
-        creditsApplied: 100, // credits applied
-        expiresAt,
-        waiverAccepted: true,
-      },
-    });
+  async function attach(local) {
+    const ref = local.id.replaceAll('-', '');
+    const orderId = `order_${ref}`;
+    const order = { id: orderId, receipt: local.receipt, amount: Number(local.amount) * 100, currency: 'INR' };
+    assert.equal((await payments.attachOrder(local.id, order, now)).count, 1);
+    return { id: `pay_${ref}`, orderId, currency: order.currency, method: 'upi', amount: order.amount, refundedAmount: 0 };
+  }
 
-    const slot = await prisma.bookingSlot.create({
-      data: {
-        bookingId: booking.id,
-        courtId: court.id,
-        slotDate: new Date('2026-06-20T00:00:00.000Z'),
-        slotStartTime: new Date('1970-01-01T09:00:00.000Z'),
-        slotEndTime: new Date('1970-01-01T10:00:00.000Z'),
-        status: 'pending_payment',
-        unitPrice: 500,
-      },
-    });
+  const reserve = (booking) => bookingRepo.reservePayment({ userId: user.id, bookingId: booking.id, useWalletCredits: true, clock });
+  return { prisma, bookingRepo, payments, user, now, clock, eventId, hold, attach, reserve };
+}
 
-    const payment = await prisma.payment.create({
-      data: {
-        bookingId: booking.id,
-        amount: 400,
-        gateway: 'phonepe',
-        merchantOrderId: `PP-LATE-${suffix}`,
-        status: 'initiated',
-      },
-    });
+test('PostgreSQL serializes booking capture, wallet debits, and webhook and refund duplicates', async (t) => {
+  const { prisma, bookingRepo, payments, user, now, clock, eventId, hold, attach, reserve } = await fixture(t);
+  const one = await hold('09:00', '10:00');
+  const two = await hold('10:00', '11:00');
+  const reservations = await Promise.all([reserve(one), reserve(one), reserve(two)]);
+  assert.equal(reservations[0].payment.id, reservations[1].payment.id);
+  assert.equal(await prisma.payment.count({ where: { booking: { userId: user.id } } }), 2);
+  assert.equal(Number((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).walletCredits), 0);
+  assert.deepEqual([reservations[0], reservations[2]].map(({ booking }) => Number(booking.creditsApplied)).sort(), [0, 400]);
 
-    // Execute confirmProviderPayment (Case B: HAS expired)
-    const result = await repository.confirmProviderPayment({
-      paymentId: payment.id,
-      bookingId: booking.id,
-      payload: { mock: 'late' },
-      now,
-    });
+  const local = reservations[0].payment;
+  const capture = await attach(local);
+  const next = await attach(reservations[2].payment);
+  const confirm = (pay, current, currentClock = clock) => bookingRepo.applyRazorpayCapture({ bookingId: pay.bookingId, paymentId: pay.id, capture: current, clock: currentClock });
+  await assert.rejects(confirm(local, { ...capture, amount: capture.amount + 100 }), { details: { code: 'PAYMENT_MISMATCH' } });
+  const [first, repeat] = await Promise.all([confirm(local, capture), confirm(local, capture)]);
+  assert.equal(first.booking.status, 'confirmed');
+  assert.match(first.booking.accessPin, /^\d{4}$/);
+  assert.equal(repeat.booking.accessPin, first.booking.accessPin);
+  assert.equal((await prisma.bookingSlot.findFirstOrThrow({ where: { bookingId: one.id } })).status, 'confirmed');
 
-    // Verify booking has transitioned to 'expired' and NOT 'confirmed'
-    assert.equal(result.booking.status, 'expired');
-    assert.equal(result.payment.status, 'success');
+  const lateClock = () => new Date(now.getTime() + 601000);
+  const late = await Promise.all([confirm(reservations[2].payment, next, lateClock), confirm(reservations[2].payment, next, lateClock)]);
+  assert.ok(late.every(({ booking }) => booking.status === 'expired' && !booking.accessPin));
+  const lateKey = { bookingId: two.id, type: 'credit_issued' };
+  assert.equal(await prisma.walletTransaction.count({ where: lateKey }), Number(reservations[2].booking.creditsApplied) > 0 ? 1 : 0);
+  assert.equal(await prisma.refund.count({ where: { paymentId: reservations[2].payment.id, status: 'queued' } }), 1);
+  await assert.rejects(payments.requestRefund({
+    payment: await payments.getPayment(local.id), requestKey: user.id, actorId: user.id, reason: 'Policy check', now,
+  }), { details: { code: 'REFUND_INELIGIBLE' } });
+  await assert.rejects(reserve(await hold('11:00', '12:00', undefined, false)), { details: { code: 'WAIVER_REQUIRED' } });
 
-    // Verify database booking slot has transitioned to 'expired'
-    const updatedSlot = await prisma.bookingSlot.findUnique({ where: { id: slot.id } });
-    assert.equal(updatedSlot.status, 'expired');
+  const delivery = { id: eventId, eventType: 'payment.captured', event: { paymentId: capture.id, orderId: capture.orderId }, now };
+  await Promise.all([payments.enqueueWebhook(delivery), payments.enqueueWebhook(delivery)]);
+  assert.equal(await prisma.razorpayWebhookEvent.count({ where: { id: eventId } }), 1);
+});
 
-    // Test 3 Verification: creditsApplied is preserved (NOT zeroed out) during repo transition
-    assert.equal(Number(result.booking.creditsApplied), 100);
-
-    // Verify database booking record status and preserved credits
-    const dbBooking = await prisma.booking.findUnique({ where: { id: booking.id } });
-    assert.equal(dbBooking.status, 'expired');
-    assert.equal(Number(dbBooking.creditsApplied), 100);
-  });
-
-  await t.test('Test 2: On-time payment behavior is unchanged', async () => {
-    const now = new Date('2026-06-20T12:00:00.000Z');
-    const expiresAt = new Date('2026-06-20T12:05:00.000Z'); // expires in 5 mins (on-time)
-
-    const booking = await prisma.booking.create({
-      data: {
-        venueId: venue.id,
-        userId: user.id,
-        slotDate: new Date('2026-06-20T00:00:00.000Z'),
-        sessionStartTime: new Date('1970-01-01T09:00:00.000Z'),
-        sessionEndTime: new Date('1970-01-01T10:00:00.000Z'),
-        sessionDurationMins: 60,
-        courtCount: 1,
-        slotUnitCount: 1,
-        status: 'pending_payment',
-        baseAmount: 500,
-        totalAmount: 500,
-        creditsApplied: 0,
-        expiresAt,
-        waiverAccepted: true,
-      },
-    });
-
-    const slot = await prisma.bookingSlot.create({
-      data: {
-        bookingId: booking.id,
-        courtId: court.id,
-        slotDate: new Date('2026-06-20T00:00:00.000Z'),
-        slotStartTime: new Date('1970-01-01T09:00:00.000Z'),
-        slotEndTime: new Date('1970-01-01T10:00:00.000Z'),
-        status: 'pending_payment',
-        unitPrice: 500,
-      },
-    });
-
-    const payment = await prisma.payment.create({
-      data: {
-        bookingId: booking.id,
-        amount: 500,
-        gateway: 'phonepe',
-        merchantOrderId: `PP-ONTIME-${suffix}`,
-        status: 'initiated',
-      },
-    });
-
-    // Execute confirmProviderPayment (Case A: NOT expired)
-    const result = await repository.confirmProviderPayment({
-      paymentId: payment.id,
-      bookingId: booking.id,
-      payload: { mock: 'ontime' },
-      now,
-    });
-
-    // Verify booking transitions to 'confirmed'
-    assert.equal(result.booking.status, 'confirmed');
-    assert.equal(result.payment.status, 'success');
-
-    // Verify slots transition to 'confirmed'
-    const updatedSlot = await prisma.bookingSlot.findUnique({ where: { id: slot.id } });
-    assert.equal(updatedSlot.status, 'confirmed');
-  });
+test('a definitive order rejection restores credits exactly once and rejects a stale attachment', async (t) => {
+  const { prisma, bookingRepo, payments, user, now, hold, attach, reserve } = await fixture(t);
+  await prisma.user.update({ where: { id: user.id }, data: { walletCredits: 250 } });
+  const rejectedHold = await hold('12:00', '13:00');
+  const rejectedOrder = await reserve(rejectedHold);
+  assert.equal(Number(rejectedOrder.payment.amount), 250);
+  const leaseUntil = await payments.claimPayment(rejectedOrder.payment.id, now);
+  assert.ok(leaseUntil);
+  const rejection = { id: rejectedOrder.payment.id, bookingId: rejectedHold.id, leaseUntil };
+  await bookingRepo.rejectPendingOrder({ ...rejection, leaseUntil: now });
+  assert.equal(Number((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).walletCredits), 0);
+  await Promise.all([bookingRepo.rejectPendingOrder(rejection), bookingRepo.rejectPendingOrder(rejection)]);
+  assert.equal((await payments.getPayment(rejectedOrder.payment.id)).status, 'failed');
+  const released = await prisma.booking.findUniqueOrThrow({ where: { id: rejectedHold.id } });
+  assert.equal(released.status, 'pending_payment');
+  assert.equal(Number(released.creditsApplied), 0);
+  assert.equal(Number((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).walletCredits), 250);
+  assert.equal(await prisma.walletTransaction.count({ where: { bookingId: rejectedHold.id, type: 'credit_issued' } }), 1);
+  await prisma.user.update({ where: { id: user.id }, data: { walletCredits: 150 } });
+  const retriedOrder = await reserve(rejectedHold);
+  assert.equal(retriedOrder.payment.id, rejectedOrder.payment.id);
+  assert.equal(retriedOrder.payment.receipt, rejectedOrder.payment.receipt);
+  assert.equal(Number(retriedOrder.payment.amount), 350);
+  assert.equal(Number(retriedOrder.booking.creditsApplied), 150);
+  const staleOrder = { id: 'order_stale', receipt: rejectedOrder.payment.receipt, amount: 25000, currency: 'INR' };
+  assert.equal((await payments.attachOrder(retriedOrder.payment.id, staleOrder, now)).count, 0);
+  await attach(retriedOrder.payment);
 });

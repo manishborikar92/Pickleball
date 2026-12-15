@@ -84,19 +84,23 @@ enum BookingType {
 }
 
 enum PaymentGateway {
-  phonepe
+  razorpay
   wallet
-  sandbox
   cash
 }
 
 enum PaymentStatus {
+  order_pending
   initiated
   success
   failed
-  refund_pending
-  refunded
-  refund_failed
+}
+
+enum RefundStatus {
+  queued
+  pending
+  processed
+  failed
 }
 
 enum WalletTransactionType {
@@ -553,31 +557,71 @@ model BookingSlot {
 }
 
 model Payment {
-  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId         String        @map("booking_id") @db.Uuid
-  gateway           PaymentGateway @default(phonepe)
-  merchantOrderId   String?       @unique @map("merchant_order_id") @db.VarChar(255)
-  gatewayOrderId    String?       @map("gateway_order_id") @db.VarChar(255)
-  gatewayPaymentId  String?       @map("gateway_payment_id") @db.VarChar(255)
-  upiVpa            String?       @map("upi_vpa") @db.VarChar(255)
-  paymentMode       String?       @map("payment_mode") @db.VarChar(30)
-  amount            Decimal       @db.Decimal(10, 2)
-  currency          String        @default("INR") @db.Char(3)
-  status            PaymentStatus @default(initiated)
-  webhookReceivedAt DateTime?     @map("webhook_received_at") @db.Timestamptz(6)
-  idempotencyKey    String?       @unique @map("idempotency_key") @db.VarChar(255)
-  merchantRefundId  String?       @unique @map("merchant_refund_id") @db.VarChar(255)
-  refundAmount      Decimal?      @map("refund_amount") @db.Decimal(10, 2)
-  refundInitiatedAt DateTime?     @map("refund_initiated_at") @db.Timestamptz(6)
-  refundCompletedAt DateTime?     @map("refund_completed_at") @db.Timestamptz(6)
-  rawWebhookPayload  Json?         @map("raw_webhook_payload")
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId          String         @map("booking_id") @db.Uuid
+  gateway            PaymentGateway
+  amount             Decimal        @db.Decimal(10, 2)
+  currency           String         @default("INR") @db.Char(3)
+  status             PaymentStatus
+  paymentMode        String?        @map("payment_mode") @db.VarChar(30)
+  receipt            String?        @unique @db.VarChar(40)
+  razorpayOrderId    String?        @unique @map("razorpay_order_id") @db.VarChar(64)
+  razorpayPaymentId  String?        @unique @map("razorpay_payment_id") @db.VarChar(64)
+  razorpaySignature  String?        @map("razorpay_signature") @db.Char(64)
+  lastFailureAt      DateTime?      @map("last_failure_at") @db.Timestamptz(6)
+  capturedAt         DateTime?      @map("captured_at") @db.Timestamptz(6)
+  appliedAt          DateTime?      @map("applied_at") @db.Timestamptz(6)
+  nextAttemptAt      DateTime?      @map("next_attempt_at") @db.Timestamptz(6)
+  leaseUntil         DateTime?      @map("lease_until") @db.Timestamptz(6)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  booking            Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  refunds            Refund[]
 
   @@index([bookingId])
   @@index([status])
+  @@index([nextAttemptAt])
   @@map("payments")
+}
+
+model Refund {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId          String       @map("payment_id") @db.Uuid
+  razorpayPaymentId  String       @map("razorpay_payment_id") @db.VarChar(64)
+  razorpayRefundId   String?      @unique @map("razorpay_refund_id") @db.VarChar(64)
+  requestKey         String?      @unique @map("request_key") @db.VarChar(64)
+  requestFingerprint String?      @map("request_fingerprint") @db.Char(64)
+  receipt            String?      @unique @db.VarChar(40)
+  actorId            String?      @map("actor_id") @db.Uuid
+  reason             String       @db.VarChar(255)
+  amount             Decimal      @db.Decimal(10, 2)
+  status             RefundStatus
+  nextAttemptAt      DateTime?    @map("next_attempt_at") @db.Timestamptz(6)
+  leaseUntil         DateTime?    @map("lease_until") @db.Timestamptz(6)
+  attempts           Int          @default(0)
+  processedAt        DateTime?    @map("processed_at") @db.Timestamptz(6)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  payment            Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, status])
+  @@index([nextAttemptAt])
+  @@map("refunds")
+}
+
+model RazorpayWebhookEvent {
+  id             String    @id @db.VarChar(100)
+  eventType      String    @map("event_type") @db.VarChar(40)
+  event          Json
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+  leaseUntil     DateTime? @map("lease_until") @db.Timestamptz(6)
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+  lastErrorCode  String?   @map("last_error_code") @db.VarChar(64)
+  receivedAt     DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  @@index([nextAttemptAt])
+  @@map("razorpay_webhook_events")
 }
 
 model WalletTransaction {

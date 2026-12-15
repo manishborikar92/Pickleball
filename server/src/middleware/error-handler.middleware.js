@@ -32,7 +32,7 @@ export const errorHandler = (err, req, res, _next) => {
   const config = req.app.get('config');
   const isProd = config?.isProduction;
   const path = req.originalUrl.split('?')[0];
-  const privateRequest = ['/auth/', '/admin/venues/'].some((prefix) => path.startsWith(`${config?.app?.apiPrefix}${prefix}`));
+  const privateRequest = ['/auth/', '/admin/venues/', '/payments/'].some((prefix) => path.startsWith(`${config?.app?.apiPrefix}${prefix}`));
   let normalized;
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     normalized = new BadRequestError('Invalid JSON payload');

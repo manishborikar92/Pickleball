@@ -68,10 +68,6 @@ ALTER TABLE "payments"
   ADD CONSTRAINT "payments_amount_non_negative"
   CHECK ("amount" >= 0);
 
-ALTER TABLE "payments"
-  ADD CONSTRAINT "payments_refund_amount_non_negative"
-  CHECK ("refund_amount" IS NULL OR "refund_amount" >= 0);
-
 ALTER TABLE "wallet_transactions"
   ADD CONSTRAINT "wallet_transactions_amount_positive"
   CHECK ("amount" > 0);
@@ -104,10 +100,6 @@ WHERE "name" IS NULL AND "deleted_at" IS NULL;
 CREATE INDEX "staff_credentials_pending_activation_idx"
 ON "staff_credentials" ("created_at")
 WHERE "status" = 'pending_activation' AND "deleted_at" IS NULL;
-
-CREATE INDEX "payments_initiated_idx"
-ON "payments" ("created_at")
-WHERE "status" = 'initiated';
 
 CREATE INDEX "active_refresh_tokens_session_idx"
 ON "refresh_tokens" ("session_id", "expires_at")

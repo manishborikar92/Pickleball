@@ -7,6 +7,8 @@ const web = "http://127.0.0.1:5500";
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60000,
+  // The optional desktop audit shares the admin operations fixture and cleanup.
+  workers: process.env.ADMIN_DESKTOP_AUDIT === "1" ? 1 : undefined,
   outputDir: ".next/lifecycle-test-results",
   use: { baseURL: web, browserName: "chromium" },
   webServer: [

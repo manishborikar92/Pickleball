@@ -14,7 +14,6 @@ import { createDefaultPaymentsService } from './modules/payments/index.js';
 import { createDefaultVenuesService } from './modules/venues/index.js';
 import { createDefaultRewardsService } from './modules/rewards/index.js';
 import { createDefaultNotificationsService } from './modules/notifications/index.js';
-import { createPaymentProviderFromEnv } from './modules/payments/provider-factory.js';
 
 export const startServer = async () => {
   let shutdownManager;
@@ -44,7 +43,9 @@ export const startServer = async () => {
 
   await connectDatabase(config);
 
-  const app = createApp();
+  const authService = createDefaultAuthService({ config });
+  const paymentsService = createDefaultPaymentsService({ config, authService });
+  const app = createApp({ paymentsService });
   const server = app.listen(config.app.port, config.app.host);
 
   await new Promise((resolve, reject) => {
@@ -66,19 +67,10 @@ export const startServer = async () => {
   // The Prisma client is a process-wide singleton, so the connection pool
   // is shared. Services are stateless factories, so duplication is safe.
   const venueService = createDefaultVenuesService();
-  const authService = createDefaultAuthService({ config });
   const adminLifecycle = createAdminLifecycleService({ config });
-  const paymentProvider = createPaymentProviderFromEnv(config);
-  const bookingsService = createDefaultBookingsService({ config, venueService, paymentProvider });
+  const bookingsService = createDefaultBookingsService({ config, venueService });
   const rewardsService = createDefaultRewardsService();
   const notificationsService = createDefaultNotificationsService({ config });
-  const { reconciliationService } = createDefaultPaymentsService({
-    bookingsService,
-    config,
-    authService,
-    paymentProvider,
-  });
-
   const scheduler = createScheduler({
     jobs: [
       { name: 'purge-expired-records', execute: () => authService.purgeExpiredRecords() },
@@ -88,19 +80,25 @@ export const startServer = async () => {
       { name: 'sweep-completed-bookings', execute: () => bookingsService.sweepCompletedBookings() },
       { name: 'sweep-expired-reward-instances', execute: () => rewardsService.sweepExpiredInstances() },
       { name: 'dispatch-due-notifications', execute: () => notificationsService.dispatchDueNotifications() },
-      { name: 'reconcile-stale-payments', execute: () => reconciliationService.reconcileStalePayments() },
     ],
     intervalMs: config.scheduler.intervalMs,
     disabled: config.isTest || config.scheduler.disabled,
     logger,
   });
+  const paymentsScheduler = createScheduler({
+    jobs: [{ name: 'reconcile-razorpay', execute: paymentsService.run }],
+    intervalMs: 3000,
+    disabled: config.isTest || config.scheduler.disabled,
+    logger: { ...logger, info() {} },
+  });
 
   scheduler.start();
+  paymentsScheduler.start();
 
   shutdownManager = createShutdownManager({
     server,
     config,
-    cleanup: [() => scheduler.stop(), disconnectDatabase],
+    cleanup: [() => Promise.all([scheduler.stop(), paymentsScheduler.stop()]), disconnectDatabase],
   });
 
   return { app, server, shutdownManager, scheduler };
@@ -112,4 +110,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   });
 }
-

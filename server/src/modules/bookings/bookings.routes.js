@@ -13,6 +13,7 @@ import {
 
 export const createBookingsRouter = ({
   bookingsService,
+  paymentsService,
   authMiddleware = authenticate(),
   onboardingMiddleware = requireOnboarding(),
 } = {}) => {
@@ -21,7 +22,7 @@ export const createBookingsRouter = ({
   }
 
   const router = Router();
-  const controller = createBookingsController({ bookingsService });
+  const controller = createBookingsController({ bookingsService, paymentsService });
 
   router.post('/price-preview', validate(bookingSelectionSchema), controller.pricePreview);
   router.post('/hold', authMiddleware, onboardingMiddleware, validate(bookingSelectionSchema), controller.createHold);

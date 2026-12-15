@@ -13,7 +13,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
 ├── docs/                          # All documentation and AI context
 │   ├── product/                   # Business rules and specs
 │   ├── specs/                     # API and DB specs
-│   ├── integrations/              # WhatsApp and PhonePe integration details
+│   ├── integrations/              # WhatsApp and Razorpay integration details
 │   ├── operations/                # Costings and server setup guides
 │   ├── ai/                        # AI context (this folder)
 │   └── adrs/                      # Architectural Decision Records
@@ -32,7 +32,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
 │   │       ├── health/            # Liveness/Readiness endpoints
 │   │       ├── notifications/     # Outbox planner, dispatcher, transport, settings & logs (ADR-011)
 │   │       ├── openapi/           # OpenAPI specs and Postman generation
-│   │       ├── payments/          # Gateway logic: PhonePe provider, JSON verification, webhook, reconciliation
+│   │       ├── payments/          # Gateway logic: Razorpay REST client, authenticated verification, webhook and reconciliation queue
 │   │       ├── reviews/           # Venue reviews: submission, public listing, and moderation
 │   │       ├── rewards/           # Reward engine: issuance, reveal, vouchers, mechanisms, moderation
 │   │       ├── users/             # User profile, wallet, and history
@@ -78,7 +78,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
 - **Shared Form Controls (`web/src/components/shared/Form.js`)**: Provides the stable dashboard form primitives reused by the profile editor (`Input` and `FormAlert`) and other application forms. The profile editor owns its explicit label, description, and error associations so this shared component remains backward-compatible. *Owner: Frontend Engineer*.
 - **Cookie Management (`web/src/lib/cookies.js`)**: Centralized cookie operations (set, clear, extract). *Owner: Core Developer*.
 - **Marketing Pages (`web/src/app/(marketing)/`)**: Static/cached pages with shared Header + Footer layout. *Owner: Frontend Engineer*.
-- **Booking Flow (`web/src/app/(booking)/`)**: Dynamic booking; the checkout transaction runs server-side via `checkoutBookingAction`. `/booking/redirect` is the PhonePe return landing and uses `verifyPaymentAction` before replacing itself with the booking page. *Owner: Frontend Engineer*.
+- **Booking Flow (`web/src/app/(booking)/`)**: Dynamic booking; the checkout transaction runs server-side via `checkoutBookingAction`. The Standard Checkout handler uses `verifyPaymentAction` and opens the booking detail. *Owner: Frontend Engineer*.
 - **Customer Dashboard (`web/src/app/(dashboard)/`)**: Renders overview, bookings, wallet, rewards, and the authenticated `/dashboard/profile` name-update form with Suspense streaming where applicable. The profile page uses the shared dashboard shell and account-settings form composition. *Owner: Frontend Engineer*.
 - **Admin Panel (`web/src/app/(admin)/`)**: Operator interface for schedules, pricing, rewards (redemption desk, mechanism editor, instance table), notifications toggles + activity log, courts, users. *Owner: Frontend Engineer*.
 - **Shared Portal (`web/src/components/shared/Portal.js`)**: SSR-safe `createPortal` wrapper that projects overlay content under `document.body`. Any `position: fixed` dialog rendered deep in the tree must go through it — ancestor CSS containment contexts (transform/overflow/contain on layout wrappers) otherwise re-scope fixed positioning and clip the overlay (first hit: the reward scratch overlay). *Owner: Frontend Engineer*.
@@ -115,7 +115,7 @@ This matrix establishes bidirectional mapping between product specifications and
 | **Scheduling Engine & Admin Calendar** | Product §3 and §10.1, API §10 | `Schedule`, `ScheduleException` | `server/src/modules/venues` (`venue-calendar.js`, `admin-calendar.*`) | Customer booking grid and `/admin/schedule` |
 | **Slot Locking** | `docs/product/02-BUSINESS-LOGIC.md` | `BookingSlot`, `Booking` | `server/src/modules/bookings` | `web/src/app/(booking)/venues/[slug]/book` |
 | **Admin Walk-Ins & Blocks** | Product §§6.4–6.5, API §10 | `Booking`, `BookingSlot`, `Payment` | `server/src/modules/bookings` (`admin-bookings.*`, booking services and repository) | `/admin/bookings`, `web/src/lib/dal/adminOperations.js`, and `web/src/lib/actions/adminOperations.js` |
-| **PhonePe Payments**| `docs/integrations/02-PAYMENT-INTEGRATION.md`| `Payment` | `server/src/modules/payments` | `web/src/app/(booking)/booking/redirect` |
+| **Razorpay Payments**| `docs/integrations/02-PAYMENT-INTEGRATION.md`| `Payment` | `server/src/modules/payments` | `web/src/components/features/booking/BookingClient.js` |
 | **Wallet Credits** | `docs/product/02-BUSINESS-LOGIC.md` | `WalletTransaction` | `server/src/modules/users` | `web/src/app/(dashboard)/dashboard/wallet` |
 | **Customer Profile Update** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `User` | `server/src/modules/users` (`PATCH /users/me`) | `web/src/app/(dashboard)/dashboard/profile` + `web/src/lib/actions/auth.js` |
 | **Review Rating** | `docs/product/01-PROJECT-OVERVIEW.md` | `Review` | `server/src/modules/reviews` | `web/src/components/features/review` |

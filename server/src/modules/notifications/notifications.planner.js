@@ -10,9 +10,8 @@ const isUniqueConflict = (error) => error?.code === 'P2002';
 /**
  * Notification scheduling service — the notifications counterpart of the
  * rewards issuance service (`createRewardIssuanceService`). It is injected into
- * the bookings repository and called inside ALL THREE booking-confirmation
- * transactions (`confirmWalletOnlyPayment`, `confirmProviderPayment`,
- * `confirmBooking`) so scheduling commits atomically with confirmation. A
+ * the bookings repository and called inside online capture, wallet settlement,
+ * and admin walk-in transactions so scheduling commits atomically. A
  * rolled-back confirmation leaves no orphaned outbox rows; a duplicate confirm
  * signal is absorbed by `UNIQUE (booking_id, type)`.
  *

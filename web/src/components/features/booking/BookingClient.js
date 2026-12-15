@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TimerReset } from "lucide-react";
 
@@ -14,11 +14,13 @@ import { VenueHero } from "./VenueHero";
 import { useBookingSelection } from "@/hooks/useBookingSelection";
 import { useCountdown } from "@/hooks/useCountdown";
 import { formatCountdown } from "@/lib/bookingEngine";
+import { openRazorpayCheckout } from "@/lib/services/razorpayCheckout";
 import {
   checkoutBookingAction,
   confirmHeldBookingAction,
   getBookingStatusAction,
   getWalletBalanceAction,
+  verifyPaymentAction,
 } from "@/lib/actions/booking";
 
 const INITIAL_AUTH = {
@@ -31,8 +33,7 @@ const INITIAL_AUTH = {
 
 /**
  * sessionStorage persistence for the active hold. The hold otherwise lives only
- * in component state, so a reload or a return from the payment gateway (full-page
- * redirect, back button) would strand the user: the booking stays held
+ * in component state, so a reload or navigating away would strand the user: the booking stays held
  * server-side — its slots even show as "pending" on the grid — with no way to
  * resume paying for it. Persisting {hold + selection snapshot} lets the page
  * restore checkout and resume the same payment within the hold's TTL.
@@ -40,6 +41,22 @@ const INITIAL_AUTH = {
  */
 function getHoldStorageKey(venueId) {
   return `pb:hold:${venueId}`;
+}
+
+function readCommitRequest(venueId) {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(`pb:commit:${venueId}`));
+  } catch {
+    return null;
+  }
+}
+
+function persistCommitRequest(venueId, request) {
+  try {
+    const key = `pb:commit:${venueId}`;
+    if (request) window.sessionStorage.setItem(key, JSON.stringify(request));
+    else window.sessionStorage.removeItem(key);
+  } catch {}
 }
 
 function readPersistedHold(venueId) {
@@ -150,6 +167,8 @@ export function BookingClient({
   const [waiver, setWaiver] = useState({ time: false, policy: false });
   const [checkoutError, setCheckoutError] = useState("");
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const checkoutBusy = useRef(false);
+  const commitRequest = useRef(null);
 
   const handleDateSelect = useCallback((date) => {
     selection.selectDate(date);
@@ -200,7 +219,10 @@ export function BookingClient({
     getBookingStatusAction(hold.bookingId)
       .then((res) => {
         if (cancelled) return;
-        if (!res.ok || res.data.status !== "pending_payment") {
+        if (res.ok && res.data.status === "confirmed") {
+          clearPersistedHold(venue.id);
+          window.location.assign(`/booking/${hold.bookingId}`);
+        } else if ((res.ok && res.data.status !== "pending_payment") || res.error?.status === 404) {
           clearPersistedHold(venue.id);
           setHold(INITIAL_HOLD);
         }
@@ -251,7 +273,8 @@ export function BookingClient({
    * longer be re-priced), so release the selection and refresh the grid; the
    * resume banner remains the way back into the payment.
    */
-  function handleCloseModal() {
+  const handleCloseModal = useCallback(() => {
+    if (checkoutBusy.current) return;
     if (hold.status === "expired") {
       handleReturnToGrid();
       return;
@@ -259,10 +282,10 @@ export function BookingClient({
     setAuth(INITIAL_AUTH);
     if (hold.status === "active") {
       setCheckoutError("");
-      selection.clearSelections();
-      selection.refreshAvailability();
+      clearSelections();
+      refreshAvailability();
     }
-  }
+  }, [hold.status, handleReturnToGrid, clearSelections, refreshAvailability]);
 
   function handleAuthSuccess(userData) {
     setAuth((current) => ({
@@ -281,7 +304,7 @@ export function BookingClient({
   }
 
   async function handleConfirmPayment() {
-    if (!waiver.time || !waiver.policy) return;
+    if (checkoutBusy.current || !waiver.time || !waiver.policy) return;
 
     // First click commits (hold → waiver → pay in one server pass); once a hold
     // exists (cancelled gateway popup, resumed checkout), Pay resumes the same
@@ -292,17 +315,29 @@ export function BookingClient({
       return;
     }
 
+    checkoutBusy.current = true;
     setCheckoutLoading(true);
     setCheckoutError("");
 
     try {
+      const selectionKey = resuming ? hold.selectionKey : JSON.stringify(selection.selectionPayload.value);
+      if (!resuming) {
+        const saved = commitRequest.current || readCommitRequest(venue.id);
+        commitRequest.current = saved?.selectionKey === selectionKey && saved.expiresAt > Date.now()
+          ? saved : { selectionKey, requestKey: crypto.randomUUID(), expiresAt: Date.now() + 10 * 60 * 1000 };
+        persistCommitRequest(venue.id, commitRequest.current);
+      }
       const result = resuming
         ? await confirmHeldBookingAction(hold.bookingId, { useWalletCredits: true })
-        : await checkoutBookingAction(selection.selectionPayload.value, { useWalletCredits: true });
+        : await checkoutBookingAction(selection.selectionPayload.value, {
+          useWalletCredits: true, requestKey: commitRequest.current.requestKey,
+        });
 
       // Another user took one of the slots between preview and commit — back to
       // the grid with fresh availability so the user reselects against truth.
       if (result.kind === "conflict") {
+        commitRequest.current = null;
+        persistCommitRequest(venue.id, null);
         setAuth(INITIAL_AUTH);
         setCheckoutError(result.message || "Some of your selected slots were just taken.");
         selection.clearSelections();
@@ -313,6 +348,8 @@ export function BookingClient({
       // The payment window lapsed before this attempt — release local state via
       // the same path as a client-observed expiry.
       if (result.kind === "error" && result.code === "hold_expired") {
+        commitRequest.current = null;
+        persistCommitRequest(venue.id, null);
         clearPersistedHold(venue.id);
         setHold((current) => ({ ...current, status: "expired" }));
         selection.refreshAvailability();
@@ -321,20 +358,16 @@ export function BookingClient({
 
       // Wallet-only / already-confirmed — go straight to the unified status page.
       if (result.kind === "confirmed") {
+        persistCommitRequest(venue.id, null);
         clearPersistedHold(venue.id);
         window.location.assign(`/booking/${result.bookingId}`);
         return;
       }
 
-      // Gateway payment — PhonePe iFrame checkout, or a full-page redirect fallback.
-      if (result.kind === "redirect" && result.redirectUrl) {
-        // The commit created the hold: activate the countdown and persist the
-        // hold + checkout-view snapshot so the payment can be resumed after a
-        // cancelled popup, closed modal, reload, or return from the gateway.
+      if (result.bookingId && (result.expiresAt || hold.expiresAt)) {
+        commitRequest.current = null;
+        persistCommitRequest(venue.id, null);
         const expiresAt = result.expiresAt || hold.expiresAt;
-        const selectionKey = resuming
-          ? hold.selectionKey
-          : JSON.stringify(selection.selectionPayload.value);
         const snapshot = hold.resume ?? {
           date: selection.selectedDate,
           courtsData: selection.selectedCourtsData,
@@ -354,38 +387,38 @@ export function BookingClient({
           snapshot,
         });
 
-        if (typeof window.PhonePeCheckout?.transact === "function") {
-          window.PhonePeCheckout.transact({
-            tokenUrl: result.redirectUrl,
-            type: "IFRAME",
-            callback: (response) => {
-              if (response === "USER_CANCEL") {
-                // The hold stays active — the user can hit Pay again and the
-                // backend reuses the initiated payment order.
-                setCheckoutError("Payment was cancelled — your slots are still reserved. You can try again.");
-                setCheckoutLoading(false);
-              } else {
-                // CONCLUDED — verify on the same-origin redirect landing (the
-                // merchantUrls.redirectUrl target); the backend origin never
-                // appears in the browser.
-                window.location.assign(
-                  `/booking/redirect?orderId=${encodeURIComponent(result.merchantOrderId)}`,
-                );
-              }
-            },
-          });
+        if (result.kind === "payment_pending") {
+          window.location.assign(`/booking/${result.bookingId}`);
           return;
         }
-
-        // Fallback: PhonePe JS bundle not loaded — full-page redirect.
-        window.location.assign(result.redirectUrl);
-        return;
+        if (result.kind === "order_pending") {
+          setCheckoutError("Your payment order is being prepared. Try again in a moment.");
+          return;
+        }
+        if (result.kind === "checkout") {
+          const outcome = await openRazorpayCheckout({ ...result, expiresAt }, {
+            contact: auth.phone,
+            onFailure: () => setCheckoutError("Payment failed. You can retry in Razorpay or close checkout."),
+          });
+          if (outcome.kind === "submitted") {
+            await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => {});
+            window.location.assign(`/booking/${result.bookingId}`);
+            return;
+          }
+          if (outcome.kind === "failed") {
+            setCheckoutError("Payment failed. You can retry before your hold expires.");
+            return;
+          }
+          setCheckoutError("Checkout closed. You can resume payment before your hold expires.");
+          return;
+        }
       }
 
       setCheckoutError(result.message || "Payment could not be initiated. Please try again.");
     } catch (error) {
       setCheckoutError(error.message || "Could not complete booking.");
     } finally {
+      checkoutBusy.current = false;
       setCheckoutLoading(false);
     }
   }

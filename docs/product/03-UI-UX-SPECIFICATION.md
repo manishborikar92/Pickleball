@@ -204,7 +204,7 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
   1. "I confirm my booking is for [full time string] and understand it is non-refundable."
   2. "I accept the Terms & Conditions and Liability Waiver."
 - Final total amount.
-- CTA: "Confirm & Pay" → commits the booking in one server pass (`POST /bookings/hold` → waiver → initiate-payment), then opens the PhonePe payment sheet or confirms a wallet-only booking. Slot contention at commit shows a clear conflict message and refreshes the grid.
+- CTA: "Confirm & Pay" → commits the booking in one server pass (`POST /bookings/hold` → waiver → initiate-payment), then opens the Razorpay payment sheet or confirms a wallet-only booking. Slot contention at commit shows a clear conflict message and refreshes the grid.
 - From the commit, a countdown timer shows the remaining 10-minute payment window. If the gateway step is cancelled or abandoned (popup dismissed, modal closed, reload), the payment can be resumed within the window — a "Resume checkout" banner on the grid shows the remaining time, and the backend reuses the initiated payment order. An expired window releases the slots and returns the user to selection.
 
 ---
@@ -217,9 +217,9 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
 - Success animation or checkmark.
 - "You're booked!" heading.
 - Booking details card: venue, court, date, time, amount paid.
-- Court access PIN (if smart lock integration is active — future feature).
+- Court access PIN for a confirmed online booking. Smart-lock support is a future feature.
 - "View My Bookings" and "Book Again" links.
-- A WhatsApp confirmation is simultaneously sent to the user.
+- The web receipt displays on confirmation. Immediate WhatsApp confirmation remains planned. Eligible reminder and review notifications are scheduled separately.
 
 ---
 

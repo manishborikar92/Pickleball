@@ -861,6 +861,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           tags: ['Bookings'],
           summary: 'Create an atomic pending booking hold',
           security: [{ bearerAuth: [] }],
+          parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', format: 'uuid' } }],
           requestBody: {
             required: true,
             content: {
@@ -932,7 +933,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
       [`/bookings/{bookingId}/initiate-payment`]: {
         post: {
           tags: ['Bookings'],
-          summary: 'Initiate wallet or sandbox payment for a held booking',
+          summary: 'Initiate or resume payment for a held booking',
           security: [{ bearerAuth: [] }],
           parameters: [
             { name: 'bookingId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
@@ -952,104 +953,88 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
           responses: {
             200: { description: 'Payment initiated or booking confirmed by wallet', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
+            202: { description: 'Order preparation or payment confirmation pending' },
             410: { description: 'Booking hold expired', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             422: { description: 'Waiver required', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },
-      [`/payments/status/{merchantOrderId}`]: {
+      ['/payments/{paymentId}']: {
         get: {
           tags: ['Payments'],
-          summary: 'Get payment status',
+          summary: 'Get the current payment status for your booking',
           security: [{ bearerAuth: [] }],
-          parameters: [
-            { name: 'merchantOrderId', in: 'path', required: true, schema: { type: 'string', example: 'SANDBOX-order-1' } },
-          ],
+          parameters: [{ name: 'paymentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          responses: { 200: { description: 'Current payment and booking statuses' }, 404: { description: 'Payment not found' } },
+        },
+      },
+      ['/payments/{paymentId}/verify']: {
+        post: {
+          tags: ['Payments'],
+          summary: 'Verify a Razorpay Checkout response for your booking',
+          security: [{ bearerAuth: [] }],
+          parameters: [{ name: 'paymentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: {
+            type: 'object', required: ['razorpay_order_id', 'razorpay_payment_id', 'razorpay_signature'],
+            properties: {
+              razorpay_order_id: { type: 'string', example: 'order_Example123' },
+              razorpay_payment_id: { type: 'string', example: 'pay_Example123' },
+              razorpay_signature: { type: 'string', description: 'HMAC signature returned by Checkout', pattern: '^[a-fA-F0-9]{64}$' },
+            },
+          } } } },
           responses: {
-            200: { description: 'Payment status', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
-            404: { description: 'Payment not found', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            200: { description: 'Verified capture recorded' }, 202: { description: 'Awaiting captured payment' },
+            400: { description: 'Invalid checkout signature' }, 404: { description: 'Payment not found' },
           },
         },
       },
-      [`/payments/verify`]: {
+      ['/payments/webhooks/razorpay']: {
+        post: {
+          tags: ['Payments'],
+          summary: 'Accept a signed Razorpay event',
+          parameters: [
+            { name: 'X-Razorpay-Signature', in: 'header', required: true, schema: { type: 'string' } },
+            { name: 'X-Razorpay-Event-Id', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+          responses: {
+            204: { description: 'Event durably accepted, already received, or outside the supported event types' },
+            400: { description: 'Malformed webhook event' }, 401: { description: 'Invalid signature' },
+          },
+        },
+      },
+      ['/admin/venues/{venueId}/payments/{paymentId}/refunds']: {
+        post: {
+          tags: ['Admin Operations'],
+          summary: 'Request an exceptional Razorpay refund',
+          description: 'Requires a venue-scoped admin-password session with issue_credits.',
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            ...['venueId', 'paymentId'].map((name) => ({ name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } })),
+            { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', format: 'uuid' } },
+          ],
+          requestBody: { required: true, content: { 'application/json': { schema: {
+            type: 'object', required: ['reason'], properties: {
+              amount_minor: { type: 'integer', minimum: 100, example: 5000 },
+              reason: { type: 'string', minLength: 5, maxLength: 255, example: 'Refund an unapplied capture' },
+            },
+          } } } },
+          responses: {
+            200: { description: 'Existing matching request' }, 202: { description: 'Refund queued' },
+            403: { description: 'Venue permission required' }, 404: { description: 'Payment not found' },
+            409: { description: 'Payment or request cannot be refunded' }, 422: { description: 'Invalid refundable amount' },
+          },
+        },
+      },
+      ['/admin/venues/{venueId}/payments/{paymentId}/refunds/{refundId}']: {
         get: {
-          tags: ['Payments'],
-          summary: 'Verify payment (PhonePe Verify Payment Response step)',
-          description: 'Backs the frontend /booking/redirect page — the target of PhonePe merchantUrls.redirectUrl. Verifies the payment with the gateway Order Status API, processes terminal states idempotently, and returns the booking reference as JSON. Returns state UNKNOWN (with the booking reference) when the gateway is unreachable so the frontend can land on the unified booking page.',
-          parameters: [
-            { name: 'orderId', in: 'query', required: true, schema: { type: 'string', example: 'PP-booking123' } },
-          ],
-          responses: {
-            200: { description: 'Payment verified; booking reference and statuses returned', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
-            404: { description: 'No payment found for the given orderId', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-          },
-        },
-      },
-      [`/payments/webhooks/phonepe`]: {
-        post: {
-          tags: ['Payments'],
-          summary: 'PhonePe webhook callback receiver',
-          description: 'Receives server-to-server transaction status callbacks from PhonePe. Authenticates messages via basic authentication credentials.',
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    response: { type: 'string', description: 'Base64 encoded payload from PhonePe containing payment details' },
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: { description: 'Webhook acknowledged and processed successfully' },
-            401: { description: 'Unauthorized signature or credentials' },
-          },
-        },
-      },
-      [`/payments/{paymentId}/refund`]: {
-        post: {
-          tags: ['Payments'],
-          summary: 'Initiate a refund for a payment',
+          tags: ['Admin Operations'],
+          summary: 'Get a venue refund status',
           security: [{ bearerAuth: [] }],
-          parameters: [
-            { name: 'paymentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: 'e3f01901-cc0a-4fb4-9c4c-4e89791448b1' } },
-          ],
-          requestBody: {
-            required: false,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    amount: { type: 'number', example: 500.00 },
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: { description: 'Refund initiated successfully', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
-            404: { description: 'Payment not found', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-            409: { description: 'Invalid payment state for refund', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-          },
-        },
-      },
-      [`/payments/{paymentId}/refund/retry`]: {
-        post: {
-          tags: ['Payments'],
-          summary: 'Retry a failed refund',
-          security: [{ bearerAuth: [] }],
-          parameters: [
-            { name: 'paymentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: 'e3f01901-cc0a-4fb4-9c4c-4e89791448b1' } },
-          ],
-          responses: {
-            200: { description: 'Refund retry initiated', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
-            404: { description: 'Payment not found', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-            409: { description: 'Invalid payment state for retry', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-          },
+          parameters: ['venueId', 'paymentId', 'refundId'].map((name) => ({
+            name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' },
+          })),
+          responses: { 200: { description: 'Refund status' }, 403: { description: 'Venue permission required' }, 404: { description: 'Refund not found' } },
         },
       },
       [`/reviews`]: {

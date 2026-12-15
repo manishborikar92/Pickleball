@@ -385,7 +385,7 @@ A lightweight `POST /bookings/price-preview` endpoint accepts the full selection
 
 ### 4.4 Quote Validity
 
-The price quote is recalculated at hold time (Step 2 of the booking flow). The hold quote is locked into `bookings.total_amount` and passed to PhonePe. The preview endpoint quote is advisory only.
+The price quote is recalculated at hold time (Step 2 of the booking flow). The hold quote is locked into `bookings.total_amount` and used for the Razorpay order after applying wallet credits. The preview endpoint quote is advisory only.
 
 ---
 
@@ -473,20 +473,22 @@ Step 4 — Checkout Summary & Waiver
   Waiver logged: user_id, IP, server-side timestamp.
 
 Step 5 — Payment
-  PATH A — Wallet-Only (phonepe_amount == 0):
+  PATH A — Wallet-Only (gateway amount is zero):
     Deduct credits, confirm booking immediately.
 
-  PATH B — PhonePe UPI:
+  PATH B — Razorpay UPI:
     POST /bookings/:id/initiate-payment
-    PhonePe iFrame or redirect pay page.
-    Confirmation via webhook (primary) or redirect (secondary).
+    Razorpay Standard Checkout modal.
+    Confirmation via signed webhook or a server-verified Checkout response backed by a captured payment.
 
 Step 6 — Confirmation
   booking.status → 'confirmed'
   All booking_slots.status → 'confirmed'
-  WhatsApp confirmation + receipt sent.
-  Reward instance(s) issued.
+  Store the booking PIN and show it to the owner on the web receipt.
+  Issue eligible rewards and schedule enabled reminder and review notifications.
 ```
+
+An immediate WhatsApp confirmation and receipt is a planned notification. The current booking flow generates the web receipt and schedules the existing reminder and review types.
 
 ### 5.3 Unavailability Reporting
 
@@ -525,20 +527,19 @@ All slot units for all courts in the booking are released simultaneously.
 
 ### 6.1 Stale Payment (Phantom Booking)
 
-**Scenario:** User pays at minute 9. The bank takes 3 minutes to process. By minute 10, the sweeper expires all slot units. At minute 12, PhonePe sends the "Success" webhook, but one or more slot units have since been rebooked by another user.
+**Scenario:** User pays at minute 9. The bank takes 3 minutes to process. By minute 10, the sweeper expires all slot units. At minute 12, Razorpay sends the `payment.captured` webhook, but one or more slot units have since been rebooked by another user.
 
 **Resolution Sequence:**
-1. Backend receives the webhook and finds the booking in `expired` state.
-2. Query `booking_slots` for this booking. Check for conflicts in any `(court_id, slot_date, slot_start_time)` unit against active bookings.
-3. If conflict exists: cannot confirm. Automatically notifies the Admin.
-4. Immediately initiates a PhonePe refund OR issues equivalent wallet credits.
-5. Sends a WhatsApp apology to the user.
+1. Verify the Razorpay capture and the booking and payment association.
+2. Leave the hold expired and the slots released, even when the time remains free.
+3. Restore any still-reserved wallet credits and queue a refund for the unapplied captured amount.
+4. Show refund progress on the expired booking detail. Automated admin alerts and WhatsApp messages about the late capture remain outside this flow.
 
 ### 6.2 Duplicate Webhook
 
-**Scenario:** PhonePe sends the "Success" signal three times for the same transaction.
+**Scenario:** Razorpay sends the capture signal three times for the same transaction.
 
-**Resolution:** The webhook endpoint checks `payments.idempotency_key` before processing. If the key already exists with `status = 'success'`, duplicate signals are gracefully ignored. No duplicate records are created.
+**Resolution:** The webhook endpoint stores the unique event ID. The booking transaction applies each valid capture once even if Checkout verification and different events report it concurrently.
 
 ### 6.3 AM/PM Booking Error Prevention
 
@@ -662,7 +663,8 @@ The admin dashboard surfaces the following at launch:
 
 #### 10.3.1 Financial Revenue Source of Truth
 * **Rule**: All financial revenue reporting must be derived from the `payments` table.
-* **Calculation**: Sum the `amount` of all `payments` rows where `status === 'success'` and `gateway IN ('phonepe', 'sandbox')`, and subtract the `amount` of payments with status `refunded`.
+* **Calculation**: Sum captured amounts where `payments.gateway = 'razorpay'` and `payments.status = 'success'`, then subtract processed refund amounts associated with those captured payments.
+* **Implementation status**. This calculation is a reporting requirement. The admin overview currently leaves revenue blank pending an analytics API.
 * **Note**: Bookings and slot statuses are used strictly for court utilization and operational metrics (e.g. counting past vs. upcoming sessions), never as the financial source of truth.
 
 ---

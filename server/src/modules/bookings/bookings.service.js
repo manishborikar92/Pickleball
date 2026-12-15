@@ -10,6 +10,7 @@ import { formatTime, minutesToTimeDate, timeToMinutes, toDateOnly, toDateValue, 
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { normalizeIndianPhone } from '../auth/auth.utils.js';
 import logger from '../../utils/logger.js';
+import { toPaise } from '../payments/razorpay.js';
 
 const DEFAULT_HOLD_TTL_SECONDS = 10 * 60; // 10 minutes
 const DEFAULT_ACTIVE_HOLD_LIMIT = 2;
@@ -87,6 +88,7 @@ const serializeBooking = (booking) => ({
   expires_at: booking.expiresAt,
   waiver_accepted: booking.waiverAccepted,
   waiver_accepted_at: booking.waiverAcceptedAt,
+  access_pin: booking.status === 'confirmed' ? booking.accessPin : null,
   slots: (booking.slots || []).map((slot) => ({
     id: slot.id,
     court: slot.court ? {
@@ -102,7 +104,9 @@ const serializeBooking = (booking) => ({
   payments: (booking.payments || []).map((payment) => ({
     id: payment.id,
     gateway: payment.gateway,
-    merchant_order_id: payment.merchantOrderId,
+    last_attempt_failed: payment.status === 'initiated' && Boolean(payment.lastFailureAt),
+    amount_refunded: (payment.refunds || []).filter((refund) => refund.status === 'processed').reduce((paise, refund) => paise + toPaise(refund.amount), 0) / 100,
+    refunds: (payment.refunds || []).map((refund) => ({ status: refund.status, amount: Number(refund.amount) })),
     amount: Number(payment.amount || 0),
     status: payment.status,
     created_at: payment.createdAt,
@@ -134,7 +138,6 @@ export const createBookingsService = ({
   availabilityService,
   selectionService,
   pricingService,
-  paymentProvider = null,
   holdTtlSeconds = DEFAULT_HOLD_TTL_SECONDS,
   activeHoldLimit = DEFAULT_ACTIVE_HOLD_LIMIT,
   clock = () => new Date(),
@@ -195,7 +198,7 @@ export const createBookingsService = ({
     },
   );
 
-  const replayAdminRequest = (existing, fingerprint) => {
+  const replayBookingRequest = (existing, fingerprint) => {
     if (existing.requestFingerprint !== fingerprint) {
       throw new ConflictError('This submission key was used for a different booking', { code: 'IDEMPOTENCY_KEY_REUSED' });
     }
@@ -208,45 +211,59 @@ export const createBookingsService = ({
       return quote;
     },
 
-    async createHold({ userId, input }) {
-      const now = clock();
-      const activeHoldCount = await repository.countActivePendingHolds({
-        userId,
-        now,
-      });
-
-      if (activeHoldCount >= activeHoldLimit) {
-        throw new TooManyRequestsError('Active booking hold limit exceeded', { code: 'HOLD_LIMIT_EXCEEDED' });
-      }
-
+    async createHold({ userId, input, requestKey }) {
+      const fingerprint = requestKey && createHash('sha256').update(JSON.stringify({
+        venueId: input.venue_id, date: input.slot_date, coupon: input.coupon_code,
+        courts: [...input.court_ids].sort(), starts: [...input.slot_start_times].sort(),
+      })).digest('hex');
       let slotUnits;
       try {
-        const { booking, quote } = await repository.withReservation(input.venue_id, async (tx) => {
-          const lockedAt = clock();
-          const { context, quote } = await buildValidatedQuote({ input, tx, now: lockedAt });
+        return await repository.withReservation(input.venue_id, async (tx) => {
+          await repository.lockCustomerHoldRequests(tx, userId);
+          const now = clock();
+          if (requestKey) {
+            const existing = await repository.findCustomerHold({ tx, userId, requestKey });
+            if (existing) {
+              replayBookingRequest(existing, fingerprint);
+              return {
+                booking_id: existing.id, status: existing.status, expires_at: existing.expiresAt, replay: true,
+                court_count: existing.courtCount, slot_unit_count: existing.slotUnitCount,
+                session_start_time: formatTime(existing.sessionStartTime),
+                session_end_time: formatTime(existing.sessionEndTime),
+                price_quote: {
+                  units: existing.slots.map((slot) => ({
+                    court_id: slot.courtId, court_name: slot.court.name,
+                    slot_start_time: formatTime(slot.slotStartTime), slot_end_time: formatTime(slot.slotEndTime),
+                    unit_price: Number(slot.unitPrice),
+                  })),
+                  subtotal: Number(existing.baseAmount), coupon_discount: Number(existing.discountAmount),
+                  tax: Number(existing.taxAmount), total: Number(existing.totalAmount),
+                },
+              };
+            }
+          }
+          const activeHoldCount = await repository.countActivePendingHolds({ userId, now, tx });
+          if (activeHoldCount >= activeHoldLimit) {
+            throw new TooManyRequestsError('Active booking hold limit exceeded', { code: 'HOLD_LIMIT_EXCEEDED' });
+          }
+          const { context, quote } = await buildValidatedQuote({ input, tx, now });
           const data = reservationData({ input, quote, type: 'online', status: 'pending_payment', userId });
           slotUnits = data.slotUnits;
           const booking = await repository.createHold({
-            tx, slotUnits, now: lockedAt,
+            tx, slotUnits, now,
             booking: {
               ...data.booking, couponId: context.coupon?.id || null,
-              expiresAt: new Date(lockedAt.getTime() + holdTtlSeconds * 1000),
+              expiresAt: new Date(now.getTime() + holdTtlSeconds * 1000),
+              requestKey, requestFingerprint: fingerprint,
             },
           });
-          return { booking, quote };
+          return {
+            booking_id: booking.id, status: booking.status, expires_at: booking.expiresAt,
+            court_count: quote.court_count, slot_unit_count: quote.slot_unit_count,
+            session_start_time: quote.session_start_time, session_end_time: quote.session_end_time,
+            price_quote: quoteToResponse(quote),
+          };
         });
-
-        return {
-          booking_id: booking.id,
-          status: booking.status,
-          expires_at: booking.expiresAt,
-          court_count: quote.court_count,
-          slot_unit_count: quote.slot_unit_count,
-          session_start_time: quote.session_start_time,
-          session_end_time: quote.session_end_time,
-          session_duration_mins: quote.session_duration_mins,
-          price_quote: quoteToResponse(quote),
-        };
       } catch (error) {
         if (slotUnits && isSlotConflict(error)) throw await selectionConflict({ input, slotUnits, now: clock() });
         throw error;
@@ -287,7 +304,7 @@ export const createBookingsService = ({
       try {
         result = await repository.withReservation(venueId, async (tx) => {
           const existing = await repository.findAdminRequest({ tx, ...identity });
-          if (existing) return replayAdminRequest(existing, fingerprint);
+          if (existing) return replayBookingRequest(existing, fingerprint);
           const now = clock();
           const { context, quote } = await buildValidatedQuote({ input: normalized, kind, tx, now });
           if (player && Math.round(input.amount_paid * 100) !== Math.round(quote.price_breakdown.total * 100)) {
@@ -310,7 +327,7 @@ export const createBookingsService = ({
         if (error?.statusCode !== 409 && !isSlotConflict(error)) throw error;
         const existing = await repository.findAdminRequest(identity);
         if (existing) {
-          result = replayAdminRequest(existing, fingerprint);
+          result = replayBookingRequest(existing, fingerprint);
         } else {
           if (slotUnits && isSlotConflict(error)) throw await selectionConflict({ input, slotUnits, now: clock() });
           throw error;
@@ -327,15 +344,19 @@ export const createBookingsService = ({
 
     async acceptWaiver({ userId, bookingId, requestContext = {} }) {
       const now = clock();
-      const booking = await repository.getBookingForPayment({ bookingId, userId });
+      const booking = await repository.findBookingForWaiver({ bookingId, userId });
       if (!booking) {
         throw new NotFoundError('Booking not found');
       }
 
+      if (booking.status === 'confirmed' && booking.waiverAccepted) {
+        return { waiver_accepted: true, waiver_accepted_at: booking.waiverAcceptedAt };
+      }
       if (booking.status === 'confirmed') {
         throw new ConflictError('Waiver already accepted for confirmed booking', { code: 'INVALID_BOOKING_STATE' });
       }
 
+      if (booking.status === 'expired') throw new AppError('Booking hold has expired', 410, { code: 'BOOKING_EXPIRED' });
       if (booking.status !== 'pending_payment') {
         throw new ConflictError('Waiver cannot be accepted in this state', { code: 'INVALID_BOOKING_STATE' });
       }
@@ -344,6 +365,7 @@ export const createBookingsService = ({
         await repository.expireBooking({ bookingId, now });
         throw new AppError('Booking hold has expired', 410, { code: 'BOOKING_EXPIRED' });
       }
+      if (booking.waiverAccepted) return { waiver_accepted: true, waiver_accepted_at: booking.waiverAcceptedAt };
 
       const result = await repository.acceptWaiver({
         userId,
@@ -357,221 +379,6 @@ export const createBookingsService = ({
         waiver_accepted_at: result.waiverAcceptedAt,
       };
     },
-
-    async initiatePayment({ userId, bookingId, input = {} }) {
-      const now = clock();
-      const booking = await repository.getBookingForPayment({ bookingId, userId });
-      if (!booking) {
-        throw new NotFoundError('Booking not found');
-      }
-
-      if (booking.status === 'confirmed') {
-        return {
-          type: 'already_confirmed',
-          booking_id: booking.id,
-          booking_status: 'confirmed',
-        };
-      }
-
-      if (booking.status !== 'pending_payment') {
-        throw new ConflictError('Booking is not payable', { code: 'INVALID_BOOKING_STATE' });
-      }
-
-      if (booking.expiresAt && booking.expiresAt <= now) {
-        await repository.expireBooking({ bookingId, now });
-        throw new AppError('Booking hold has expired', 410, { code: 'BOOKING_EXPIRED' });
-      }
-
-      if (!booking.waiverAccepted) {
-        throw new AppError('Waiver acceptance is required before payment', 422, { code: 'WAIVER_REQUIRED' });
-      }
-
-      const existingPayment = await repository.findReusableInitiatedPayment?.({ bookingId });
-      if (existingPayment) {
-        return {
-          type: existingPayment.gateway,
-          booking_id: booking.id,
-          merchant_order_id: existingPayment.merchantOrderId,
-          redirect_url: existingPayment.rawWebhookPayload?.redirect_url || null,
-          credits_applied: Number(booking.creditsApplied || 0),
-          phonepe_amount: Number(existingPayment.amount || 0),
-          total_amount: Number(booking.totalAmount || 0),
-          expires_at: booking.expiresAt,
-          payment_id: existingPayment.id,
-        };
-      }
-
-      const totalAmount = Number(booking.totalAmount || 0);
-      const walletBalance = Number(booking.user?.walletCredits || 0);
-      const creditsApplied = input.use_wallet_credits ? Math.min(walletBalance, totalAmount) : 0;
-      const providerAmount = Math.max(0, totalAmount - creditsApplied);
-
-      if (providerAmount === 0) {
-        const confirmation = await repository.confirmWalletOnlyPayment({
-          bookingId,
-          userId,
-          creditsApplied,
-          now,
-        });
-
-        return {
-          type: 'wallet_only',
-          booking_id: confirmation.booking.id,
-          credits_applied: creditsApplied,
-          total_amount: totalAmount,
-          phonepe_amount: 0,
-          booking_status: confirmation.booking.status,
-        };
-      }
-
-      if (!paymentProvider) {
-        throw new AppError('Payment provider is not configured', 503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' });
-      }
-
-      const providerOrder = await paymentProvider.createPaymentOrder({
-        booking,
-        amount: providerAmount,
-        currency: 'INR',
-      });
-
-      try {
-        const initiated = await repository.initiateProviderPayment({
-          bookingId,
-          userId,
-          providerOrder,
-          creditsApplied,
-          providerAmount,
-          now,
-        });
-
-        return {
-          type: providerOrder.gateway,
-          booking_id: booking.id,
-          merchant_order_id: providerOrder.merchant_order_id,
-          redirect_url: providerOrder.redirect_url,
-          credits_applied: creditsApplied,
-          phonepe_amount: providerAmount,
-          total_amount: totalAmount,
-          expires_at: booking.expiresAt,
-          payment_id: initiated.payment.id,
-        };
-      } catch (error) {
-        if (error.code === 'P2002') {
-          const concurrentPayment = await repository.findReusableInitiatedPayment?.({ bookingId });
-          if (concurrentPayment) {
-            return {
-              type: concurrentPayment.gateway,
-              booking_id: booking.id,
-              merchant_order_id: concurrentPayment.merchantOrderId,
-              redirect_url: concurrentPayment.rawWebhookPayload?.redirect_url || providerOrder.redirect_url,
-              credits_applied: Number(booking.creditsApplied || 0),
-              phonepe_amount: Number(concurrentPayment.amount || 0),
-              total_amount: Number(booking.totalAmount || 0),
-              expires_at: booking.expiresAt,
-              payment_id: concurrentPayment.id,
-            };
-          }
-        }
-        throw error;
-      }
-    },
-
-    async handleProviderPaymentEvent({
-      merchantOrderId,
-      state,
-      payload = {},
-    }) {
-      const payment = await repository.getPaymentWithBooking({ merchantOrderId });
-      if (!payment) {
-        throw new NotFoundError('Payment not found');
-      }
-
-      const booking = payment.booking;
-      if (payment.status !== 'initiated') {
-        return {
-          merchant_order_id: merchantOrderId,
-          booking_id: booking.id,
-          booking_status: booking.status,
-          payment_status: payment.status,
-          idempotent: true,
-        };
-      }
-
-      if (state === 'COMPLETED') {
-        const timezone = booking.venue.timezone;
-        const endUtc = getBookingEndUtc(booking, timezone);
-        const isSessionEnded = clock() >= endUtc;
-
-        const isLatePayment = booking.status === 'expired' || 
-                              (booking.expiresAt && booking.expiresAt <= clock()) ||
-                              isSessionEnded;
-
-        const result = await repository.confirmProviderPayment({
-          paymentId: payment.id,
-          bookingId: booking.id,
-          payload,
-          now: clock(),
-          forceExpire: isSessionEnded,
-        });
-
-        if (result.transitioned !== false && (isLatePayment || result.booking.status === 'expired') && this.onLatePayment) {
-          this.onLatePayment({
-            paymentId: payment.id,
-            bookingId: booking.id,
-            merchantOrderId,
-            amount: Number(payment.amount),
-          }).catch((err) => {
-            console.error('Reconciliation failed for late payment', { paymentId: payment.id, err });
-          });
-        }
-
-        return {
-          merchant_order_id: merchantOrderId,
-          booking_id: result.booking.id,
-          booking_status: result.booking.status,
-          payment_status: result.payment.status,
-          idempotent: false,
-        };
-      }
-
-      if (state === 'FAILED') {
-        if (payment.status === 'failed') {
-          return {
-            merchant_order_id: merchantOrderId,
-            booking_id: booking.id,
-            booking_status: booking.status,
-            payment_status: 'failed',
-            idempotent: true,
-          };
-        }
-
-        const result = await repository.failProviderPayment({
-          paymentId: payment.id,
-          bookingId: booking.id,
-          rollbackCredits: Number(booking.creditsApplied || 0) > 0,
-          payload,
-          now: clock(),
-        });
-
-        return {
-          merchant_order_id: merchantOrderId,
-          booking_id: result.booking.id,
-          booking_status: result.booking.status,
-          payment_status: result.payment.status,
-          idempotent: false,
-        };
-      }
-
-      return {
-        merchant_order_id: merchantOrderId,
-        booking_id: booking.id,
-        booking_status: booking.status,
-        payment_status: payment.status,
-        idempotent: false,
-      };
-    },
-
-    onLatePayment: null,
 
     async expirePendingHolds({ limit = DEFAULT_SWEEP_LIMIT } = {}) {
       const now = clock();
@@ -615,22 +422,5 @@ export const createBookingsService = ({
       return serializeBooking(booking);
     },
 
-    async getBookingIdByOrderId(merchantOrderId) {
-      const payment = await repository.getPaymentWithBooking({ merchantOrderId });
-      return payment?.booking?.id || null;
-    },
-
-    async getBookingForReconciliation({ bookingId }) {
-      return repository.getBookingForReconciliation({ bookingId });
-    },
-
-    async confirmBooking({ bookingId }) {
-      return repository.confirmBooking({ bookingId });
-    },
-
-    async restoreWalletCredits({ bookingId }) {
-      return repository.restoreWalletCredits({ bookingId });
-    },
   };
 };
-

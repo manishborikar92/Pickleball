@@ -300,7 +300,7 @@ function WaiverStep({
       </Button>
 
       {checkoutError && (
-        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-center text-sm font-semibold text-red-200">
+        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-center text-sm font-semibold text-red-200" role="status">
           {checkoutError}
         </p>
       )}
@@ -308,7 +308,7 @@ function WaiverStep({
       {/* Trust signal */}
       <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
         <Lock className="h-3 w-3" />
-        Payments secured via PhonePe UPI
+        Payments secured via Razorpay UPI
       </p>
     </div>
   );

@@ -138,7 +138,7 @@ Tailwind 4 CSS-first config in `globals.css`: semantic CSS variables (`--backgro
 - Systemic: the cache contradiction (§2) means everything is dynamic.
 - LCP: the landing hero is a CSS `background-image` (`globals.css:60`) — unoptimized, no `priority`, no responsive `srcset`.
 - The map is handled **well** (`dynamic(... { ssr:false })` gated by `useInView`), keeping ~200KB+ of WebGL off the initial paint.
-- PhonePe checkout uses `<Script strategy="lazyOnload">` — correct.
+- Razorpay Checkout loads its script when the customer initiates or resumes payment.
 - `next/image` and `next/font` (Geist) are used correctly elsewhere; the second font (`Montserrat` in `Header.js`) should move to a layout.
 
 ---

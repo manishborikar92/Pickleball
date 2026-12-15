@@ -1,13 +1,15 @@
+import { randomInt, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import { getPrisma } from '../../lib/prisma.js';
-import { ConflictError, NotFoundError } from '../../utils/api-error.js';
-import { formatTime, toDateValue } from './booking-time.js';
+import { AppError, ConflictError, NotFoundError } from '../../utils/api-error.js';
+import { formatTime, getBookingEndUtc, toDateValue } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { occupyingStatuses } from '../venues/venue-calendar.js';
 import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
 import { buildPagination } from '../../utils/pagination.js';
 import { findOrCreatePhoneUser } from '../../shared/phone-user.js';
+import { toPaise } from '../payments/razorpay.js';
 
 const toMoney = (value) => Number(value || 0);
 
@@ -23,18 +25,6 @@ const adminBookingInclude = {
   user: { select: { name: true } },
   slots: { include: { court: { select: { id: true, name: true } } }, orderBy: [{ slotStartTime: 'asc' }, { courtId: 'asc' }] },
   payments: { where: { gateway: 'cash' }, select: { gateway: true, amount: true, currency: true, status: true } },
-};
-
-const bookingIncludeForPayment = {
-  user: {
-    select: {
-      id: true,
-      walletCredits: true,
-    },
-  },
-  payments: {
-    orderBy: { createdAt: 'desc' },
-  },
 };
 
 export const createBookingsRepository = ({ prisma, rewardIssuance, notificationPlanner } = {}) => {
@@ -58,13 +48,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
     await notificationPlanner.scheduleForBooking({ tx, booking, now });
   };
 
-  const expireHold = async (tx, id, now) => {
-    await lockBooking(tx, id);
-    const booking = await tx.booking.findUnique({ where: { id } });
-    if (booking?.status !== 'pending_payment' || !booking.expiresAt || booking.expiresAt > now) return null;
-    await tx.booking.update({ where: { id }, data: { status: 'expired', creditsApplied: 0 } });
-    await tx.bookingSlot.updateMany({ where: { bookingId: id, status: 'pending_payment' }, data: { status: 'expired' } });
-    // An initiated gateway order can still settle and must remain reconcilable.
+  const restoreReservedCredits = async (tx, booking, reason) => {
     const creditsApplied = toMoney(booking.creditsApplied);
     if (creditsApplied > 0) {
       const user = await tx.user.update({
@@ -74,12 +58,37 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       });
       await tx.walletTransaction.create({
         data: {
-          userId: booking.userId, bookingId: id, type: 'credit_issued',
-          amount: creditsApplied, balanceAfter: user.walletCredits, reason: 'Booking hold expired',
+          userId: booking.userId, bookingId: booking.id, type: 'credit_issued',
+          amount: creditsApplied, balanceAfter: user.walletCredits, reason,
         },
       });
     }
     return creditsApplied;
+  };
+
+  const expireHold = async (tx, id, now, force = false) => {
+    await lockBooking(tx, id);
+    const booking = await tx.booking.findUnique({ where: { id } });
+    if (booking?.status !== 'pending_payment' || (!force && (!booking.expiresAt || booking.expiresAt > now))) return null;
+    await tx.booking.update({ where: { id }, data: { status: 'expired', creditsApplied: 0 } });
+    await tx.bookingSlot.updateMany({ where: { bookingId: id, status: 'pending_payment' }, data: { status: 'expired' } });
+    return restoreReservedCredits(tx, booking, 'Booking hold expired');
+  };
+
+  const confirmHeld = async (tx, booking, now) => {
+    const confirmed = await tx.booking.update({
+      where: { id: booking.id },
+      data: { status: 'confirmed', accessPin: booking.accessPin || String(randomInt(10000)).padStart(4, '0') },
+    });
+    const slots = await tx.bookingSlot.updateMany({
+      where: { bookingId: booking.id, status: 'pending_payment' }, data: { status: 'confirmed' },
+    });
+    if (!slots.count || slots.count !== booking.slotUnitCount) {
+      throw new ConflictError('Booking slots are no longer held', { code: 'INVALID_BOOKING_STATE' });
+    }
+    await issueRewards(tx, confirmed, now);
+    await scheduleNotifications(tx, confirmed, now);
+    return confirmed;
   };
 
   const writeReservation = async (tx, { booking, slotUnits, now }) => {
@@ -177,8 +186,19 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       };
     },
 
-    async countActivePendingHolds({ userId, now }) {
-      return db().booking.count({
+    lockCustomerHoldRequests(tx, userId) {
+      return tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 72))::text`;
+    },
+
+    findCustomerHold({ tx, userId, requestKey }) {
+      return (tx || db()).booking.findFirst({
+        where: { userId, requestKey, bookingType: 'online' },
+        include: { slots: { include: { court: { select: { id: true, name: true } } } } },
+      });
+    },
+
+    async countActivePendingHolds({ userId, now, tx }) {
+      return (tx || db()).booking.count({
         where: {
           userId,
           status: 'pending_payment',
@@ -263,12 +283,19 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       return { rows, pagination: buildPagination(query, total).pagination };
     },
 
+    findBookingForWaiver({ bookingId, userId }) {
+      return db().booking.findFirst({ where: { id: bookingId, userId, bookingType: 'online' } });
+    },
+
     async acceptWaiver({ userId, bookingId, acceptedAt, ipAddress }) {
       try {
         return await db().booking.update({
           where: {
             id: bookingId,
             userId,
+            status: 'pending_payment',
+            waiverAccepted: false,
+            expiresAt: { gt: acceptedAt },
           },
           data: {
             waiverAccepted: true,
@@ -278,320 +305,150 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-          throw new NotFoundError('Booking not found');
+          const existing = await db().booking.findFirst({ where: { id: bookingId, userId, bookingType: 'online' } });
+          if (existing?.waiverAccepted && ['pending_payment', 'confirmed'].includes(existing.status)) return existing;
+          if (!existing) throw new NotFoundError('Booking not found');
+          throw new ConflictError('Waiver cannot be accepted in this state', { code: 'INVALID_BOOKING_STATE' });
         }
         throw error;
       }
     },
 
-    async getBookingForPayment({ bookingId, userId }) {
-      return db().booking.findFirst({
-        where: {
-          id: bookingId,
-          userId,
-        },
-        include: bookingIncludeForPayment,
-      });
-    },
-
-    async findReusableInitiatedPayment({ bookingId }) {
-      return db().payment.findFirst({
-        where: {
-          bookingId,
-          status: 'initiated',
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-    },
-
-    async confirmWalletOnlyPayment({ bookingId, userId, creditsApplied, now }) {
+    async reservePayment({ bookingId, userId, useWalletCredits, clock }) {
       return db().$transaction(async (tx) => {
         await lockBooking(tx, bookingId);
-        const booking = await tx.booking.findFirst({
-          where: {
-            id: bookingId,
-            userId,
-          },
-        });
-
-        if (!booking) throw new NotFoundError('Booking not found');
-        if (booking.status === 'confirmed') {
-          const payment = await tx.payment.findFirst({ where: { bookingId, gateway: 'wallet' } });
-          return { booking, payment };
-        }
-        if (booking.status !== 'pending_payment' || (booking.expiresAt && booking.expiresAt <= now)) {
-          throw new ConflictError('Booking is not payable', { code: 'INVALID_BOOKING_STATE' });
-        }
-
-        const user = await tx.user.findUnique({
-          where: { id: userId },
-          select: { walletCredits: true },
-        });
-        const currentBalance = toMoney(user?.walletCredits);
-
-        if (currentBalance < creditsApplied) {
-          throw new ConflictError('Insufficient wallet balance', { code: 'INSUFFICIENT_WALLET_BALANCE' });
-        }
-
-        const balanceAfter = currentBalance - creditsApplied;
-        if (creditsApplied > 0) {
-          await tx.user.update({
-            where: { id: userId },
-            data: { walletCredits: { decrement: creditsApplied } },
-          });
-          await tx.walletTransaction.create({
-            data: {
-              userId,
-              bookingId,
-              type: 'credit_redeemed',
-              amount: creditsApplied,
-              balanceAfter,
-              reason: 'Booking payment',
-            },
-          });
-        }
-
-        const payment = await tx.payment.create({
-          data: {
-            bookingId,
-            gateway: 'wallet',
-            amount: 0,
-            currency: 'INR',
-            status: 'success',
-            idempotencyKey: `wallet:${bookingId}`,
-            webhookReceivedAt: now,
-          },
-        });
-
-        const confirmed = await tx.booking.update({
-          where: { id: bookingId },
-          data: {
-            status: 'confirmed',
-            creditsApplied,
-          },
-        });
-
-        await tx.bookingSlot.updateMany({
-          where: { bookingId },
-          data: { status: 'confirmed' },
-        });
-
-        await issueRewards(tx, confirmed, now);
-        await scheduleNotifications(tx, confirmed, now);
-
-        return { booking: confirmed, payment };
-      });
-    },
-
-    async initiateProviderPayment({ bookingId, userId, providerOrder, creditsApplied, providerAmount, now }) {
-      return db().$transaction(async (tx) => {
-        await lockBooking(tx, bookingId);
-        const booking = await tx.booking.findFirst({
-          where: {
-            id: bookingId,
-            userId,
-          },
-          include: { user: true },
+        const now = clock();
+        let booking = await tx.booking.findFirst({
+          where: { id: bookingId, userId, bookingType: 'online' },
+          include: { venue: { select: { timezone: true, currency: true } } },
         });
         if (!booking) throw new NotFoundError('Booking not found');
-        if (booking.status !== 'pending_payment' || (booking.expiresAt && booking.expiresAt <= now)) {
+        if (['confirmed', 'completed'].includes(booking.status)) return { booking, kind: 'already_confirmed' };
+        if (booking.status === 'expired') return { booking, kind: 'expired' };
+        if (booking.status !== 'pending_payment') {
           throw new ConflictError('Booking is not payable', { code: 'INVALID_BOOKING_STATE' });
         }
+        if (!booking.expiresAt || booking.expiresAt <= now || getBookingEndUtc(booking, booking.venue.timezone) <= now) {
+          await expireHold(tx, bookingId, now, true);
+          return { booking, kind: 'expired' };
+        }
+        if (!booking.waiverAccepted) throw new AppError('Waiver acceptance is required', 422, { code: 'WAIVER_REQUIRED' });
 
-        const currentBalance = toMoney(booking.user.walletCredits);
-        if (creditsApplied > currentBalance) {
-          throw new ConflictError('Insufficient wallet balance', { code: 'INSUFFICIENT_WALLET_BALANCE' });
+        const existing = await tx.payment.findFirst({ where: { bookingId, gateway: 'razorpay' } });
+        if (existing && existing.status !== 'failed') {
+          return { booking, payment: existing, kind: 'gateway', existing: true };
         }
 
-        if (creditsApplied > 0) {
-          const balanceAfter = currentBalance - creditsApplied;
-          await tx.user.update({
-            where: { id: userId },
-            data: { walletCredits: { decrement: creditsApplied } },
+        const total = toPaise(booking.totalAmount);
+        let credits = 0;
+        if (useWalletCredits && total > 0) {
+          await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+          const wallet = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { walletCredits: true } });
+          credits = Math.min(total, toPaise(wallet.walletCredits));
+          if (credits < total) credits = Math.max(0, Math.min(credits, total - 100));
+        }
+
+        const amount = total - credits;
+        const currency = booking.venue.currency;
+        if (amount > 0 && (currency !== 'INR' || amount < 100)) {
+          throw new AppError('This checkout requires at least ₹1 for an INR payment', 422, { code: 'PAYMENT_MINIMUM' });
+        }
+        if (credits > 0) {
+          const user = await tx.user.update({
+            where: { id: userId }, data: { walletCredits: { decrement: credits / 100 } },
+            select: { walletCredits: true },
           });
           await tx.walletTransaction.create({
-            data: {
-              userId,
-              bookingId,
-              type: 'credit_redeemed',
-              amount: creditsApplied,
-              balanceAfter,
-              reason: 'Booking payment reservation',
-            },
+            data: { userId, bookingId, type: 'credit_redeemed', amount: credits / 100,
+              balanceAfter: user.walletCredits, reason: amount ? 'Booking payment reservation' : 'Booking payment' },
           });
+          booking = await tx.booking.update({ where: { id: bookingId }, data: { creditsApplied: credits / 100 } });
         }
-
-        const payment = await tx.payment.create({
-          data: {
-            bookingId,
-            gateway: providerOrder.gateway,
-            merchantOrderId: providerOrder.merchant_order_id,
-            gatewayOrderId: providerOrder.gateway_order_id || null,
-            amount: providerAmount,
-            currency: providerOrder.currency || 'INR',
-            status: 'initiated',
-            idempotencyKey: providerOrder.idempotency_key || `${providerOrder.gateway}:${bookingId}:${providerOrder.merchant_order_id}`,
-            rawWebhookPayload: {
-              redirect_url: providerOrder.redirect_url,
-              created_at: now.toISOString(),
-            },
-          },
-        });
-
-        const updatedBooking = await tx.booking.update({
-          where: { id: bookingId },
-          data: { creditsApplied },
-        });
-
-        return { booking: updatedBooking, payment };
+        if (amount === 0) {
+          const payment = await tx.payment.create({
+            data: { bookingId, gateway: 'wallet', amount: 0, currency, status: 'success', appliedAt: now },
+          });
+          return { booking: await confirmHeld(tx, booking, now), payment, kind: 'wallet_only' };
+        }
+        const orderReservation = { amount: amount / 100, currency, status: 'order_pending', nextAttemptAt: now };
+        const payment = existing
+          ? await tx.payment.update({ where: { id: existing.id }, data: orderReservation })
+          : await tx.payment.create({
+            data: { ...orderReservation, bookingId, gateway: 'razorpay', receipt: `booking-${bookingId.replaceAll('-', '')}` },
+          });
+        return { booking, payment, kind: 'gateway' };
       });
     },
 
-    async getPaymentWithBooking({ merchantOrderId }) {
-      return db().payment.findUnique({
-        where: { merchantOrderId },
-        include: {
-          booking: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  walletCredits: true,
-                },
-              },
-              venue: {
-                select: {
-                  id: true,
-                  timezone: true,
-                },
-              },
-            },
-          },
-        },
+    async rejectPendingOrder({ id, bookingId, leaseUntil }) {
+      await db().$transaction(async (tx) => {
+        await lockBooking(tx, bookingId);
+        const changed = await tx.payment.updateMany({
+          where: { id, bookingId, leaseUntil, status: 'order_pending', razorpayOrderId: null },
+          data: { status: 'failed', nextAttemptAt: null, leaseUntil: null },
+        });
+        if (!changed.count) return;
+        const booking = await tx.booking.findUniqueOrThrow({ where: { id: bookingId } });
+        if (booking.status === 'pending_payment' && toMoney(booking.creditsApplied) > 0) {
+          await tx.booking.update({ where: { id: bookingId }, data: { creditsApplied: 0 } });
+          await restoreReservedCredits(tx, booking, 'Booking payment order rejected');
+        }
       });
     },
 
-    async confirmProviderPayment({ paymentId, bookingId, payload, now, forceExpire = false }) {
+    async applyRazorpayCapture({ paymentId, bookingId, capture, signature, clock }) {
       return db().$transaction(async (tx) => {
         await lockBooking(tx, bookingId);
-        const booking = await tx.booking.findUnique({ where: { id: bookingId } });
+        const now = clock();
+        let booking = await tx.booking.findUnique({
+          where: { id: bookingId }, include: { venue: { select: { timezone: true } } },
+        });
         const payment = await tx.payment.findUnique({ where: { id: paymentId } });
-
-        if (!booking || !payment) throw new NotFoundError('Payment not found');
-        
-        // Idempotency: If already success, return immediately
+        if (!booking || !payment || payment.bookingId !== bookingId || payment.gateway !== 'razorpay'
+          || payment.razorpayOrderId !== capture.orderId || payment.currency !== capture.currency
+          || toPaise(payment.amount) !== capture.amount) {
+          throw new ConflictError('Payment does not match the booking order', { code: 'PAYMENT_MISMATCH' });
+        }
+        if (payment.razorpayPaymentId && payment.razorpayPaymentId !== capture.id) {
+          throw new ConflictError('Order is already linked to a different capture', { code: 'PAYMENT_MISMATCH' });
+        }
         if (payment.status === 'success') {
-          return { booking, payment, transitioned: false };
+          const current = signature && !payment.razorpaySignature
+            ? await tx.payment.update({ where: { id: paymentId }, data: { razorpaySignature: signature } }) : payment;
+          return { booking, payment: current };
         }
 
-        // Terminal state protection: A payment can never transition to success if it is already failed or refunded
-        if (payment.status !== 'initiated') {
-          throw new ConflictError(`Payment cannot transition from ${payment.status} to success`, { code: 'INVALID_PAYMENT_STATE' });
-        }
-
-        const updatedPayment = await tx.payment.update({
+        const eligible = booking.status === 'pending_payment' && booking.waiverAccepted
+          && booking.expiresAt > now && getBookingEndUtc(booking, booking.venue.timezone) > now
+          && capture.method === 'upi' && capture.refundedAmount === 0
+          && toPaise(booking.creditsApplied) + capture.amount === toPaise(booking.totalAmount);
+        const updated = await tx.payment.update({
           where: { id: paymentId },
           data: {
-            status: 'success',
-            webhookReceivedAt: now,
-            rawWebhookPayload: payload,
+            status: 'success', razorpayPaymentId: capture.id, razorpaySignature: signature,
+            capturedAt: now, appliedAt: eligible ? now : null, paymentMode: capture.method,
+            nextAttemptAt: null, leaseUntil: null,
           },
         });
+        if (eligible) return { booking: await confirmHeld(tx, booking, now), payment: updated };
 
-        // Booking domain invariants: only pending_payment can transition to confirmed/expired.
-        // If already confirmed, it's a no-op. If expired or cancelled, we DO NOT resurrect it.
-        let updatedBooking = booking;
         if (booking.status === 'pending_payment') {
-          const isExpired = (booking.expiresAt && booking.expiresAt <= now) || forceExpire;
-          if (isExpired) {
-            updatedBooking = await tx.booking.update({
-              where: { id: bookingId },
-              data: { status: 'expired' },
-            });
-
-            await tx.bookingSlot.updateMany({
-              where: { bookingId },
-              data: { status: 'expired' },
-            });
-          } else {
-            updatedBooking = await tx.booking.update({
-              where: { id: bookingId },
-              data: { status: 'confirmed' },
-            });
-
-            await tx.bookingSlot.updateMany({
-              where: { bookingId },
-              data: { status: 'confirmed' },
-            });
-
-            await issueRewards(tx, updatedBooking, now);
-            await scheduleNotifications(tx, updatedBooking, now);
-          }
+          await expireHold(tx, bookingId, now, true);
+          booking = await tx.booking.findUniqueOrThrow({ where: { id: bookingId } });
         }
-
-        return { booking: updatedBooking, payment: updatedPayment, transitioned: true };
-      });
-    },
-
-    async failProviderPayment({ paymentId, bookingId, rollbackCredits, payload, now }) {
-      return db().$transaction(async (tx) => {
-        await lockBooking(tx, bookingId);
-        const booking = await tx.booking.findUnique({
-          where: { id: bookingId },
-          include: { user: true },
-        });
-        const payment = await tx.payment.findUnique({ where: { id: paymentId } });
-
-        if (!booking || !payment) throw new NotFoundError('Payment not found');
-        
-        // Idempotency: If already failed, return immediately
-        if (payment.status === 'failed') {
-          return { booking, payment };
-        }
-
-        // Terminal state protection: A payment can never transition to failed if it is already success or refunded
-        if (payment.status !== 'initiated') {
-          throw new ConflictError(`Payment cannot transition from ${payment.status} to failed`, { code: 'INVALID_PAYMENT_STATE' });
-        }
-
-        if (rollbackCredits && toMoney(booking.creditsApplied) > 0) {
-          const amount = toMoney(booking.creditsApplied);
-          const balanceAfter = toMoney(booking.user.walletCredits) + amount;
-          await tx.user.update({
-            where: { id: booking.userId },
-            data: { walletCredits: { increment: amount } },
-          });
-          await tx.walletTransaction.create({
+        const refundable = capture.amount - capture.refundedAmount;
+        if (refundable > 0) {
+          const refundId = randomUUID();
+          await tx.refund.create({
             data: {
-              userId: booking.userId,
-              bookingId,
-              type: 'credit_issued',
-              amount,
-              balanceAfter,
-              reason: 'Booking payment failed',
+              id: refundId, paymentId, razorpayPaymentId: capture.id,
+              amount: refundable / 100, requestKey: `unallocated-${paymentId}`, receipt: `rf-${refundId}`,
+              status: refundable >= 100 ? 'queued' : 'failed', nextAttemptAt: refundable >= 100 ? now : null,
+              reason: 'Capture could not be applied to the booking',
             },
           });
         }
-
-        const updatedPayment = await tx.payment.update({
-          where: { id: paymentId },
-          data: {
-            status: 'failed',
-            webhookReceivedAt: now,
-            rawWebhookPayload: payload,
-          },
-        });
-
-        // Booking domain invariants: only pending_payment can transition to expired/cancelled.
-        let updatedBooking = booking;
-        if (booking.status === 'pending_payment') {
-          updatedBooking = await tx.booking.update({
-            where: { id: bookingId },
-            data: { creditsApplied: 0 },
-          });
-        }
-
-        return { booking: updatedBooking, payment: updatedPayment };
+        return { booking, payment: updated };
       });
     },
 
@@ -654,89 +511,8 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
               court: { select: { id: true, name: true } },
             },
           },
-          payments: { orderBy: { createdAt: 'desc' } },
+          payments: { orderBy: { createdAt: 'desc' }, include: { refunds: { orderBy: { createdAt: 'desc' } } } },
         },
-      });
-    },
-
-    async getBookingForReconciliation({ bookingId }) {
-      return db().booking.findUnique({
-        where: { id: bookingId },
-      });
-    },
-
-    async confirmBooking({ bookingId, now = new Date() }) {
-      return db().$transaction(async (tx) => {
-        await lockBooking(tx, bookingId);
-        const booking = await tx.booking.findUnique({ where: { id: bookingId } });
-        if (!booking) throw new NotFoundError('Booking not found');
-
-        if (booking.status === 'confirmed') {
-          return booking;
-        }
-
-        if (booking.status !== 'pending_payment') {
-          throw new ConflictError('Booking cannot be confirmed in this state', { code: 'INVALID_BOOKING_STATE' });
-        }
-
-        const confirmed = await tx.booking.update({
-          where: { id: bookingId },
-          data: { status: 'confirmed' },
-        });
-
-        await tx.bookingSlot.updateMany({
-          where: { bookingId },
-          data: { status: 'confirmed' },
-        });
-
-        await issueRewards(tx, confirmed, now);
-        await scheduleNotifications(tx, confirmed, now);
-
-        return confirmed;
-      });
-    },
-
-    async restoreWalletCredits({ bookingId }) {
-      return db().$transaction(async (tx) => {
-        await lockBooking(tx, bookingId);
-        const booking = await tx.booking.findUnique({
-          where: { id: bookingId },
-          include: { user: true },
-        });
-
-        if (!booking) throw new NotFoundError('Booking not found');
-        const creditsToRestore = toMoney(booking.creditsApplied);
-
-        if (creditsToRestore > 0) {
-          // Zero out on booking first
-          await tx.booking.update({
-            where: { id: bookingId },
-            data: { creditsApplied: 0 },
-          });
-
-          // Increment user balance
-          const updatedUser = await tx.user.update({
-            where: { id: booking.userId },
-            data: { walletCredits: { increment: creditsToRestore } },
-            select: { walletCredits: true },
-          });
-
-          // Create transaction log
-          await tx.walletTransaction.create({
-            data: {
-              userId: booking.userId,
-              bookingId,
-              type: 'credit_issued',
-              amount: creditsToRestore,
-              balanceAfter: updatedUser.walletCredits,
-              reason: 'Reconciliation refund for expired booking wallet credits',
-            },
-          });
-
-          return { restoredAmount: creditsToRestore, balanceAfter: updatedUser.walletCredits };
-        }
-
-        return { restoredAmount: 0, balanceAfter: toMoney(booking.user?.walletCredits) };
       });
     },
 

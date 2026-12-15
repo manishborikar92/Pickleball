@@ -8,7 +8,7 @@ import { NotificationType } from '../../src/modules/notifications/notifications.
 /**
  * Proves the notification-scheduling injection: a genuinely-confirmed booking
  * schedules notification outbox rows inside the confirm transaction, while the
- * phantom/late-payment (forceExpire) branch does not. Uses the real test DB and
+ * phantom/late-payment branch does not. Uses the real test DB and
  * the real planner + repository (toggles are enabled directly on the venue's
  * notification_settings row), so this exercises the full scheduling path.
  */
@@ -49,6 +49,7 @@ test('Notifications schedule on genuine confirm, not on phantom force-expire', a
   t.after(async () => {
     await prisma.notification.deleteMany({ where: { venueId: venue.id } }).catch(() => {});
     await prisma.notificationSetting.deleteMany({ where: { venueId: venue.id } }).catch(() => {});
+    await prisma.refund.deleteMany({ where: { payment: { booking: { userId: user.id } } } });
     await prisma.payment.deleteMany({ where: { booking: { userId: user.id } } }).catch(() => {});
     await prisma.bookingSlot.deleteMany({ where: { courtId: court.id } }).catch(() => {});
     await prisma.booking.deleteMany({ where: { userId: user.id } }).catch(() => {});
@@ -78,12 +79,32 @@ test('Notifications schedule on genuine confirm, not on phantom force-expire', a
         waiverAccepted: true,
       },
     });
+    await prisma.bookingSlot.create({ data: {
+      bookingId: booking.id, courtId: court.id, slotDate, slotStartTime: booking.sessionStartTime,
+      slotEndTime: booking.sessionEndTime, status: 'pending_payment', unitPrice: 500,
+    } });
     return booking;
   };
 
-  await t.test('confirmBooking schedules reminders + review request', async () => {
+  const confirm = async (booking, expired = false) => {
+    const ref = booking.id.replaceAll('-', '');
+    const orderId = `order_${ref}`;
+    const payment = await prisma.payment.upsert({
+      where: { razorpayOrderId: orderId },
+      create: { bookingId: booking.id, amount: 500, gateway: 'razorpay', status: 'initiated',
+        razorpayOrderId: orderId, receipt: `booking-${ref}` },
+      update: {},
+    });
+    if (expired) await prisma.booking.update({ where: { id: booking.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    return repository.applyRazorpayCapture({
+      bookingId: booking.id, paymentId: payment.id, clock: () => new Date(),
+      capture: { id: `pay_${ref}`, orderId, amount: 50000, currency: 'INR', method: 'upi', refundedAmount: 0 },
+    });
+  };
+
+  await t.test('applyRazorpayCapture schedules reminders + review request', async () => {
     const booking = await makeBooking({ offsetDays: 30 });
-    const confirmed = await repository.confirmBooking({ bookingId: booking.id });
+    const { booking: confirmed } = await confirm(booking);
 
     assert.equal(confirmed.status, 'confirmed');
 
@@ -101,10 +122,10 @@ test('Notifications schedule on genuine confirm, not on phantom force-expire', a
 
   await t.test('duplicate confirm (already confirmed) does not double-schedule', async () => {
     const booking = await makeBooking({ offsetDays: 31 });
-    await repository.confirmBooking({ bookingId: booking.id });
-    // Second call — booking already confirmed; confirmBooking returns early, so
+    await confirm(booking);
+    // Second call — booking already confirmed; applyRazorpayCapture returns early, so
     // no new scheduling. Assert exactly one set of rows exists (idempotency).
-    await repository.confirmBooking({ bookingId: booking.id });
+    await confirm(booking);
 
     const notifications = await prisma.notification.findMany({ where: { bookingId: booking.id } });
     assert.equal(notifications.length, 3);
@@ -112,24 +133,7 @@ test('Notifications schedule on genuine confirm, not on phantom force-expire', a
 
   await t.test('phantom force-expire confirm schedules nothing', async () => {
     const booking = await makeBooking({ offsetDays: 0 });
-    const payment = await prisma.payment.create({
-      data: {
-        bookingId: booking.id,
-        amount: 500,
-        gateway: 'phonepe',
-        merchantOrderId: `PP-NOTIF-${suffix}`,
-        status: 'initiated',
-      },
-    });
-
-    // Session already ended → forceExpire: the booking expires, NOT confirms.
-    const result = await repository.confirmProviderPayment({
-      paymentId: payment.id,
-      bookingId: booking.id,
-      payload: { mock: 'phantom' },
-      now: new Date(),
-      forceExpire: true,
-    });
+    const result = await confirm(booking, true);
 
     assert.equal(result.booking.status, 'expired');
 
@@ -143,7 +147,7 @@ test('Notifications schedule on genuine confirm, not on phantom force-expire', a
       data: { remindersEnabled: false, reviewRequestsEnabled: false },
     });
     const booking = await makeBooking({ offsetDays: 32 });
-    await repository.confirmBooking({ bookingId: booking.id });
+    await confirm(booking);
 
     const notifications = await prisma.notification.findMany({ where: { bookingId: booking.id } });
     assert.equal(notifications.length, 0);
@@ -157,13 +161,7 @@ test('Notifications schedule on genuine confirm, not on phantom force-expire', a
 
   await t.test('wallet-only confirm path also schedules notifications', async () => {
     const booking = await makeBooking({ offsetDays: 33 });
-    // Wallet-only: providerAmount 0 → confirmWalletOnlyPayment.
-    await repository.confirmWalletOnlyPayment({
-      bookingId: booking.id,
-      userId: user.id,
-      creditsApplied: 500,
-      now: new Date(),
-    });
+    await repository.reservePayment({ bookingId: booking.id, userId: user.id, useWalletCredits: true, clock: () => new Date() });
 
     const notifications = await prisma.notification.findMany({ where: { bookingId: booking.id } });
     assert.equal(notifications.length, 3);

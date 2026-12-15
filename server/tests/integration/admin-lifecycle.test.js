@@ -112,7 +112,7 @@ test('admin invitation, activation, recovery and forced change enforce the lifec
   const denied = await client.patch(`${api}/users/me`).auth(accessOf(forced), bearer).send({ name: 'Blocked Update' });
   assert.equal(denied.status, 403);
   assert.equal(denied.body.data.code, 'FORCE_PASSWORD_CHANGE_REQUIRED');
-  assert.equal((await client.post(`${api}/payments/${randomUUID()}/refund`).auth(accessOf(forced), bearer).send({ amount: 100 })).body.data.code,
+  assert.equal((await client.post(`${api}/admin/venues/${venue.id}/payments/${randomUUID()}/refunds`).auth(accessOf(forced), bearer).send({ amount: 100 })).body.data.code,
     'FORCE_PASSWORD_CHANGE_REQUIRED');
   const renewed = await client.post(`${api}/auth/refresh`).set('Cookie', cookieOf(forced));
   assert.equal(renewed.body.data.next_step, 'force_password_change');
@@ -179,7 +179,7 @@ test('a linked customer OTP session cannot exercise the identity’s venue roles
   assert.equal(refreshed.body.data.user.role, 'customer');
   for (const [method, path] of [
     ['get', `${api}/notifications/settings?venue_id=${venue.id}`],
-    ['post', `${api}/payments/${randomUUID()}/refund`],
+    ['post', `${api}/admin/venues/${venue.id}/payments/${randomUUID()}/refunds`],
     ['post', authPath('invitations')],
     ['post', authPath('change-password')],
   ]) {

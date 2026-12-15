@@ -1,157 +1,89 @@
-# Webhook Local Development Guide — PhonePe + Hookdeck
-
-> **Status**: Reference guide  
-> **Last Updated**: 2026-06-24  
-> **Audience**: Developers running the Pickleball platform locally  
-
----
+# Webhook Local Development Guide — Razorpay + Hookdeck
 
 ## Overview
 
-PhonePe PG v2 sends Server-to-Server (S2S) callbacks (webhooks) for payment and
-refund events. In local development, `localhost` is not reachable from PhonePe's
-servers. **Hookdeck** provides a secure tunnel that proxies PhonePe webhooks to
-your local Express server.
+Razorpay sends server-to-server callbacks for payment and refund events. Its servers reach the public Hookdeck source URL, and Hookdeck forwards the signed requests to the local Express server.
 
 ```
-PhonePe  ──S2S callback──▶  Hookdeck  ──tunnel──▶  localhost:5000
-                             (cloud)                  (your machine)
+Razorpay ──signed callback──▶ Hookdeck ──tunnel──▶ localhost:5000
 ```
-
----
 
 ## Prerequisites
 
 | Requirement | Details |
-|---|---|
-| Node.js ≥ 20 | `node --version` |
-| Running server | `npm run dev` in `/server` (default port 5000) |
-| Hookdeck CLI | [hookdeck.com/docs/cli](https://hookdeck.com/docs/cli) |
-| PhonePe sandbox | `PHONEPE_ENV=SANDBOX` in `.env` |
-
----
+| --- | --- |
+| Node.js | Use the version specified in the server package |
+| Running API | `npm run dev` in `server/` against disposable PostgreSQL, default port 5000 |
+| Hookdeck CLI | [Installation instructions](https://hookdeck.com/docs/cli#installation) |
+| Razorpay Test Mode | Test API keypair and an independent webhook secret in the ignored `server/.env` |
 
 ## 1. Install Hookdeck CLI
 
 ```bash
-# macOS / Linux
-brew install hookdeck/hookdeck/hookdeck
+# Homebrew on macOS
+brew install hookdeck
 
-# Windows (scoop)
+# Scoop on Windows
 scoop bucket add hookdeck https://github.com/hookdeck/scoop-hookdeck-cli.git
 scoop install hookdeck
 
-# npm (any OS)
+# npm on any supported OS
 npm install hookdeck-cli -g
 ```
 
-Verify: `hookdeck version`
-
----
+Check the installation with `hookdeck version`.
 
 ## 2. Authenticate
 
-```bash
-hookdeck login
-```
-
-Follow the browser prompt to link your Hookdeck account.
-
----
-
-## 3. Start the Webhook Tunnel
+Run the following in `server/` and follow the browser prompt. The CLI stores its credentials in the ignored config file.
 
 ```bash
-hookdeck listen 5000 phonepe-source --path /api/v1/payments/webhooks/phonepe
+hookdeck --hookdeck-config .env.hookdeck.toml login
 ```
 
-| Parameter | Value |
-|---|---|
-| `5000` | Your local Express server port |
-| `phonepe-source` | A logical name for the webhook source in Hookdeck dashboard |
-| `--path` | Routes only to your webhook endpoint |
+## 3. Start the webhook tunnel
 
-Hookdeck will print a public URL, e.g.:  
-`https://hkdk.events/xxxxxxxx`
+```bash
+hookdeck --hookdeck-config .env.hookdeck.toml listen 5000 pickleball-razorpay-test --path /api/v1/payments/webhooks/razorpay --no-healthcheck
+```
 
----
+Hookdeck prints the public Source URL and forwards to `http://localhost:5000/api/v1/payments/webhooks/razorpay`. Use a connection without transformations so the original request bytes and signature headers reach the API.
 
-## 4. Configure PhonePe Sandbox
+## 4. Configure Razorpay Test Mode
 
-1. Go to [business.phonepe.com](https://business.phonepe.com) → Developer Settings → Webhooks
-2. Set the **Webhook URL** to the Hookdeck URL:  
-   `https://hkdk.events/xxxxxxxx`
-3. Set **Username** and **Password** — these must match:
-   - `PHONEPE_WEBHOOK_USERNAME` in your `.env`
-   - `PHONEPE_WEBHOOK_PASSWORD` in your `.env`
-4. Select event types:
-   - `checkout.order.completed`
-   - `checkout.order.failed`
-   - `pg.refund.completed`
-   - `pg.refund.failed`
+Use the [Razorpay Test Mode setup guide](04-RAZORPAY-TEST-SETUP.md) to set the Dashboard URL, webhook secret, event subscriptions, and capture settings.
 
----
+## 5. Verify end to end
 
-## 5. Verify End-to-End
+1. Start the API and keep the Hookdeck listener running.
+2. Complete a Test Mode payment through the frontend Checkout.
+3. In Hookdeck, confirm delivery to the local path returned HTTP 204.
+4. In PostgreSQL, check the matching event in `razorpay_webhook_events` for a populated `processed_at`. An accepted event can still be awaiting processing.
+5. Compare the order and payment IDs in the Dashboard and verify the booking state in the app.
 
-1. Start your server: `npm run dev`
-2. Start the tunnel: `hookdeck listen 5000 phonepe-source --path /api/v1/payments/webhooks/phonepe`
-3. Trigger a test payment through the frontend checkout flow
-4. Observe:
-   - Hookdeck dashboard: incoming webhook event and delivery status
-   - Server logs: `[PhonePe Webhook] Event received` and processing logs
-   - Database: payment status transitions from `initiated` → `success`
-
----
-
-## 6. Hookdeck Dashboard Features
+## 6. Hookdeck Dashboard features
 
 | Feature | Use |
-|---|---|
-| **Events** | See all incoming webhook payloads |
-| **Deliveries** | Track delivery status and retry failures |
-| **Replay** | Re-deliver any webhook for testing |
-| **Filters** | Route specific event types to different endpoints |
+| --- | --- |
+| Events | Inspect deliveries and their response status |
+| Replay | Redeliver the original Test Mode webhook and verify that ledger and booking counts stay stable |
+| Filters | Route event types to specific destinations while preserving request bytes |
 
-Access at: [dashboard.hookdeck.com](https://dashboard.hookdeck.com)
-
----
+Open the [Hookdeck Dashboard](https://dashboard.hookdeck.com/).
 
 ## 7. Troubleshooting
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| Webhook shows 401 | Auth hash mismatch | Verify `PHONEPE_WEBHOOK_USERNAME` and `PHONEPE_WEBHOOK_PASSWORD` match PhonePe dashboard config |
-| No webhooks arriving | Tunnel not running | Ensure `hookdeck listen` is active and URL matches PhonePe config |
-| Payment stuck in `initiated` | Webhook processing error | Check server logs for `[PhonePe Webhook]` errors |
-| Hookdeck shows 404 | Wrong path | Ensure `--path /api/v1/payments/webhooks/phonepe` matches route mount |
+| Symptom | Check |
+| --- | --- |
+| No inbound event | Dashboard Test Mode and enabled event list, public source URL, and tunnel connection |
+| Local 401 | The same webhook secret is configured on both sides, and forwarded bytes and signature header are intact |
+| Local 404 | The listener forwards to the running API port and webhook path |
+| Accepted event with no final state | Check pending work and `last_error_code`, then compare the Razorpay payment or refund in the Dashboard |
 
----
+## 8. Environment variable reference
 
-## 8. Environment Variable Reference
+Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in the ignored server environment. The webhook secret must match the one configured for the Test Mode webhook. See the [Razorpay integration specification](02-PAYMENT-INTEGRATION.md) for signature verification, recovery, and refunds.
 
-```bash
-# Required for webhook verification (must match PhonePe dashboard)
-PHONEPE_WEBHOOK_USERNAME=your-webhook-username
-PHONEPE_WEBHOOK_PASSWORD=your-webhook-password
+## 9. Production notes
 
-# PhonePe environment (SANDBOX for local dev)
-PHONEPE_ENV=SANDBOX
-
-# PhonePe browser return target
-FRONTEND_BASE_URL=http://localhost:3000
-```
-
----
-
-## 9. Production Notes
-
-In production, Hookdeck is **not needed** — PhonePe webhooks are sent directly
-to your server's public URL. The webhook endpoint is:
-
-```
-POST https://your-domain.com/api/v1/payments/webhooks/phonepe
-```
-
-Configure this URL in the PhonePe production dashboard with the same username/password
-credentials stored in your production environment variables.
+Configure the deployed API's public HTTPS route, `/api/v1/payments/webhooks/razorpay`, in the matching Razorpay Dashboard mode. Configure the corresponding webhook secret in that server's private environment.

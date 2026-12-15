@@ -170,7 +170,7 @@
       }
     },
     {
-      "name": "Initiate wallet or sandbox payment for a held booking",
+      "name": "Initiate or resume payment for a held booking",
       "request": {
         "method": "POST",
         "header": [

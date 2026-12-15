@@ -593,6 +593,117 @@
           ]
         }
       }
+    },
+    {
+      "name": "Request an exceptional Razorpay refund",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/payments/:paymentId/refunds",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "payments",
+            ":paymentId",
+            "refunds"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": ""
+            },
+            {
+              "key": "paymentId",
+              "value": ""
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount_minor\": 5000,\n  \"reason\": \"Refund an unapplied capture\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get a venue refund status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/payments/:paymentId/refunds/:refundId",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "payments",
+            ":paymentId",
+            "refunds",
+            ":refundId"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": ""
+            },
+            {
+              "key": "paymentId",
+              "value": ""
+            },
+            {
+              "key": "refundId",
+              "value": ""
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
     }
   ],
   "variable": [
