@@ -23,8 +23,8 @@ We classify codebase features using the following lifecycle states:
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
 | Admin Walk-Ins & Court Blocks | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
-| Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [verification scope](../audits/02-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#item-72-razorpay-payment-gateway) | `server/src/modules/payments` |
-| Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [PIN audit](../audits/02-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#item-21-online-booking-pin-generation--display) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
+| Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [verification scope](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) | `server/src/modules/payments` |
+| Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [PIN audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#21-excluded-complete-or-non-applicable-items) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
 | Wallet Transaction Logic | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/users` |
 | Reviews & Moderation | **Built** | `docs/product/01-PROJECT-OVERVIEW.md` | `server/src/modules/reviews` |
 | Reward Engine (Scratch Cards & Vouchers) | **Built** | `docs/adrs/ADR-010-rewards-module.md` | `server/src/modules/rewards` |

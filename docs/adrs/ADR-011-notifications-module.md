@@ -6,7 +6,7 @@ Approved
 
 ## Context
 
-The platform documents two WhatsApp notification workflows in `docs/product/02-BUSINESS-LOGIC.md` §8 ("Automated Notification Matrix") and `docs/audits/01-END-USER-GAP-ANALYSIS.md` §3, both previously classified as **Deferred**:
+The platform documents two WhatsApp notification workflows in `docs/product/02-BUSINESS-LOGIC.md` §8 ("Automated Notification Matrix") and `docs/audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md` §4, both previously classified as **Deferred**:
 
 1. **Scheduled reminders** at T-24h and T-2h before a player's session start.
 2. **Post-session review request** sent after a booking ends, linking `/review/{bookingId}`.
