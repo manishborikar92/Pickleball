@@ -325,3 +325,20 @@ Per strict audit constraints, these **17** items are documented as **Deferred**,
   * `web`: `npm run test` → **102 passed, 0 failed, 0 skipped**; `npm run lint` → **exited 0**.
   * `server`: `npm run test:unit` → **159 passed, 3 failed** (all 3 failures in [`bookings-repository.test.js`](../../server/tests/unit/bookings-repository.test.js) [2] and [`users-repository.test.js`](../../server/tests/unit/users-repository.test.js) [1] threw `PrismaClientKnownRequestError` on `prisma.user.create()` because no local PostgreSQL test database instance was running).
   * Not run: `server` integration suite (`npm run test:integration`), `web` Next.js production build, and Playwright E2E specs (`web/e2e/`) — require a live PostgreSQL database (`_test` / `_lifecycle`) and build environment.
+
+---
+
+## 6. Mandatory Post-Implementation Finalization Phases
+
+> **Mandatory Execution Sequencing:**  
+> Both finalization phases below are mandatory post-implementation requirements and **must be executed only after all outstanding feature implementation requirements in Section 3 are complete**. They are excluded from the current gap counts in Section 1 and must not be investigated, executed, or used to trigger cleanup, database resets, or finalization testing prior to feature completion.
+
+### 6.1 Phase 1: Complete Legacy Cleanup & Database Reset
+* **Prerequisite Gate:** All outstanding Section 3 implementation requirements are complete.
+* **Codebase Cleanup:** Completely remove obsolete and unnecessary legacy code, replaced implementations, backward-compatibility layers, aliases, duplicate functionality, unused dependencies, outdated configurations, and development artifacts. Because the project is still under development and is not live, do not retain unnecessary legacy implementations or backward compatibility.
+* **Database Reset & Verification:** Clean up obsolete database structures and development data, reset and reinitialize the development database using the appropriate migration and seed scripts, and verify that the final database schema and seeded state reflect the completed application.
+
+### 6.2 Phase 2: Comprehensive End-to-End Testing
+* **Prerequisite Gate:** Phase 1 (Section 6.1) legacy cleanup and database reset are complete.
+* **Full Verification Scope:** Exercise every implemented feature, applicable user role, complete user workflow, scenario, condition, and relevant edge case across backend, frontend, API, database, permissions, validations, success and failure scenarios, responsive layouts, and supported browsers using unit tests, integration tests, Playwright automation, and live browser interactions.
+* **Issue Resolution & Exit Criteria:** Resolve all discovered issues and repeat testing until all critical workflows pass, documenting any remaining limitations explicitly.
