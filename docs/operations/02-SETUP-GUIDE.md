@@ -182,6 +182,8 @@ The invitation and recovery endpoints use a separate transactional sender. Keep 
 
 The optional first-install seed reads `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` from the environment. It creates the first super admin with a temporary password, requires a password change on first login, and skips bootstrap once a super admin is assigned. Remove those bootstrap secrets after successful first sign-in and password change. Provision later admins from `/admin/users`.
 
+Account management and customer support use the [administrative user management migration](03-DATABASE-OPERATIONS.md#administrative-user-management-migration). Verify reset mail and replacement-phone OTP delivery using authorized test recipients before enabling the production workflows. Apply ingress redaction to authentication payloads and customer lookup query strings. A wallet-credit utility notification requires an approved template containing the credit amount and resulting balance.
+
 ## Step 5 — Deploy Backend & Database via Dokploy
 
 ### 5.1 Connect GitHub
@@ -305,6 +307,8 @@ WHATSAPP_REMINDER_T2H_TEMPLATE_NAME=
 WHATSAPP_REMINDER_T2H_TEMPLATE_LANGUAGE=en_US
 WHATSAPP_REVIEW_TEMPLATE_NAME=
 WHATSAPP_REVIEW_TEMPLATE_LANGUAGE=en_US
+WHATSAPP_WALLET_CREDIT_TEMPLATE_NAME=
+WHATSAPP_WALLET_CREDIT_TEMPLATE_LANGUAGE=en_US
 
 # Cloudflare R2 (File Storage)
 R2_ACCESS_KEY_ID=

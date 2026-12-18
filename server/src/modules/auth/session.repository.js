@@ -14,14 +14,14 @@ export const canUseAdminCredential = (credential) => Boolean(
   && ['active', 'locked'].includes(credential.status),
 );
 
-export const revokeSessions = async (tx, { userId, sessionId, reason, now = new Date() }) => {
-  const sessionScope = sessionId ? { id: sessionId } : { userId };
+export const revokeSessions = async (tx, { userId, sessionId, authMethod, reason, now = new Date() }) => {
+  const sessionScope = sessionId ? { id: sessionId } : { userId, ...(authMethod ? { authMethod } : {}) };
   await tx.authSession.updateMany({
     where: { ...sessionScope, status: 'active' },
     data: { status: 'revoked', revokedAt: now, revokeReason: reason },
   });
   await tx.refreshToken.updateMany({
-    where: { ...(sessionId ? { sessionId } : { userId }), revokedAt: null },
+    where: { ...(sessionId ? { sessionId } : { userId, ...(authMethod ? { session: { authMethod } } : {}) }), revokedAt: null },
     data: { revokedAt: now },
   });
 };

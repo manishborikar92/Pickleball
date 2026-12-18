@@ -187,6 +187,13 @@ export const createPostmanEnvironment = ({
     { key: 'adminPassword', value: '', type: 'secret', enabled: true },
     { key: 'newAdminPassword', value: '', type: 'secret', enabled: true },
     { key: 'adminLifecycleToken', value: '', type: 'secret', enabled: true },
+    { key: 'adminAccountId', value: '', type: 'default', enabled: true },
+    { key: 'customerId', value: '', type: 'default', enabled: true },
+    { key: 'customerPhone', value: '', type: 'default', enabled: true },
+    { key: 'replacementPhone', value: '', type: 'default', enabled: true },
+    { key: 'bookingId', value: '', type: 'default', enabled: true },
+    { key: 'phoneChallengeId', value: '', type: 'default', enabled: true },
+    { key: 'phoneVerificationCode', value: '', type: 'secret', enabled: true },
   ],
 });
 

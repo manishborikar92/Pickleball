@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { Button, Card, FormAlert, FormField, Input, Select } from "@/components/shared";
 import { inviteAdminAction } from "@/lib/actions/admin-auth";
 
@@ -11,7 +11,7 @@ const deliveryMessage = {
   cancelled: "The previous email was cancelled. Use Resend invitation to issue a new link.",
 };
 
-export function AdminInvitationForm({ venues }) {
+export function AdminInvitationForm({ venues, onInvited }) {
   const [state, action, pending] = useActionState(inviteAdminAction, null);
   const [fields, setFields] = useState({ name: "", email: "", venue_id: venues[0]?.venueId || "", role: "staff" });
   const field = (name) => ({
@@ -22,6 +22,7 @@ export function AdminInvitationForm({ venues }) {
       setFields((current) => ({ ...current, [name]: value }));
     },
   });
+  useEffect(() => { if (state?.ok && onInvited) onInvited(); }, [state, onInvited]);
 
   function submit(event) {
     event.preventDefault();

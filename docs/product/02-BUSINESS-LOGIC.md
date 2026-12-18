@@ -217,8 +217,13 @@ Admin clicks email link → /admin/reset-password?token=xxx
 ```
 Admin sets admin_credentials.status = 'suspended'
 → All future login attempts rejected with 403 ACCOUNT_SUSPENDED
-→ Active auth sessions are revoked when the admin suspension workflow is implemented
+→ Active admin-password sessions and refresh tokens are revoked atomically
+→ Outstanding recovery links are revoked; reactivation requires a new sign-in
 ```
+
+The administrator directory in `/admin/users` is venue-scoped. Operators with `manage_courts` or Super Admin rights can edit names, email addresses and venue roles, suspend/reactivate accounts, clear lockouts and queue a forced password reset. The latter sets `force_password_change`, revokes admin-password sessions and queues a reset email in the same transaction. Global credential changes require authority at every affected admin venue. Super Admin role changes require Super Admin authority, self-suspension/demotion is rejected, and a usable Super Admin must remain at the venue. Linked customer OTP sessions remain independent during suspension.
+
+Revoking an invitation link retains the pending account for explicit resend. Withdrawing the invitation closes it; a venue Super Admin can explicitly reinvite the same identity. Old links cannot activate either state. These operations and account management writes are audited transactionally.
 
 ---
 
@@ -268,6 +273,7 @@ requireOnboarding:
 | `/onboarding` page | ✓ | | | Redirects away if the completed onboarding state is present |
 | `GET /users/me`, `POST /auth/onboarding` | ✓ | | | Auth but not onboarding required |
 | `POST /auth/admin/change-password` | ✓ | | | Accessible even when `force_password_change` blocks other routes |
+| `/admin/venues/:venueId/accounts/*`, `/admin/venues/:venueId/users/*` | ✓ | | ✓ | Unrestricted admin-password session; venue and resource-specific authorization (ADR-016) |
 | `POST /bookings/hold`, waiver, payment | ✓ | ✓ | | Core booking actions |
 | `/dashboard/bookings`, `/dashboard/wallet`, `/dashboard/rewards`, `/dashboard/profile` pages | ✓ | ✓ | | Protected customer pages |
 | `PATCH /users/me` | ✓ | ✓ | | Owner-scoped self-service name update; only `name` is accepted |
@@ -589,6 +595,8 @@ When the **business** must cancel (flood, power outage, court damage), the Admin
 
 Once a booking transitions to the `completed` status, it is locked. **Completed bookings are terminal and can never be cancelled or refunded.** If any customer service issues arise post-session, they must be addressed using manual wallet credit adjustments rather than mutating the booking status to `cancelled`.
 
+An operator with `issue_credits` issues positive INR credits to a venue-associated customer with a required reason and optional related booking. A UUID submission key prevents duplicate issuance. The balance, ledger entry, audit event and wallet-credit notification are committed atomically. The credit itself remains valid if notification delivery fails.
+
 ### 7.4 Completion Processor Ownership
 
 The background lifecycle sweeper script (`cleanup-expired-records.mjs`) is the sole authority and owner of booking completion transitions. It is run every 5 minutes to sweep past `confirmed` and `walk_in` bookings whose scheduled play windows have ended, transitioning them to the `completed` state. All API GET routes and web requests are strictly read-only and must never perform lazy write-through updates to the booking status.
@@ -607,7 +615,7 @@ All notifications are delivered via the **Meta WhatsApp Cloud API (direct integr
 | Booking Confirmed (T=0) | User | **Utility** | Free if within CSW; else ~₹0.16 | Sent on confirmation |
 | Force Majeure Cancellation | User | **Utility** | Free if within CSW; else ~₹0.16 | Account status update |
 | Phantom Booking Apology | User | **Utility** | Free if within CSW; else ~₹0.16 | Account status update |
-| Wallet Credit Issued | User | **Utility** | Free if within CSW; else ~₹0.16 | Account balance update |
+| Wallet Credit Issued | User | **Utility** | Free if within CSW; else ~₹0.16 | Account balance update; manual credit outbox built, live template setup pending |
 | Reminder (T−24 hours) | User | **Utility** | Free if within CSW; else ~₹0.16 | Scheduled in PostgreSQL outbox at confirm; dispatched by core scheduler (ADR-011) |
 | Reminder (T−2 hours) | User | **Utility** | Free if within CSW; else ~₹0.16 | Scheduled in PostgreSQL outbox at confirm; dispatched by core scheduler (ADR-011) |
 | Review Request (post-session) | User | **Utility** | Free if within CSW; else ~₹0.16 | Scheduled targeting session-end UTC; dispatched when booking completes (ADR-011) |
@@ -664,6 +672,8 @@ The admin dashboard surfaces the following at launch:
 - Bookings list: filterable by date, court, status.
 - Today's revenue total and booking count.
 - User lookup by phone: booking history, wallet balance.
+
+Customer lookup requires `manage_bookings` at a venue where the customer has non-block booking history. This permission also grants access to that venue's booking and reward history. `issue_credits` grants wallet history and manual credit issuance, and `manage_courts` grants phone-number changes. Global wallet and phone changes require these permissions across the customer's associated venues. Phone changes preserve identity and history, require verification of the unique replacement number, revoke OTP sessions and invalidate outstanding codes. Coupon limits count previous redemptions by the customer identity as well as the phone number, retaining original redemption records.
 
 #### 10.3.1 Financial Revenue Source of Truth
 * **Rule**: All financial revenue reporting must be derived from the `payments` table.

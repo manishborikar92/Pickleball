@@ -30,7 +30,9 @@ const adminLimiter = (max, windowMs = 15 * 60000) => rateLimit({
   handler: (_req, res) => res.status(429).json(ApiResponse.error('Too many requests', { code: 'RATE_LIMITED' })),
 });
 
-export const createAuthRouter = ({ authService, adminLifecycle, userService } = {}) => {
+export const createAdminLoginLimiter = () => adminLimiter(10, 60000);
+
+export const createAuthRouter = ({ authService, adminLifecycle, userService, adminLoginLimiter = createAdminLoginLimiter() } = {}) => {
   if (!authService) {
     throw new Error('authService is required');
   }
@@ -44,7 +46,7 @@ export const createAuthRouter = ({ authService, adminLifecycle, userService } = 
     res.set('Cache-Control', 'no-store');
     next();
   });
-  router.post('/admin/login', adminLimiter(10, 60000), validate(adminLoginSchema), controller.loginAdmin);
+  router.post('/admin/login', adminLoginLimiter, validate(adminLoginSchema), controller.loginAdmin);
   if (adminLifecycle) {
     const validateTokenPassword = validate(adminTokenPasswordSchema, 'body', classifyPasswordValidation);
     router.post('/admin/invitations', adminLimiter(30), authenticate(), requireAdminSession,

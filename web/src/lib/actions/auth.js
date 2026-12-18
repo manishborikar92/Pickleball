@@ -18,6 +18,7 @@ import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
 import { extractCookieValue, resolveRole } from "@/lib/auth";
 import { setSessionCookies, clearSessionCookies } from "@/lib/cookies";
 import { adminDestination, ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-navigation";
+import { adminLockoutMessage } from "@/lib/admin-lockout";
 import { phoneSchema, otpSchema, nameSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
 
@@ -182,7 +183,7 @@ export async function signInAdminAction(_prevState, formData) {
     forcePasswordChange = payload.data.next_step === "force_password_change";
   } catch (error) {
     const messages = {
-      ACCOUNT_LOCKED: "Too many unsuccessful attempts. Wait 30 minutes or reset your password.",
+      ACCOUNT_LOCKED: adminLockoutMessage(error?.details?.locked_until),
       ACCOUNT_NOT_ACTIVATED: "Activate your account using the link in your invitation email.",
       ACCOUNT_SUSPENDED: "This account is suspended. Contact your administrator.",
       RATE_LIMITED: "Too many sign-in attempts. Please try again shortly.",

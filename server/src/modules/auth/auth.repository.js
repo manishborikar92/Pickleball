@@ -3,7 +3,7 @@ import { flattenAuthContext } from '../../shared/auth-context.js';
 import { includeUserAuthContext } from '../../shared/auth-includes.js';
 import { isActiveSession, lockAuthUser, revokeSessions } from './session.repository.js';
 import { UnauthorizedError } from '../../utils/api-error.js';
-import { findOrCreatePhoneUser } from '../../shared/phone-user.js';
+import { findOrCreatePhoneUser, lockPhoneNumbers } from '../../shared/phone-user.js';
 
 export const createAuthRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
@@ -106,8 +106,19 @@ export const createAuthRepository = ({ prisma } = {}) => {
   },
 
   async withUserLock(userId, work) {
+    if (!db().$transaction) {
+      await lockAuthUser(db(), userId);
+      return work(createAuthRepository({ prisma: db() }));
+    }
     return db().$transaction(async (tx) => {
       await lockAuthUser(tx, userId);
+      return work(createAuthRepository({ prisma: tx }));
+    });
+  },
+
+  async withPhoneLock(phone, work) {
+    return db().$transaction(async (tx) => {
+      await lockPhoneNumbers(tx, phone);
       return work(createAuthRepository({ prisma: tx }));
     });
   },

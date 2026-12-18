@@ -69,7 +69,6 @@ export const createNotificationTransport = ({
       logger.info('Notification dry-run (Meta not configured)', {
         operation: 'notifications:transport:dry-run',
         type,
-        to,
       });
       return { provider: TRANSPORT_PROVIDER.DRY_RUN, delivered: true };
     }
@@ -93,6 +92,7 @@ export const createNotificationTransport = ({
 
     const response = await fetchImpl(`${apiBaseUrl}/${apiVersion}/${phoneNumberId}/messages`, {
       method: 'POST',
+      signal: AbortSignal.timeout(30000),
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',

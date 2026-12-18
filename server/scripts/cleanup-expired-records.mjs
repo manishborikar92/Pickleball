@@ -18,8 +18,9 @@ try {
   console.log(`Deleted ${purgeResult.deletedOtps} expired OTP requests.`);
   console.log(`Deleted ${purgeResult.deletedSessions} revoked sessions.`);
   console.log(`Deleted ${purgeResult.deletedTokens} revoked refresh tokens.`);
-  const { deletedAdminEmails, deletedAdminLifecycleTokens } = await adminLifecycle.purge();
+  const { deletedAdminEmails, deletedAdminLifecycleTokens, deletedPhoneChangeChallenges } = await adminLifecycle.purge();
   console.log(`Deleted ${deletedAdminEmails} old admin email jobs and ${deletedAdminLifecycleTokens} expired lifecycle tokens.`);
+  console.log(`Deleted ${deletedPhoneChangeChallenges} expired phone change challenges.`);
 
   // Expire pending booking holds (higher limit for manual backfill).
   const expiredBookings = await bookingsService.expirePendingHolds({

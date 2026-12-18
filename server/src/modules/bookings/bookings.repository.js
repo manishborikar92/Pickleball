@@ -8,7 +8,7 @@ import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { occupyingStatuses } from '../venues/venue-calendar.js';
 import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
 import { buildPagination } from '../../utils/pagination.js';
-import { findOrCreatePhoneUser } from '../../shared/phone-user.js';
+import { findOrCreatePhoneUser, lockPhoneNumbers } from '../../shared/phone-user.js';
 import { toPaise } from '../payments/razorpay.js';
 import { normalizeIndianPhone } from '../auth/auth.utils.js';
 import { couponEligibility, couponError } from '../venues/coupons.js';
@@ -24,7 +24,7 @@ const checkRedemption = async (tx, booking, phone, clock) => {
   const now = clock();
   const coupon = await tx.coupon.findUnique({ where: { id: booking.couponId } });
   const code = phone && Number(booking.discountAmount) > 0
-    ? await couponEligibility(tx, { coupon, venueId: booking.venueId, phone, now }) : 'COUPON_INVALID';
+    ? await couponEligibility(tx, { coupon, venueId: booking.venueId, phone, userId: booking.userId, now }) : 'COUPON_INVALID';
   return { code, phone, now };
 };
 
@@ -128,6 +128,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       select: { id: true },
     });
     for (const { id } of expired) await expireHold(tx, id, now);
+    if (booking.bookingType !== 'admin_block') await lockWallet(tx, booking.userId);
     const created = await tx.booking.create({ data: booking });
     await tx.bookingSlot.createMany({ data: slotUnits.map((unit) => ({ ...unit, bookingId: created.id })) });
     return created;
@@ -192,7 +193,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         phone = normalizeIndianPhone(user?.phone);
         if (!phone) throw couponError();
       }
-      const code = await couponEligibility(client, { coupon, venueId, phone, now });
+      const code = await couponEligibility(client, { coupon, venueId, phone, userId, now });
       if (code) throw couponError(code);
       return { phoneChecked: Boolean(phone) };
     },
@@ -256,6 +257,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
 
     async createAdminReservation({ tx, booking, slotUnits, player, currency, now, clock = () => now }) {
       if (player) {
+        await lockPhoneNumbers(tx, player.phone);
         const { user } = await findOrCreatePhoneUser(tx, player);
         if (user.deletedAt) throw new ConflictError('This player account is unavailable', { code: 'PLAYER_UNAVAILABLE' });
         booking = { ...booking, userId: user.id };

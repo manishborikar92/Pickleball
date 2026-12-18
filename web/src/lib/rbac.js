@@ -90,6 +90,7 @@ export function canAccessAdminPage(pathname, permissions = []) {
   const access = getRouteAccess(pathname);
   if (!access || !pathname.startsWith("/admin")) return false;
   return permissions.includes(access.permission)
+    || (pathname === "/admin/users" && (permissions.includes("manage_courts") || permissions.includes("issue_credits")))
     || (pathname === "/admin/bookings" && permissions.includes("walk_in_entry"));
 }
 

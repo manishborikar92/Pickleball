@@ -27,7 +27,7 @@ const serializeAuthProfile = (user) => {
 
 const money = (value) => Number(value || 0);
 
-const serializeBookingSummary = (booking) => {
+export const serializeBookingSummary = (booking) => {
   const courtNames = [...new Set((booking.slots || []).map((s) => s.court?.name).filter(Boolean))].sort();
 
   return {
@@ -47,7 +47,7 @@ const serializeBookingSummary = (booking) => {
   };
 };
 
-const serializeWalletTransaction = (transaction) => ({
+export const serializeWalletTransaction = (transaction) => ({
   id: transaction.id,
   type: transaction.type,
   amount: money(transaction.amount),

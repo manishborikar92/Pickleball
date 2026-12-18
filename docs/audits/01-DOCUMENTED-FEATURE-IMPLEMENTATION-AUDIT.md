@@ -12,8 +12,8 @@
 | Classification | Count | Scope Notes |
 |---|---:|---|
 | **Total Documented Requirements Reviewed** | **74** | Explicit requirements across all reviewed `.md`/`.txt` specifications, ADRs, integration docs, plans, and prior audit baselines |
-| **Fully Implemented (Excluded from Active Gap Count)** | **37** | Includes completed Gaps 5.1–5.3, recorded below for traceability |
-| **Remaining Implementation Gaps (Active Scope)** | **20** | **8 Missing**, **11 Partially Implemented**, **1 Unclear** (conflicting specification rule) |
+| **Fully Implemented (Excluded from Active Gap Count)** | **40** | Includes completed Gaps 1.1–1.3 and 5.1–5.3, recorded below for traceability |
+| **Remaining Implementation Gaps (Active Scope)** | **17** | **5 Missing**, **11 Partially Implemented**, **1 Unclear** (conflicting specification rule) |
 | **Explicitly Deferred / Planned / External Ops** | **17** | Documented as intentionally deferred, planned follow-up, or external Meta/Resend/Razorpay/infra setup |
 
 ---
@@ -46,32 +46,32 @@ The following items carried in earlier audit documents were verified as complete
 
 ### 3.1 Admin Authentication and User Management
 
-#### Gap 1.1: Admin Account Directory, Role/Status Controls, and Invitation Revocation/Withdrawal
+#### Gap 1.1: Admin Account Directory, Role/Status Controls, and Invitation Revocation/Withdrawal — Complete
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L215-L221) (§2.5 *Account Deactivation / Suspension*), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L677) (§7 *Admin Account Management*), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L1111-L1123) (§10 *Admin Account Management*), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#L131-L168) (Domain B `admin_credentials`, `admin_lifecycle_tokens`), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md#L55).
 * **Documented requirement:** Operators with `manage_courts` / Super Admin rights must be able to list invited/active admin accounts with status (`GET /admin/accounts`), update admin name/email/venue role (`PATCH /admin/accounts/:id`), suspend (revoking active sessions), re-activate, unlock locked accounts early, force password reset (`POST /admin/accounts/:id/{suspend,activate,unlock,force-password-reset}`), and revoke or withdraw pending invitations.
-* **Current implementation status:** **Missing** *(invitation creation and cooldown resend exist under `POST /auth/admin/invitations`; non-invite account management and invitation revocation/withdrawal have zero implementation)*.
-* **Existing implementation:** [`auth.routes.js`](../../server/src/modules/auth/auth.routes.js#L47-L57) mounts `login`, `invitations` POST, `activate`, `forgot-password`, `reset-password`, and `change-password`. [`users/page.js`](../../web/src/app/(admin)/admin/users/page.js#L5-L9) and [`UsersManager.js`](../../web/src/components/features/admin/UsersManager.js#L4-L16) only render `AdminInvitationForm`.
-* **Remaining gap:** Missing `GET /admin/accounts`, `PATCH /admin/accounts/:id`, `POST /admin/accounts/:id/{suspend,activate,force-password-reset,unlock}`, standalone invitation revocation and pending-invitation withdrawal endpoints/transactions (including active-session revocation on suspend), audit events, and admin UI tables/controls on `/admin/users`.
+* **Current implementation status:** **Complete**.
+* **Existing implementation:** [`admin-accounts.routes.js`](../../server/src/modules/auth/admin-accounts.routes.js), [`admin-accounts.service.js`](../../server/src/modules/auth/admin-accounts.service.js), and [`AdminAccountsManager.js`](../../web/src/components/features/admin/AdminAccountsManager.js) implement all eight venue-qualified operations, including transactionally audited lifecycle changes, invitation revocation/withdrawal and session invalidation. ADR-016 records the approved API design.
+* **Remaining gap:** None for local implementation. Production Resend setup and coordinated migration remain operational checks (Section 4).
 * **Dependencies / relevant areas:** `server/src/modules/auth/`, [`routes/index.js`](../../server/src/routes/index.js), [`schema.prisma`](../../server/prisma/schema.prisma), `web/src/app/(admin)/admin/users/`, [`UsersManager.js`](../../web/src/components/features/admin/UsersManager.js).
-* **Priority / severity:** **High** — Operators cannot list pending invitations, revoke mistakenly issued invites, unlock/suspend admins, or update roles without direct database access.
+* **Priority / severity:** **Resolved** — Administrative controls are available in `/admin/users`.
 
-#### Gap 1.2: Admin Customer Lookup, History Viewing, Manual Credits, and Phone Update
+#### Gap 1.2: Admin Customer Lookup, History Viewing, Manual Credits, and Phone Update — Complete
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L662) (§10.3), [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L586) (§7.3), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L676) (§7 *Users*), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L1100-L1110) (§10 *User Management*).
 * **Documented requirement:** Authorized admins must be able to search customers by phone (`GET /admin/users` — `manage_bookings`), inspect booking history (`GET /admin/users/:id/bookings`), wallet ledger (`GET /admin/users/:id/wallet` — `issue_credits`), and reward instances (`GET /admin/users/:id/rewards` — `manage_bookings`), manually issue wallet credits (`POST /admin/users/:id/credits` — `issue_credits`), and update a customer's phone number with uniqueness validation (`PATCH /admin/users/:id/phone` — `manage_courts`).
-* **Current implementation status:** **Missing** *(only caller-scoped `/users/me*` endpoints exist; `/admin/users` UI contains no customer lookup or support actions)*.
-* **Existing implementation:** [`users.routes.js`](../../server/src/modules/users/users.routes.js#L23-L26) only serves `/me`, `/me/bookings`, `/me/wallet`. [`UsersManager.js`](../../web/src/components/features/admin/UsersManager.js#L4-L16) renders only the admin invitation form.
-* **Remaining gap:** All six `/admin/users*` backend endpoints with venue-scoped authorization, validation, transactional ledger/audit writes, and the customer search + detail UI on `/admin/users`.
+* **Current implementation status:** **Complete**.
+* **Existing implementation:** [`admin-users.routes.js`](../../server/src/modules/users/admin-users.routes.js), [`admin-users.service.js`](../../server/src/modules/users/admin-users.service.js), and [`CustomerManager.js`](../../web/src/components/features/admin/CustomerManager.js) implement venue-scoped lookup/history, global wallet authorization, idempotent manual credits with ledger/audit/notification, and purpose-bound replacement-phone verification. The `admin-user-management` integration and migration tests exercise the workflows.
+* **Remaining gap:** None for local implementation. Live WhatsApp OTP and credit template delivery require provider configuration.
 * **Dependencies / relevant areas:** `server/src/modules/users/`, `server/src/modules/rewards/`, [`routes/index.js`](../../server/src/routes/index.js), [`UsersManager.js`](../../web/src/components/features/admin/UsersManager.js).
-* **Priority / severity:** **High** — Explicitly listed as a Launch screen (`02-BUSINESS-LOGIC.md` §10.3 & `03-UI-UX-SPECIFICATION.md` §7); required for customer phone changes (omitted from self-service `/dashboard/profile`) and manual credit adjustments (`02-BUSINESS-LOGIC.md` §7.3).
+* **Priority / severity:** **Resolved** — Venue operators have the documented customer support controls subject to their permissions.
 
-#### Gap 1.3: Admin Login Password Show/Hide Toggle and Lockout Expiry Timestamp
+#### Gap 1.3: Admin Login Password Show/Hide Toggle and Lockout Expiry Timestamp — Complete
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L586-L598) (§6.1 *Admin Login Page — Layout & Behaviour*).
 * **Documented requirement:** Password input on `/admin/login` must include a show/hide toggle; `ACCOUNT_LOCKED` must display `"Account locked due to too many failed attempts. Try again at [time]."` using the backend's `locked_until` value.
-* **Current implementation status:** **Partially implemented**.
-* **Existing implementation:** [`AdminLoginForm.js`](../../web/src/components/features/auth/AdminLoginForm.js#L55-L65) renders a standard `type="password"` `<Input>` without visibility toggle. [`signInAdminAction`](../../web/src/lib/actions/auth.js#L185) handles `ACCOUNT_LOCKED` with a static `"Too many unsuccessful attempts. Wait 30 minutes or reset your password."` message without formatting `locked_until`.
-* **Remaining gap:** Client password reveal toggle button on `AdminLoginForm` and surfacing the backend `locked_until` timestamp in the lockout error message.
+* **Current implementation status:** **Complete**.
+* **Existing implementation:** [`AdminLoginForm.js`](../../web/src/components/features/auth/AdminLoginForm.js) implements the accessible visibility toggle; [`admin-lockout.js`](../../web/src/lib/admin-lockout.js) formats the API's `locked_until` timestamp in IST for `signInAdminAction`.
+* **Remaining gap:** None.
 * **Dependencies / relevant areas:** [`AdminLoginForm.js`](../../web/src/components/features/auth/AdminLoginForm.js), [`web/src/lib/actions/auth.js`](../../web/src/lib/actions/auth.js).
-* **Priority / severity:** **Low** — Core login and lockout security operate cleanly; UX polish gap against spec §6.1.
+* **Priority / severity:** **Resolved** — Login interface reflects the documented behavior.
 
 ---
 
@@ -259,9 +259,9 @@ The following items carried in earlier audit documents were verified as complete
   2. `Force Majeure Cancellation` + credit notice (§7.2 step 5, §8, `01-WHATSAPP` §4.1).
   3. `Phantom Booking Apology` + refund notice (§8, `01-WHATSAPP` §4.1; though §6.1 line 536 now notes late-capture WhatsApp messages are *"outside this flow"*).
   4. `Wallet Credit Issued` account balance update (§8, `01-WHATSAPP` §4.1).
-* **Current implementation status:** **Missing** *(only `otp` in `otp.provider.js` and scheduled `reminder_t24`, `reminder_t2h`, `review_request` in `notifications` exist)*.
-* **Existing implementation:** [`notifications.constants.js`](../../server/src/modules/notifications/notifications.constants.js#L7-L11) defines `NotificationType` with only `reminder_t24`, `reminder_t2h`, and `review_request`. Neither `bookings.repository.js` nor `payments.service.js` enqueues or dispatches immediate confirmation, cancellation, late-capture apology, or wallet credit WhatsApp alerts.
-* **Remaining gap:** Outbox types/handlers and WhatsApp template configurations for booking confirmation (`T=0`), force-majeure cancellation (paired with Gap 4.2), late-capture apology, and manual/cancellation wallet credit notifications (or explicit spec reconciliation if intentionally omitted beyond `T=0`/phantom notes).
+* **Current implementation status:** **Partially implemented** *(manual credit event is built; the other immediate notifications remain planned)*.
+* **Existing implementation:** [`notifications.constants.js`](../../server/src/modules/notifications/notifications.constants.js) includes `wallet_credit_issued`. Manual credit issuance writes its unique outbox row atomically with the balance, ledger and audit event; the dispatcher uses the verified phone and utility template.
+* **Remaining gap:** Outbox types/handlers and WhatsApp template configurations for booking confirmation (`T=0`), force-majeure cancellation (paired with Gap 4.2), late-capture apology and cancellation-related wallet credit notifications (or explicit spec reconciliation if intentionally omitted beyond `T=0`/phantom notes).
 * **Dependencies / relevant areas:** `server/src/modules/notifications/`, `server/src/modules/bookings/`, `server/src/modules/payments/`, [`schema.prisma`](../../server/prisma/schema.prisma) (`NotificationType` enum).
 * **Priority / severity:** **Medium** — Scheduled reminders & review requests exist, but instant WhatsApp receipts and cancellation/refund notices do not.
 
@@ -316,6 +316,8 @@ Per strict audit constraints, these **17** items are documented as **Deferred**,
   * Not run: `server` integration suite (`npm run test:integration`), `web` Next.js production build, and Playwright E2E specs (`web/e2e/`) — require a live PostgreSQL database (`_test` / `_lifecycle`) and build environment.
 
 * **Promotions follow-up verification:** Server `npm test` passed 262 tests on disposable PostgreSQL 18, including clean migration, populated upgrade, coupon contention, and Razorpay capture and refund reconciliation with provider fixtures. Web `npm test` passed 106 tests, and the Next.js production build succeeded. The complete Chromium suite with `ADMIN_DESKTOP_AUDIT=1` passed all seven workflows. OpenAPI tests passed and the Postman collections were regenerated.
+
+* **Admin authentication and user management verification (2026-12-18):** The complete server `npm test` suite passed 265 tests on disposable PostgreSQL 16, including populated migration, account and invitation transitions, cross-venue authorization, credit idempotency and rollback, notification dispatch, and verified phone changes. Web `npm test` passed 109 tests; lint and production build passed. Chromium with `ADMIN_DESKTOP_AUDIT=1` passed all eight workflows, including the new management flow at mobile and desktop sizes, existing auth and recovery, and the desktop permission and notification audits. The new migration, migration status and manual cleanup script succeeded. Live email and WhatsApp use external provider configuration and remain separate operational smoke tests.
 
 ---
 

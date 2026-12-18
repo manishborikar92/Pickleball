@@ -59,4 +59,9 @@ test('booking examples let callers opt into a coupon and show the required hold 
   const admin = collections.find(({ info }) => info.name === 'Admin Operations');
   const walkIn = admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/walk-in')).request;
   assert.equal(JSON.parse(walkIn.body.raw).coupon_code, undefined);
+  const credit = admin.item.find(({ request }) => request.url.raw.endsWith('/users/:id/credits')).request;
+  assert.ok(credit.header.some(({ key, value }) => key === 'Idempotency-Key' && value === '{{idempotencyKey}}'));
+  assert.equal(JSON.parse(credit.body.raw).booking_id, undefined);
+  const phone = admin.item.find(({ request }) => request.url.raw.endsWith('/users/:id/phone')).request;
+  assert.equal(JSON.parse(phone.body.raw).phone, '{{replacementPhone}}');
 });

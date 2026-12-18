@@ -11,6 +11,7 @@ import { createPasswordHash, verifyPasswordHash } from './auth.utils.js';
 import { canUseAdminCredential, isActiveSession, lockAuthUser, revokeSessions } from './session.repository.js';
 import { buildAdminEmail, createAdminEmailCipher, createResendTransport } from './admin-email.js';
 import { claimAdminEmail, finishAdminEmail, revokeLifecycleTokens, updateClaimedEmail } from './admin-lifecycle.repository.js';
+import { auditManagement, lockAdminDirectory } from '../../shared/admin-management.js';
 
 const INVITATION = 'invitation';
 const RESET = 'password_reset';
@@ -145,7 +146,8 @@ export const createAdminLifecycleService = ({
         },
       });
       // A request submitted before a credential change must not mint a later reset link.
-      if (recent || (credential.passwordChangedAt && credential.passwordChangedAt >= job.createdAt)) return null;
+      if (recent || credential.createdAt > job.createdAt || (credential.emailChangedAt && credential.emailChangedAt >= job.createdAt)
+        || (credential.passwordChangedAt && credential.passwordChangedAt >= job.createdAt)) return null;
       await revokeLifecycleTokens(tx, { credentialId: credential.id, purpose: RESET, now });
       const { token, payload } = await issueToken(tx, { credential, purpose: RESET, jobId: job.id, now });
       const update = await updateClaimedEmail(tx, job, { tokenId: token.id, payload });
@@ -212,10 +214,19 @@ export const createAdminLifecycleService = ({
   };
 
   return {
+    async queueManagementEmail(tx, { credential, purpose, now, issuedBy }) {
+      if (!mail) throw unavailable();
+      const jobId = randomUUID();
+      const { token, payload } = await issueToken(tx, { credential, purpose, jobId, now, issuedBy });
+      await tx.adminAuthEmail.create({ data: { id: jobId, tokenId: token.id, payload, createdAt: now, nextAttemptAt: now } });
+      return token;
+    },
+    wakeDispatcher,
     async invite({ principal, email, name, venueId, role, resend, requestId }) {
       if (!isAdminRole(role)) throw new BadRequestError('Invalid admin role');
       const normalizedEmail = email.trim().toLowerCase();
       const invitation = await db().$transaction(async (tx) => {
+        await lockAdminDirectory(tx);
         await lockAuthUser(tx, principal.subject);
         const now = clock();
         const actor = await resolveAdminSession(tx, principal, now);
@@ -232,10 +243,11 @@ export const createAdminLifecycleService = ({
         const created = !account;
         if (account) {
           const targetAssignment = account.user.venueRoles.find((entry) => entry.venueId === venueId && entry.role.name === role);
-          if (account.status !== 'pending_activation' || account.deletedAt || account.user.deletedAt || !targetAssignment) throw duplicateEmail();
+          if (!['pending_activation', 'withdrawn'].includes(account.status) || account.deletedAt || account.user.deletedAt || !targetAssignment || account.user.venueRoles.length !== 1) throw duplicateEmail();
           await lockAuthUser(tx, account.userId);
           account = await tx.adminCredential.findUnique({ where: { id: account.id } });
-          if (!account || account.status !== 'pending_activation' || account.deletedAt) throw duplicateEmail();
+          if (!account || !['pending_activation', 'withdrawn'].includes(account.status) || account.deletedAt) throw duplicateEmail();
+          if ((account.status === 'withdrawn' || account.invitationRevokedAt) && !resend) throw new ConflictError('Use resend to reopen this invitation', { code: 'INVITATION_REVOKED' });
           const previous = await tx.adminLifecycleToken.findFirst({
             where: { credentialId: account.id, purpose: INVITATION },
             orderBy: { createdAt: 'desc' }, include: { email: { select: { status: true } } },
@@ -244,6 +256,7 @@ export const createAdminLifecycleService = ({
             return { created: false, queued: false, delivery: previous.email?.status || 'pending', expiresAt: previous.expiresAt, userId: account.userId };
           }
           await revokeLifecycleTokens(tx, { credentialId: account.id, purpose: INVITATION, now });
+          await tx.adminCredential.update({ where: { id: account.id }, data: { status: 'pending_activation', invitationRevokedAt: null } });
         } else {
           const roleRecord = await tx.role.findUniqueOrThrow({ where: { name: role } });
           const user = await tx.user.create({ data: { name } });
@@ -262,6 +275,7 @@ export const createAdminLifecycleService = ({
         const jobId = randomUUID();
         const { token, payload } = await issueToken(tx, { credential: account, purpose: INVITATION, jobId, now, issuedBy: actor.userId });
         await tx.adminAuthEmail.create({ data: { id: jobId, tokenId: token.id, payload, createdAt: now, nextAttemptAt: now } });
+        await auditManagement(tx, { principal, venueId, userId: account.userId, requestId, action: created ? 'admin:invited' : 'admin:invitation_reissued', resourceId: account.id });
         return { created, queued: true, delivery: 'pending', expiresAt: token.expiresAt, userId: account.userId };
       }).catch((error) => {
         if (error.code === 'P2002') throw duplicateEmail();
@@ -345,7 +359,8 @@ export const createAdminLifecycleService = ({
       });
       const emails = await db().adminAuthEmail.deleteMany({ where: { createdAt: { lt: cutoff } } });
       const tokens = await db().adminLifecycleToken.deleteMany({ where: { expiresAt: { lt: cutoff } } });
-      return { deletedAdminEmails: emails.count, deletedAdminLifecycleTokens: tokens.count };
+      const phoneChallenges = await db().phoneChangeChallenge.deleteMany({ where: { expiresAt: { lte: new Date(now) } } });
+      return { deletedAdminEmails: emails.count, deletedAdminLifecycleTokens: tokens.count, deletedPhoneChangeChallenges: phoneChallenges.count };
     },
   };
 };

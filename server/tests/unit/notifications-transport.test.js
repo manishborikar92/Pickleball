@@ -16,6 +16,7 @@ const baseConfig = {
     reminderT24Template: { name: 'reminder_t24', language: 'en_US' },
     reminderT2hTemplate: { name: 'reminder_t2h', language: 'en_US' },
     reviewTemplate: { name: 'review_request', language: 'en_US' },
+    walletCreditTemplate: { name: 'wallet_credit_issued', language: 'en_US' },
   },
 };
 
@@ -63,7 +64,7 @@ test('live mode sends the configured template payload to the Graph API', async (
   assert.equal(body.template.components[0].parameters[0].text, 'https://app.example.test/review/abc-123');
 });
 
-test('live mode is configured only when creds and all three templates are present', () => {
+test('live mode is configured only when credentials and all four templates are present', () => {
   const live = { ...baseConfig, notifications: { ...baseConfig.notifications, transportMode: 'live' } };
   assert.equal(createNotificationTransport({ config: live }).isConfigured(), true);
 

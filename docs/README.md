@@ -79,6 +79,7 @@ We document major technology selections and designs through ADRs.
 | **ADR-013** | Admin account lifecycle and password-scoped admin sessions | Approved | 2026-12-12 | [ADR-013 Admin Account Lifecycle](adrs/ADR-013-admin-account-lifecycle.md) |
 | **ADR-014** | Calendar and reservation consistency | Approved | 2026-12-13 | [ADR-014 Calendar Consistency](adrs/ADR-014-admin-calendar-consistency.md) |
 | **ADR-015** | Venue pricing and coupon redemption | Approved | 2026-12-17 | [ADR-015 Pricing and Redemption](adrs/ADR-015-venue-pricing-and-coupon-redemption.md) |
+| **ADR-016** | Venue-scoped administrative identity management | Approved | 2026-12-18 | [ADR-016 Admin User Management](adrs/ADR-016-admin-user-management.md) |
 
 ---
 *For quick startup, see the root [README.md](../README.md).*

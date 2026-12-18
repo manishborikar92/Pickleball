@@ -129,7 +129,7 @@ All business-initiated messages (outbound) must use **pre-approved templates**. 
 | Flash sale announcement | **Marketing** | Reward engine + marketing activation | Deferred |
 | Loyalty reward / scratch card notification | **Marketing** | Reward engine | Deferred |
 
-> **Scheduled notification infrastructure is built.** The T−24h, T−2h, and review-request workflows are fully implemented (scheduling, dispatch, admin toggles, dry-run transport) via the notifications module — see `docs/adrs/ADR-011-notifications-module.md`. They run in dry-run mode until Meta is configured. Submitting + approving these three **Utility** templates in Meta Business Manager is the only remaining template work.
+> **Scheduled notification infrastructure is built.** T−24h, T−2h, review requests and manual wallet-credit notifications use the PostgreSQL outbox (ADR-011, ADR-016). They run in dry-run mode until Meta is configured. The four **Utility** templates require approval in Meta Business Manager. The wallet-credit template has two body parameters, the issued INR amount and resulting balance, and is sent to the customer's verified phone. Replacement-phone verification uses the authentication template and a purpose-bound challenge.
 
 > Meta's template category guidelines are strict. Utility templates must be clearly transactional. If a template contains promotional language (discounts, offers, upsells) unrelated to an existing transaction, Meta will recategorize it as Marketing, which charges at the higher rate. Do not add promotional copy to utility or authentication templates.
 
@@ -252,14 +252,16 @@ NOTIFICATIONS_TRANSPORT_MODE=live            # default 'dry_run'; set 'live' at 
 WHATSAPP_REMINDER_T24_TEMPLATE_NAME=
 WHATSAPP_REMINDER_T2H_TEMPLATE_NAME=
 WHATSAPP_REVIEW_TEMPLATE_NAME=
+WHATSAPP_WALLET_CREDIT_TEMPLATE_NAME=
 WHATSAPP_REMINDER_T24_TEMPLATE_LANGUAGE=en_US
 WHATSAPP_REMINDER_T2H_TEMPLATE_LANGUAGE=en_US
 WHATSAPP_REVIEW_TEMPLATE_LANGUAGE=en_US
+WHATSAPP_WALLET_CREDIT_TEMPLATE_LANGUAGE=en_US
 NOTIFICATIONS_MAX_ATTEMPTS=5                 # dispatch retry/dead-letter tuning
 NOTIFICATIONS_DISPATCH_LIMIT=100             # per-cycle dispatch cap
 ```
 
-> **Meta activation checklist (the only remaining work):** (1) configure the Meta credentials above; (2) submit + approve the three **Utility** templates; (3) set the three `WHATSAPP_*_TEMPLATE_NAME` vars + `NOTIFICATIONS_TRANSPORT_MODE=live` (production config validation enforces all of these before boot); (4) admin enables the reminder/review toggles at `/admin/settings`. New booking confirmations from that point send live. See `docs/adrs/ADR-011-notifications-module.md`.
+> **Meta activation checklist:** (1) configure the Meta credentials above; (2) submit + approve the four **Utility** templates; (3) set the four `WHATSAPP_*_TEMPLATE_NAME` vars + `NOTIFICATIONS_TRANSPORT_MODE=live` (production config validation enforces all of these before boot); (4) admin enables the reminder/review toggles at `/admin/settings`. Manual-credit notifications are independent of these toggles. See `docs/adrs/ADR-011-notifications-module.md` and `docs/adrs/ADR-016-admin-user-management.md`.
 
 ### 5.5 SMS Fallback — Deferred
 

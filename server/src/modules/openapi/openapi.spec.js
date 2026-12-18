@@ -1,4 +1,5 @@
 import { adminOperationsPaths } from './admin-operations.spec.js';
+import { adminUsersPaths } from './admin-users.spec.js';
 
 const lifecyclePassword = { type: 'string', format: 'password', example: '{{newAdminPassword}}' };
 const lifecycleConfirmation = {
@@ -208,6 +209,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
     },
     paths: {
       ...adminOperationsPaths,
+      ...adminUsersPaths,
       '/': {
         get: {
           tags: ['Meta'],
@@ -471,7 +473,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
       '/auth/admin/invitations': {
         post: adminLifecycleOperation({
           summary: 'Invite an administrator',
-          description: 'Requires a super_admin password session at the requested venue. Creates an invited account and queues a 72-hour link.',
+          description: 'Requires a super_admin password session at the requested venue. Creates an invited account and queues a 72-hour link. Explicit resend can reopen a matching revoked or withdrawn invitation.',
           properties: {
             email: lifecycleEmail,
             name: { type: 'string', example: 'New Administrator' },
@@ -483,7 +485,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           responses: {
             200: 'Existing invitation', 201: 'Account created and invitation queued', 202: 'Replacement invitation queued',
             400: 'Invalid input', 401: 'Invalid session', 403: 'Insufficient privilege or FORCE_PASSWORD_CHANGE_REQUIRED',
-            409: 'EMAIL_ALREADY_EXISTS', 429: 'Rate limited', 503: 'Admin email temporarily unavailable',
+            409: 'EMAIL_ALREADY_EXISTS or INVITATION_REVOKED', 429: 'Rate limited', 503: 'Admin email temporarily unavailable',
           },
         }),
       },
@@ -1373,7 +1375,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           parameters: [
             { name: 'venue_id', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['scheduled', 'sending', 'sent', 'failed', 'cancelled', 'skipped'] } },
-            { name: 'type', in: 'query', required: false, schema: { type: 'string', enum: ['reminder_t24', 'reminder_t2h', 'review_request'] } },
+            { name: 'type', in: 'query', required: false, schema: { type: 'string', enum: ['reminder_t24', 'reminder_t2h', 'review_request', 'wallet_credit_issued'] } },
             { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 1, default: 1 } },
             { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],

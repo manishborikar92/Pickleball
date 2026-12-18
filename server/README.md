@@ -7,6 +7,7 @@ The Express.js REST API server is the core business logic engine, database coord
 ## 1. Responsibilities
 
 - **Authentication & Sessions**: Manages customer OTP and admin password sessions, venue-scoped invitations, activation, recovery, and forced password change. The scheduler dispatches the encrypted Resend outbox. See the [admin lifecycle setup](../docs/operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
+- **Administrative user management**: Venue-qualified account lifecycle and customer support APIs, transactional audit records, manual-credit submission keys and replacement-phone verification. The `admin-user-management` integration and migration suites exercise lifecycle, authorization, accounting and phone ownership on PostgreSQL.
 - **Database Coordination**: Abstracts PostgreSQL queries using Prisma ORM. Encapsulates connection pools and atomic database-level unique constraint checks (partial unique index).
 - **Validation**: Guards all endpoints via Joi schema validations, rejecting dirty payloads before processing.
 - **Integrations**: Connects to WhatsApp Business API and Razorpay gateway, and handles webhook security validation.

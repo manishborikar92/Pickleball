@@ -44,7 +44,7 @@ export const couponError = (code = 'COUPON_INVALID') => new BadRequestError(
 export const classifyCouponInput = (issues) => issues.some(({ path }) => path[0] === 'coupon_code')
   ? 'COUPON_INVALID' : undefined;
 
-export const couponEligibility = async (db, { coupon, venueId, phone, now }) => {
+export const couponEligibility = async (db, { coupon, venueId, phone, userId, now }) => {
   const discountValue = Number(coupon?.discountValue);
   if (!coupon || !coupon.isActive || coupon.deletedAt || (coupon.venueId && coupon.venueId !== venueId)
     || (coupon.validFrom && coupon.validFrom > now) || (coupon.validUntil && coupon.validUntil < now)
@@ -55,7 +55,7 @@ export const couponEligibility = async (db, { coupon, venueId, phone, now }) => 
   if (coupon.maxUsesTotal !== null && await db.couponUsage.count({ where: { couponId: coupon.id } }) >= coupon.maxUsesTotal) {
     return 'COUPON_LIMIT_REACHED';
   }
-  if (phone && await db.couponUsage.count({ where: { couponId: coupon.id, phone } }) >= coupon.maxUsesPerPhone) {
+  if (phone && await db.couponUsage.count({ where: { couponId: coupon.id, ...(userId ? { OR: [{ phone }, { userId }] } : { phone }) } }) >= coupon.maxUsesPerPhone) {
     return 'COUPON_LIMIT_REACHED';
   }
   return null;

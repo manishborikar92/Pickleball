@@ -69,6 +69,12 @@ test("normalizeNotificationLogRow tolerates a missing booking/user", () => {
   assert.equal(normalized.attempts, 0);
 });
 
+test("manual credit notifications use their own recipient identity without a booking", () => {
+  const row = normalizeNotificationLogRow({ id: "n-3", booking_id: null, type: "wallet_credit_issued", status: "sent", user: { name: "Test Player", phone: "+919876543210" } });
+  assert.equal(row.customerName, "Test Player");
+  assert.equal(row.customerPhone, "+919876543210");
+});
+
 // ── Schemas ─────────────────────────────────────────────────────────────────
 
 test("notificationSettingsSchema accepts a single toggle or both", () => {

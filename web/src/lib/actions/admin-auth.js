@@ -31,6 +31,7 @@ function requestFailure(error) {
     PASSWORD_TOO_WEAK: "Use at least 8 characters and at most 72 bytes.",
     PASSWORD_MISMATCH: "The passwords do not match.",
     EMAIL_ALREADY_EXISTS: "That email already belongs to an account or an invitation with a different assignment.",
+    INVITATION_REVOKED: "This invitation was revoked or withdrawn. Use Resend invitation to reopen it.",
     FORCE_PASSWORD_CHANGE_REQUIRED: "Change your password before continuing.",
     RATE_LIMITED: "Too many requests. Please try again later.",
   };

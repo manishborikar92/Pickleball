@@ -7,6 +7,7 @@
 - Customer OTP authentication with environment-selected OTP providers.
 - Access tokens, refresh tokens, refresh-token rotation, current-device logout, all-device logout, and session revocation.
 - Admin password authentication, venue-scoped invitations, activation, email recovery, and forced password change. Live Resend delivery requires configuration and an approved smoke test.
+- Admin account directory and lifecycle controls, venue-associated customer lookup and histories, manual wallet credit, verified phone change and login password visibility/lockout expiry (ADR-016).
 - Customer onboarding through `POST /auth/onboarding`.
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
 - Booking availability, hold lock concurrency, waiver, Razorpay payment, wallet credits, reviews, and reward engine APIs.
@@ -21,7 +22,7 @@
 
 ## Pending External Setup
 
-- WhatsApp Business API production credentials, approved utility templates (`reminder_t24`, `reminder_t2h`, `review_request`), phone-number ID, and setting `NOTIFICATIONS_TRANSPORT_MODE=live` (~30 days out).
+- WhatsApp Business API production credentials, approved utility templates (`reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`), phone-number ID, and setting `NOTIFICATIONS_TRANSPORT_MODE=live` (~30 days out).
 - Production OTP delivery monitoring and alerting.
 - Verified Resend sender, secrets, scheduler, and an approved live delivery check for admin invitation and recovery email.
 - Razorpay production credentials and live merchant endpoint deployment.

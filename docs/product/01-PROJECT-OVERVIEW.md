@@ -14,12 +14,13 @@ This distinction is maintained throughout all documents. Features marked **"Defe
 - Court booking with row-level slot locking and 10-minute hold
 - **Dual-surface authentication:** WhatsApp OTP (customers) via both modal (booking context) and dedicated `/login` `/onboarding` pages; email + password (admins) via `/admin/login` — both share the same JWT layer
 - Razorpay UPI-only payment with full webhook handling and idempotency
-- Monetary wallet credit system (for force-majeure cancellations)
+- Monetary wallet credit system (for force-majeure cancellations and authorized manual credits)
 - Dynamic pricing (base price + time/day modifiers + coupon)
 - Schedule management with daily exceptions
 - Walk-in and admin-block entry
 - Digital waiver and no-cancellation acknowledgment
 - Admin credential-based auth (email + password) with venue-scoped invitations, activation, password recovery, and enforced password changes
+- Administrative account and customer management at `/admin/users`, including lifecycle controls, histories, manual credits and verified phone updates
 - Reviews (stars + text; no photo upload at launch)
 - Reward Engine (scratch-card overlay auto-presents at confirm; voucher-only prizes with staff redemption — ADR-010)
 - Scheduled Notifications infrastructure (T-24h/T-2h reminders, post-session review requests via PostgreSQL outbox scheduler — ADR-011)

@@ -26,7 +26,7 @@ const DEFAULT_LOCKOUT_DURATION_SECONDS = 30 * 60; // 30 minutes
 
 const addSeconds = (date, seconds) => new Date(date.getTime() + seconds * 1000);
 
-const resolveOtpCode = (config) => {
+export const resolveOtpCode = (config) => {
   if (config.otp.mode === 'sandbox') {
     return '123456';
   }
@@ -125,26 +125,26 @@ export const createAuthService = ({
         throw new BadRequestError('Invalid phone number');
       }
 
-      const latestOtp = await repository.findLatestActiveOtp({ phone: normalizedPhone });
-      const now = clock();
-      if (latestOtp) {
-        const secondsSinceLast = Math.floor((now.getTime() - latestOtp.createdAt.getTime()) / 1000);
-        const cooldownSeconds = 60;
-        if (secondsSinceLast < cooldownSeconds) {
-          throw new BadRequestError(`Please wait ${cooldownSeconds - secondsSinceLast} seconds before requesting a new OTP.`);
-        }
-      }
-
       const code = resolveOtpCode(config);
-      const expiresAt = addSeconds(now, config.otp.ttlSeconds);
-
-      await repository.createOtpRequest({
-        phone: normalizedPhone,
-        purpose: 'customer_login',
-        otpHash: await createOtpHash(code),
-        expiresAt,
-        ipAddress,
-        attemptCount: 0,
+      const otpHash = await createOtpHash(code);
+      await repository.withPhoneLock(normalizedPhone, async (locked) => {
+        const now = clock();
+        const latestOtp = await locked.findLatestActiveOtp({ phone: normalizedPhone });
+        if (latestOtp) {
+          const secondsSinceLast = Math.floor((now.getTime() - latestOtp.createdAt.getTime()) / 1000);
+          const cooldownSeconds = 60;
+          if (secondsSinceLast < cooldownSeconds) {
+            throw new BadRequestError(`Please wait ${cooldownSeconds - secondsSinceLast} seconds before requesting a new OTP.`);
+          }
+        }
+        await locked.createOtpRequest({
+          phone: normalizedPhone,
+          purpose: 'customer_login',
+          otpHash,
+          expiresAt: addSeconds(now, config.otp.ttlSeconds),
+          ipAddress,
+          attemptCount: 0,
+        });
       });
 
       await otpProvider.sendOtp({
@@ -171,40 +171,40 @@ export const createAuthService = ({
         throw new BadRequestError('Invalid phone number');
       }
 
-      const latestOtp = await repository.findLatestActiveOtp({ phone: normalizedPhone });
-      const now = clock();
-      if (!latestOtp || latestOtp.expiresAt <= now) {
-        throw new BadRequestError('OTP expired or not found');
-      }
+      const result = await repository.withPhoneLock(normalizedPhone, async (locked) => {
+        const latestOtp = await locked.findLatestActiveOtp({ phone: normalizedPhone });
+        const now = clock();
+        if (!latestOtp || latestOtp.expiresAt <= now) {
+          throw new BadRequestError('OTP expired or not found');
+        }
 
-      if (latestOtp.attemptCount >= config.otp.maxAttempts) {
-        throw new BadRequestError('Too many failed attempts. Please request a new OTP.');
-      }
+        if (latestOtp.attemptCount >= config.otp.maxAttempts) {
+          throw new BadRequestError('Too many failed attempts. Please request a new OTP.');
+        }
 
-      const valid = await verifyOtpHash(otp, latestOtp.otpHash);
-      await repository.markOtpAttempt({
-        id: latestOtp.id,
-        verifiedAt: valid ? now : null,
+        const valid = await verifyOtpHash(otp, latestOtp.otpHash);
+        await locked.markOtpAttempt({
+          id: latestOtp.id,
+          verifiedAt: valid ? now : null,
+        });
+
+        if (!valid) return null;
+
+        const { user, isNewUser } = await locked.findOrCreateUserByPhone({ phone: normalizedPhone });
+        if (user.deletedAt) throw new UnauthorizedError('Account is unavailable');
+        const tokenPair = await locked.withUserLock(user.id, (lockedRepository) => createSessionPair({
+          repository: lockedRepository, config, userId: user.id, authMethod: 'customer_otp',
+          ipAddress, userAgent, now, randomBytes,
+        }));
+
+        return {
+          ...tokenPair,
+          user: serializeCustomer({ user, isNewUser }),
+          next_step: user.onboardingCompletedAt ? 'resume_booking' : 'complete_onboarding',
+        };
       });
-
-      if (!valid) {
-        throw new BadRequestError('Invalid OTP');
-      }
-
-      const { user, isNewUser } = await repository.findOrCreateUserByPhone({
-        phone: normalizedPhone,
-      });
-      if (user.deletedAt) throw new UnauthorizedError('Account is unavailable');
-      const tokenPair = await repository.withUserLock(user.id, (lockedRepository) => createSessionPair({
-        repository: lockedRepository, config, userId: user.id, authMethod: 'customer_otp',
-        ipAddress, userAgent, now, randomBytes,
-      }));
-
-      return {
-        ...tokenPair,
-        user: serializeCustomer({ user, isNewUser }),
-        next_step: user.onboardingCompletedAt ? 'resume_booking' : 'complete_onboarding',
-      };
+      if (!result) throw new BadRequestError('Invalid OTP');
+      return result;
     },
 
     async loginAdmin({
@@ -227,6 +227,9 @@ export const createAuthService = ({
         throw new ForbiddenError('Account suspended', { code: 'ACCOUNT_SUSPENDED' });
       }
 
+      if (credential.status === 'withdrawn') {
+        throw new UnauthorizedError('Invalid credentials', { code: 'INVALID_CREDENTIALS' });
+      }
       if (credential.status === 'pending_activation') {
         throw new ForbiddenError('Account not activated', { code: 'ACCOUNT_NOT_ACTIVATED' });
       }

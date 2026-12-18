@@ -42,6 +42,11 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.ok(response.body.paths['/reviews/moderation']);
   assert.ok(response.body.paths['/reviews/{reviewId}']);
   assert.ok(response.body.components.securitySchemes.bearerAuth);
+  const adminWallet = response.body.paths['/admin/venues/{venueId}/users/{id}/wallet'].get.responses['200'].content['application/json'].schema;
+  assert.equal(adminWallet.properties.data.type, 'array');
+  assert.equal(adminWallet.properties.meta.properties.balance.type, 'number');
+  const phoneChange = response.body.paths['/admin/venues/{venueId}/users/{id}/phone'].patch;
+  assert.deepEqual(phoneChange.requestBody.content['application/json'].schema.required, ['phone', 'challenge_id', 'otp']);
 
   const authUser = response.body.components.schemas.AuthResponse.properties.user;
   assert.ok(authUser.required.includes('role'));
@@ -100,6 +105,21 @@ test('OpenAPI JSON covers every built-in HTTP route', async () => {
     'PATCH /api/v1/users/me',
     'GET /api/v1/users/me/bookings',
     'GET /api/v1/users/me/wallet',
+    'GET /api/v1/admin/venues/{venueId}/accounts',
+    'PATCH /api/v1/admin/venues/{venueId}/accounts/{id}',
+    'POST /api/v1/admin/venues/{venueId}/accounts/{id}/suspend',
+    'POST /api/v1/admin/venues/{venueId}/accounts/{id}/activate',
+    'POST /api/v1/admin/venues/{venueId}/accounts/{id}/unlock',
+    'POST /api/v1/admin/venues/{venueId}/accounts/{id}/force-password-reset',
+    'DELETE /api/v1/admin/venues/{venueId}/accounts/{id}/invitation/link',
+    'DELETE /api/v1/admin/venues/{venueId}/accounts/{id}/invitation',
+    'GET /api/v1/admin/venues/{venueId}/users',
+    'GET /api/v1/admin/venues/{venueId}/users/{id}/bookings',
+    'GET /api/v1/admin/venues/{venueId}/users/{id}/wallet',
+    'GET /api/v1/admin/venues/{venueId}/users/{id}/rewards',
+    'POST /api/v1/admin/venues/{venueId}/users/{id}/credits',
+    'POST /api/v1/admin/venues/{venueId}/users/{id}/phone-verification',
+    'PATCH /api/v1/admin/venues/{venueId}/users/{id}/phone',
     'GET /api/v1/venues/{venueId}',
     'GET /api/v1/venues/slug/{slug}',
     'GET /api/v1/venues/{venueId}/availability',

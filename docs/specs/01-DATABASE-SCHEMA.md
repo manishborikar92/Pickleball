@@ -56,7 +56,7 @@ All tables are stored in PostgreSQL. JSONB is used for flexible rule storage in 
 | `name` | VARCHAR(255) | | `NULL` until the user completes onboarding. A completed onboarding state includes both a non-null name and `onboarding_completed_at`. |
 | `is_phone_verified` | BOOLEAN | NOT NULL, default false | Set `true` on first successful OTP verification |
 | `onboarding_completed_at` | TIMESTAMPTZ | | Set once when a valid `name` is first submitted via `/auth/onboarding`. `NULL` until onboarding is completed. |
-| `wallet_credits` | NUMERIC(10,2) | NOT NULL, default 0.00 | Monetary credit balance (INR); issued on force-majeure cancellations |
+| `wallet_credits` | NUMERIC(10,2) | NOT NULL, default 0.00 | Global monetary credit balance (INR); cancellation, rollback and manual credits |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 
@@ -138,13 +138,15 @@ Stores email + password credentials for non-customer users (`super_admin`, `mana
 | `user_id` | UUID | FK → users.id, UNIQUE, NOT NULL | One credential record per admin user |
 | `email` | VARCHAR(255) | UNIQUE, NOT NULL, normalized lowercase | Login identifier for the admin panel |
 | `password_hash` | TEXT | Nullable | bcrypt hash, cost factor 12. An invited account starts without a password. |
-| `status` | AdminStatus | NOT NULL, default 'pending_activation' | `pending_activation` (invited), `active`, `suspended`, `locked` |
+| `status` | AdminStatus | NOT NULL, default 'pending_activation' | `pending_activation` (invited), `active`, `suspended`, `locked`, `withdrawn` |
 | `failed_login_attempts` | SMALLINT | NOT NULL, default 0 | Reset to 0 on successful login |
 | `locked_until` | TIMESTAMPTZ | | Set when failed attempts reach 10; locked for 30 minutes |
 | `force_password_change` | BOOLEAN | NOT NULL, default false | Restricts the admin password session to profile, refresh, password change, and sign out |
 | `last_login_at` | TIMESTAMPTZ | | |
 | `last_login_ip` | INET | | |
 | `password_changed_at` | TIMESTAMPTZ | | Updated on every successful password change |
+| `email_changed_at` | TIMESTAMPTZ | | Recovery invalidation cutoff updated on managed email change, suspension and forced reset |
+| `invitation_revoked_at` | TIMESTAMPTZ | | Durable revocation marker; cleared on explicit reissue |
 | `created_by` | UUID | FK → users.id | The super_admin who provisioned this account |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
@@ -156,7 +158,12 @@ active             → (admin suspends)                          → suspended
 active             → (10 failed login attempts)                → locked
 locked             → (30-min lockout expires OR admin resets)  → active
 suspended          → (admin re-activates)                      → active
+locked             → (admin suspends)                         → suspended
+pending_activation → (withdraw invitation)                    → withdrawn
+withdrawn          → (explicit reinvitation)                  → pending_activation
 ```
+
+Revoking an invitation link sets the durable marker while keeping the credential pending. Withdrawal and link revocation invalidate outstanding tokens and email jobs. Effective directory status distinguishes invited, expired, revoked and withdrawn invitations even after token cleanup.
 
 ### `admin_lifecycle_tokens`
 
@@ -165,6 +172,14 @@ One row per invitation or reset token. The credential UUID foreign key cascades 
 ### `admin_auth_emails`
 
 PostgreSQL outbox for Resend messages and encrypted reset request addresses. The unique nullable token FK links prepared messages. A unique HMAC dedupe key suppresses repeated reset requests in five-minute buckets, and issuance on the credential has a rolling five-minute cooldown. The status and due-time index supports `FOR UPDATE SKIP LOCKED` claims with lease IDs, deadlines, and attempt counts. Encrypted payloads exist only while pending. Terminal states are `accepted`, `failed`, and `cancelled`. Acceptance records the Resend API outcome. The scheduler removes old metadata and expired tokens after a seven-day retention period.
+
+### `admin_audit_events`
+
+Durable append-only management events hold UUID actor, subject user, venue and optional resource identifiers, action, correlation request ID, minimal JSON metadata and creation timestamp. The UUIDs retain historical attribution independently of account deletion. Indexed by `(venue_id, created_at)` and `(subject_user_id, created_at)`.
+
+### `phone_change_challenges`
+
+One outstanding challenge per customer (`user_id` primary key) with a unique challenge UUID, actor and venue UUIDs, old/new normalized phone, OTP hash, attempt count, creation and expiry. Successful confirmation consumes it; expired challenges are purged by the scheduler. Challenge records are separate from customer login OTPs.
 
 ---
 
@@ -496,7 +511,12 @@ Audit trail for all platform credit movements.
 | `amount` | NUMERIC(10,2) | NOT NULL | |
 | `balance_after` | NUMERIC(10,2) | NOT NULL | Snapshot for audit |
 | `reason` | TEXT | | e.g., "Force majeure cancellation — Court 1" |
+| `issuance_venue_id` | UUID | Nullable | Originating venue of a manual credit |
+| `issued_by` | UUID | Nullable | Issuing administrator UUID |
+| `request_key` | UUID | Nullable | Manual credit submission key |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+
+Manual credit metadata is all-or-none, permitted only on `credit_issued` entries, with unique `(issuance_venue_id, issued_by, request_key)`. Legacy entries retain nullable metadata. The user row is locked during the balance increase, ledger insert, audit insert and notification enqueue.
 
 ---
 
@@ -522,7 +542,7 @@ Audit trail for all platform credit movements.
 
 > **Design principle:** The reward system is a pluggable engine. `reward_mechanisms` defines *what* reward experiences are active (such as scratch cards) and *how* they behave. `reward_instances` holds each user's individual reward generated by a trigger. Disabling rewards or configuring prize pools is an admin configuration change — not a code or schema change. New mechanism types require a new frontend component and new `config` JSONB handling in the prize-draw logic; no tables are added or removed.
 
-> **Rewards never touch wallet credits.** `wallet_credits` (Domain D) are monetary INR credits issued on business-initiated cancellations and payment rollbacks only. Reward prizes are **external offer vouchers** (e.g., the venue's food & beverage stall) redeemed outside the booking flow with staff-tracked redemption. Each confirmed booking directly generates a reward instance.
+> **Rewards never touch wallet credits.** `wallet_credits` (Domain D) are monetary INR credits issued on business-initiated cancellations, payment rollbacks and authorized manual credits. Reward prizes are **external offer vouchers** (e.g., the venue's food & beverage stall) redeemed outside the booking flow with staff-tracked redemption. Each confirmed booking directly generates a reward instance.
 
 ---
 
@@ -620,10 +640,11 @@ PostgreSQL notification outbox table. Scheduled notification records are created
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | UUID | PK, default gen_random_uuid() | |
-| `booking_id` | UUID | FK → bookings.id, NOT NULL | Associated booking |
+| `booking_id` | UUID | FK → bookings.id, nullable | Associated booking for reminders and review requests |
+| `wallet_transaction_id` | UUID | FK → wallet_transactions.id, UNIQUE, nullable | Associated manual wallet-credit transaction |
 | `venue_id` | UUID | FK → venues.id, NOT NULL | Associated venue |
 | `user_id` | UUID | FK → users.id, NOT NULL | Recipient player |
-| `type` | VARCHAR(30) | NOT NULL | Enum: `reminder_t24`, `reminder_t2h`, `review_request` |
+| `type` | VARCHAR(30) | NOT NULL | Enum: `reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued` |
 | `scheduled_for` | TIMESTAMPTZ | NOT NULL | Target delivery time in UTC |
 | `status` | VARCHAR(20) | NOT NULL, default 'scheduled' | Enum: `scheduled`, `sending`, `sent`, `failed`, `cancelled`, `skipped` |
 | `attempts` | SMALLINT | NOT NULL, default 0 | Delivery attempt counter |
@@ -635,6 +656,7 @@ PostgreSQL notification outbox table. Scheduled notification records are created
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 
 **Unique constraint:** `(booking_id, type)` — prevents duplicate notification outbox rows per booking per notification type.
+Exactly one of `booking_id` and `wallet_transaction_id` is required. A manual credit produces at most one associated outbox row.
 
 ---
 
@@ -643,6 +665,11 @@ PostgreSQL notification outbox table. Scheduled notification records are created
 | Table | Index | Type | Purpose |
 |---|---|---|---|
 | `users` | (phone) | Unique | Primary lookup by phone number; nullable for admin-only accounts |
+| `bookings` | (venue_id, user_id, slot_date DESC, session_start_time DESC, id) | B-tree | Venue-associated customer booking history |
+| `wallet_transactions` | (issuance_venue_id, issued_by, request_key) | Unique | Idempotent manual credit submission |
+| `admin_audit_events` | (venue_id, created_at), (subject_user_id, created_at) | B-tree | Management event investigation |
+| `phone_change_challenges` | (expires_at) | B-tree | Expired challenge cleanup |
+| `notifications` | (wallet_transaction_id) | Unique | One outbox entry per manual credit |
 | `users` | (name) | B-tree | Name search and admin lookup |
 | `admin_credentials` | (email) | Unique | Admin login lookup |
 | `admin_credentials` | (user_id) | Unique | Reverse lookup from user to credentials |

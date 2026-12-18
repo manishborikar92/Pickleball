@@ -392,8 +392,8 @@ export function normalizeNotificationLogRow(row) {
     provider: row.provider || null,
     lastError: row.last_error || null,
     createdAt: row.created_at || null,
-    customerName: row.booking?.user?.name || "",
-    customerPhone: row.booking?.user?.phone || "",
+    customerName: row.booking?.user?.name || row.user?.name || "",
+    customerPhone: row.booking?.user?.phone || row.user?.phone || "",
   };
 }
 

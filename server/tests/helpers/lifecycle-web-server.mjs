@@ -19,16 +19,34 @@ const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecyc
 const { createAdminOperationsFixture, dateOffset, timeValue } = await import('./admin-operations-fixture.js');
 const operations = await createAdminOperationsFixture({ primaryVenue: true });
 const operationsAdmin = await operations.person('manager');
-const operationsCourt = await operations.court('Browser Operations Court', { withSchedule: false });
+const operationsCourt = await operations.court(`Browser Operations Court ${randomUUID().slice(0, 8)}`, { withSchedule: false });
 const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.person('super_admin') : null;
 let lifecycleClockOffset = 0;
 let pricing;
+let managementCustomer;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
-  configureRoutes(router, { root, email, prisma, deliveries, lifecycle }) {
+  configureRoutes(router, { root, email, prisma, deliveries, lifecycle, venue, loginLimiter }) {
     const browserEmails = Object.fromEntries(['staff', 'manager', 'super_admin'].map((role) => [role, email(`browser-${role}`)]));
     router.get('/__test/fixture', (_req, res) => res.json({ root, browserEmails }));
+    // Independent scenarios share the loopback IP. Reset only the fixture's
+    // real login limiter between them, so each exercises the normal quota.
+    router.post('/__test/reset-login-limit', (req, res) => {
+      loginLimiter.resetKey(req.ip);
+      res.sendStatus(204);
+    });
+    router.get('/__test/management', async (_req, res) => {
+      const lockedEmail = email('browser-locked');
+      const staff = await prisma.role.findUniqueOrThrow({ where: { name: 'staff' } });
+      const credential = await prisma.adminCredential.findUniqueOrThrow({ where: { userId: root.userId } });
+      await prisma.user.create({ data: { name: 'Locked Browser Admin', onboardingCompletedAt: new Date(), adminCredential: { create: { email: lockedEmail, passwordHash: credential.passwordHash, status: 'locked', lockedUntil: new Date(Date.now() + 20 * 60000), failedLoginAttempts: 10 } }, venueRoles: { create: { venueId: venue.id, roleId: staff.id } } } });
+      const phone = operations.newPhone();
+      const newPhone = operations.newPhone();
+      managementCustomer = await prisma.user.create({ data: { name: 'Browser Customer', phone, isPhoneVerified: true, onboardingCompletedAt: new Date() } });
+      await prisma.booking.create({ data: { venueId: venue.id, userId: managementCustomer.id, slotDate: new Date('2026-12-01'), sessionStartTime: timeValue('09:00'), sessionEndTime: timeValue('10:00'), sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1, status: 'completed', baseAmount: 500, totalAmount: 500 } });
+      res.json({ root, lockedEmail, phone, newPhone });
+    });
     router.get('/__test/operations', (_req, res) => res.json({
       email: operationsAdmin.email, password: operationsAdmin.password, venueId: operations.venue.id,
       courtId: operationsCourt.id, courtName: operationsCourt.name, today: operations.today,
@@ -210,6 +228,13 @@ const fixture = await createAdminLifecycleFixture({
       res.sendStatus(204);
     });
     router.post('/__test/cleanup', async (_req, res) => {
+      if (managementCustomer) {
+        await prisma.notification.deleteMany({ where: { userId: managementCustomer.id } });
+        await prisma.booking.deleteMany({ where: { userId: managementCustomer.id } });
+        await prisma.phoneChangeChallenge.deleteMany({ where: { userId: managementCustomer.id } });
+        await prisma.user.delete({ where: { id: managementCustomer.id } });
+        managementCustomer = null;
+      }
       await fixture.cleanUp();
       res.sendStatus(204);
     });

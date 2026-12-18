@@ -1,0 +1,109 @@
+"use client";
+
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { Button, Card, FormAlert, FormField, Input, Select } from "@/components/shared";
+import { StatusBadge } from "@/components/shared/Table";
+import { TablePagination } from "@/components/shared/Table/TablePagination";
+import { listAdminAccounts, manageAdminAccount } from "@/lib/actions/admin-users";
+import { inviteAdminAction } from "@/lib/actions/admin-auth";
+import { fail } from "@/lib/actions/result";
+import { AdminInvitationForm } from "./AdminInvitationForm";
+
+const roles = ["staff", "manager", "super_admin"];
+const statuses = ["invited", "invitation_expired", "invitation_revoked", "withdrawn", "active", "locked", "suspended"];
+const label = (value) => value.replaceAll("_", " ");
+const date = (value) => value ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value)) : "—";
+
+export function AdminAccountsManager({ venue, actorId }) {
+  const [filters, setFilters] = useState({ page: 1 });
+  const [result, setResult] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [message, setMessage] = useState(null);
+  const refresh = useCallback((feedback) => { setRevision((value) => value + 1); if (feedback) setMessage(feedback); }, []);
+  const queryKey = JSON.stringify(filters) + revision;
+  useEffect(() => {
+    let live = true;
+    listAdminAccounts(venue.venueId, filters).catch(() => fail(null)).then((response) => { if (live) setResult({ key: queryKey, response }); });
+    return () => { live = false; };
+  }, [venue.venueId, filters, queryKey]);
+  const response = result?.key === queryKey ? result.response : null;
+  const rows = response?.data?.data || [];
+  const pagination = response?.data?.meta?.pagination;
+  function filter(name, value) {
+    setFilters((current) => { const updated = { ...current, page: 1 }; if (value) updated[name] = value; else delete updated[name]; return updated; });
+  }
+  return <>
+    {venue.role === "super_admin" && <AdminInvitationForm venues={[venue]} onInvited={refresh} />}
+    <Card className="p-5 space-y-4">
+      <h2 className="text-lg font-bold">Administrator directory</h2>
+      <FormAlert type="success" message={message} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Account status">{(id) => <Select id={id} value={filters.status || ""} onChange={(event) => filter("status", event.target.value)}><option value="">All statuses</option>{statuses.map((status) => <option key={status} value={status}>{label(status)}</option>)}</Select>}</FormField>
+        <FormField label="Venue role">{(id) => <Select id={id} value={filters.role || ""} onChange={(event) => filter("role", event.target.value)}><option value="">All roles</option>{roles.map((role) => <option key={role} value={role}>{label(role)}</option>)}</Select>}</FormField>
+      </div>
+      {!response && <p aria-live="polite" className="text-muted">Loading administrator accounts…</p>}
+      {response && !response.ok && <><FormAlert message={response.error.message} /><Button variant="secondary" onClick={refresh}>Retry</Button></>}
+      {response?.ok && !rows.length && <p className="text-muted">No administrator accounts match these filters.</p>}
+      {rows.map((account) => <AccountRow key={`${account.id}:${account.status}:${account.email}:${account.role}:${account.name}`} {...{ account, venue, actorId, refresh }} />)}
+      {pagination?.total > 0 && <TablePagination page={pagination.page} pageSize={pagination.limit} totalCount={pagination.total} onPageChange={(page) => setFilters((current) => ({ ...current, page }))} />}
+    </Card>
+  </>;
+}
+
+function AccountRow({ account, venue, actorId, refresh }) {
+  const [pending, start] = useTransition();
+  const [feedback, setFeedback] = useState(null);
+  const [reason, setReason] = useState("");
+  const self = account.id === actorId;
+  const mayManage = !self && (account.role !== "super_admin" || venue.role === "super_admin");
+  const invited = ["invited", "invitation_expired", "invitation_revoked"].includes(account.status);
+  const run = (operation, input, confirmation) => {
+    if (confirmation && !window.confirm(confirmation)) return;
+    start(async () => {
+      let result;
+      if (operation === "resend") {
+        const form = new FormData();
+        for (const [key, value] of Object.entries({ name: account.name, email: account.email, role: account.role, venue_id: venue.venueId, intent: "resend" })) form.set(key, value);
+        result = await inviteAdminAction(null, form).catch(() => fail(null));
+      } else result = await manageAdminAccount(venue.venueId, account.id, operation, input).catch(() => fail(null));
+      setFeedback(result.ok ? { ok: true, message: operation === "resend" ? "Invitation request completed." : "Account updated." } : { ok: false, message: result.error.message });
+      if (result.ok) refresh(operation === "resend" ? "Invitation request completed." : "Account updated.");
+    });
+  };
+  function save(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const values = Object.fromEntries(form);
+    const changed = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== account[key]));
+    if (!Object.keys(changed).length) return;
+    run("update", changed, changed.email || changed.role ? "Update administrator credentials or permissions?" : null);
+  }
+  return <article className="rounded-xl border border-line p-4 space-y-3">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0"><h3 className="font-bold break-words">{account.name}{self ? " (you)" : ""}</h3><p className="text-sm text-muted break-all">{account.email}</p><p className="text-sm capitalize">{label(account.role)}</p></div>
+      <StatusBadge value={account.status} />
+    </div>
+    <dl className="grid grid-cols-2 gap-2 text-xs text-muted sm:grid-cols-3">
+      <div><dt>Last sign-in</dt><dd>{date(account.last_login_at)}</dd></div>
+      {account.status === "locked" && <div><dt>Locked until (IST)</dt><dd>{date(account.locked_until)}</dd></div>}
+      {invited && <><div><dt>Invitation expiry (IST)</dt><dd>{date(account.invitation?.expires_at)}</dd></div><div><dt>Email delivery</dt><dd>{account.invitation?.delivery || "—"}</dd></div></>}
+      {account.force_password_change && <div><dt>Password</dt><dd>Reset required</dd></div>}
+    </dl>
+    {(self || mayManage) && account.status !== "withdrawn" && <details><summary className="cursor-pointer font-semibold text-accent">Edit account</summary>
+      <form className="grid gap-3 pt-3" onSubmit={save}><fieldset disabled={pending} className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Account name">{(id) => <Input id={id} name="name" defaultValue={account.name} required minLength={2} maxLength={255} />}</FormField>
+        {!self && <><FormField label="Account email">{(id) => <Input id={id} name="email" type="email" defaultValue={account.email} required />}</FormField><FormField label="Account role">{(id) => <Select id={id} name="role" defaultValue={account.role}>{roles.filter((role) => role !== "super_admin" || venue.role === "super_admin").map((role) => <option key={role} value={role}>{label(role)}</option>)}</Select>}</FormField></>}
+      </fieldset><Button type="submit" disabled={pending} className="justify-self-start">Save account</Button></form>
+    </details>}
+    {mayManage && <div className="flex flex-wrap gap-2 items-end">
+      {["active", "locked"].includes(account.status) && <><FormField label="Suspension reason">{(id) => <Input id={id} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} disabled={pending} />}</FormField><Button disabled={pending || !reason.trim()} variant="danger" onClick={() => run("suspend", { reason }, "Suspend this account and revoke its admin sessions?")}>Suspend</Button><Button disabled={pending} variant="secondary" onClick={() => run("force-password-reset", {}, "Require a new password and send a reset email?")}>Force password reset</Button></>}
+      {account.status === "locked" && <Button disabled={pending} variant="secondary" onClick={() => run("unlock", {}, "Unlock this administrator?")}>Unlock</Button>}
+      {account.status === "suspended" && <Button disabled={pending} variant="secondary" onClick={() => run("activate", {}, "Reactivate this administrator?")}>Reactivate</Button>}
+      {invited && account.status !== "invitation_revoked" && <Button disabled={pending} variant="secondary" onClick={() => run("revoke-invitation", {}, "Revoke the invitation link?")}>Revoke link</Button>}
+      {invited && <Button disabled={pending} variant="danger" onClick={() => run("withdraw-invitation", {}, "Withdraw this pending invitation?")}>Withdraw invitation</Button>}
+      {(invited || account.status === "withdrawn") && venue.role === "super_admin" && <Button disabled={pending} variant="secondary" onClick={() => run("resend", {}, account.status === "withdrawn" ? "Reinvite this administrator?" : null)}>{account.status === "withdrawn" ? "Reinvite" : "Resend link"}</Button>}
+    </div>}
+    {pending && <p role="status" className="text-sm text-muted">Updating account…</p>}
+    <FormAlert type={feedback?.ok ? "success" : "error"} message={feedback?.message} />
+  </article>;
+}

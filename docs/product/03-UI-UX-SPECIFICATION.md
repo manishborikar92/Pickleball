@@ -571,7 +571,7 @@ On desktop, the layout switches to a two-column arrangement: date/slot selection
 ## 6. Admin Panel — Auth Pages
 
 > [!NOTE]
-> **Implementation Status: Planned API Contracts / Not Yet Implemented**
+> **Implementation Status: Built**
 > The admin login, activation, forgot-password, reset-password, and forced-change screens use the backend lifecycle APIs. Live invitation and reset email require Resend configuration.
 
 The admin panel is a separate authenticated surface at `/admin`. It uses credential-based auth entirely independent of the customer OTP flow.
@@ -673,8 +673,8 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Schedule Manager** | Built | Create, edit and deactivate court hours, and create, edit and delete daily exceptions. |
 | **Pricing Manager** | Launch | List, create, edit, activate and deactivate venue coupons and rules. Reorder rules by priority. Requires `edit_pricing` at the venue. |
 | **Courts** | Launch | Edit court details, status (active/maintenance/offline), cover images |
-| **Users** | Launch | Look up customer by phone; view booking history, wallet balance, reward instance history |
-| **Admin Account Management** | Invitation and resend built | Venue super admins invite and resend from `/admin/users`. Account listing, suspend/unlock controls, and operator-initiated forced resets remain planned. |
+| **Users** | Built | Venue-associated phone lookup; paginated bookings, wallet ledger and reward instances; manual credit, verified phone change, permission-gated controls. |
+| **Admin Account Management** | Built | Venue directory at `/admin/users` with invitations/resend, link revocation, withdrawal/reinvitation, name/email/role editing, suspension/reactivation, unlocking and forced reset. Consequential actions require confirmation. |
 | **Settings** | Launch | Venue-level settings (rollover time, advance window, tax rate) |
 | **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |
 

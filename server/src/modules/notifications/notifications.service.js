@@ -27,6 +27,8 @@ const serializeSettings = (settings) => ({
 const serializeNotification = (row) => ({
   id: row.id,
   booking_id: row.bookingId,
+  wallet_transaction_id: row.walletTransactionId ?? null,
+  ...(row.walletTransactionId ? { user: row.user } : {}),
   type: row.type,
   status: row.status,
   scheduled_for: row.scheduledFor,
@@ -93,6 +95,9 @@ export const createNotificationsService = ({
    * from the claimed row's booking context.
    */
   const templateParams = (row, type) => {
+    if (type === NotificationType.WALLET_CREDIT_ISSUED) {
+      return { amount: Number(row.walletTransaction.amount).toFixed(2), balance: Number(row.walletTransaction.balanceAfter).toFixed(2) };
+    }
     if (type === NotificationType.REVIEW_REQUEST) {
       return { link: reviewLink(row.bookingId) };
     }
@@ -119,6 +124,10 @@ export const createNotificationsService = ({
   const eligibility = (row, now) => {
     const status = row.booking?.status;
     const type = row.type;
+    if (type === NotificationType.WALLET_CREDIT_ISSUED) {
+      return row.walletTransaction && row.user?.isPhoneVerified && !row.user.deletedAt && row.user.phone
+        ? { action: 'send' } : { action: 'skip', reason: 'customer phone is unavailable or unverified' };
+    }
 
     if (VOID_STATUSES.has(status)) {
       return { action: 'cancel', reason: `booking ${status}` };
@@ -190,7 +199,7 @@ export const createNotificationsService = ({
 
         // action === 'send'
         const { provider, delivered } = await transport.send({
-          to: row.booking?.user?.phone,
+          to: row.type === NotificationType.WALLET_CREDIT_ISSUED ? row.user.phone : row.booking?.user?.phone,
           type: row.type,
           params: templateParams(row, row.type),
         });

@@ -163,7 +163,14 @@ WHERE a.status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block')
 3. Before deployment, check for duplicate `coupon_usages.booking_id` values and finalized coupon bookings with a missing or noncanonical player phone. The migration stops on those conditions. Confirm the phone from the booking record or approved source before repairing an exception. Review cancelled bookings with incomplete settlement evidence separately. The backfill excludes those bookings and includes existing confirmed redemptions in current limits without changing their amounts.
 4. Exercise one discounted reservation and one exhausted coupon in staging. Check `coupon_usages`, the booking state, and the refund ledger when testing a captured payment whose coupon becomes unusable. Keep the new ledger intact if reverting the web app. Restore the corresponding database backup with the matching API only if a schema rollback is required.
 
+### Administrative user management migration
+
+Apply `20261218120000_admin_user_management` to a backed-up database with the compatible API and web rollout. The migration preserves existing credentials, wallet balances, bookings and ledger transactions. It adds the withdrawn credential state, invitation/recovery markers, credit provenance and request uniqueness, audit records, phone verification challenges and the nullable booking/unique wallet transaction notification source. Legacy ledger provenance remains nullable. Validate a populated upgrade and a clean migration against a disposable PostgreSQL database; check account visibility, token revocation, wallet sums and credit notification state in staging. Review uncertain interrupted notification delivery through the admin dispatch log. Restore from a verified backup with its matching API only when a schema rollback is necessary.
+
+The `purge-admin-auth-records` scheduler job and `server/scripts/cleanup-expired-records.mjs` remove expired phone-change challenges and report their deletion count.
+
 ### Canonical Migration Architecture
+
 Canonical Prisma migrations reside in `server/prisma/migrations/`. These files represent the immutable historical record of database schema changes and must **never** be squashed, rebased, or deleted without explicit team alignment.
 
 ### Migration Commands

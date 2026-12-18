@@ -35,7 +35,7 @@ This platform solves these friction points through:
 - **ORM**: Prisma Client mapping PostgreSQL tables
 - **Validation**: Joi schema validators guarding routing controllers
 - **Security**: Bcrypt (admin passwords), Helmet headers, cookie-parser, and Express Rate Limiters
-- **Admin accounts**: Venue super-admin invitations, email activation and recovery, and enforced password changes. See [admin lifecycle setup](docs/operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
+- **Admin accounts and users**: Venue super-admin invitations, email activation/recovery, enforced password changes, account directory and lifecycle controls, customer lookup, histories, wallet credits and verified phone updates. See [ADR-016](docs/adrs/ADR-016-admin-user-management.md) and [admin lifecycle setup](docs/operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
 
 ### 2.3 Database (`server/prisma/`)
 - **Engine**: PostgreSQL

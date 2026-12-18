@@ -81,7 +81,7 @@ const serializeInstance = (instance) => ({
     : {}),
 });
 
-const serializeModerationInstance = (instance) => ({
+export const serializeModerationInstance = (instance) => ({
   ...serializeInstance(instance),
   // Moderation is a staff surface — the outcome is visible regardless of
   // status so prize distribution can be audited before reveal.

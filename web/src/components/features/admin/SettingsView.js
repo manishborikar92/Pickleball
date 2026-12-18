@@ -152,8 +152,7 @@ function ActivityCard({ activity, summary }) {
 
       {activity.length === 0 ? (
         <p className="mt-4 rounded-lg border border-line bg-surface-soft/40 p-4 text-sm font-medium text-muted">
-          No notification activity yet. Scheduled reminders and review requests appear here once
-          bookings are confirmed with the toggles enabled.
+          No notification activity yet. Scheduled booking reminders, review requests and manual wallet-credit notifications appear here.
         </p>
       ) : (
         <ul className="mt-4 space-y-3" aria-live="polite">
@@ -169,6 +168,7 @@ function ActivityCard({ activity, summary }) {
                   {row.customerPhone ? ` · ${row.customerPhone}` : ""}
                   {row.scheduledFor ? ` · ${formatDateTime(row.scheduledFor)}` : ""}
                 </p>
+                {row.lastError && <p className="mt-1 text-xs text-muted break-words">{row.lastError}</p>}
               </div>
               {row.provider && (
                 <Badge tone="neutral" className="shrink-0 font-mono text-[10px]">
@@ -191,6 +191,8 @@ function formatType(type) {
       return "2h reminder";
     case "review_request":
       return "Review request";
+    case "wallet_credit_issued":
+      return "Wallet credit issued";
     default:
       return type || "Notification";
   }

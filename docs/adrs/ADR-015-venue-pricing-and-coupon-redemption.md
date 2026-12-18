@@ -17,4 +17,6 @@ Pricing rules and coupons were already used by booking quotes. Coupons could be 
 
 ## Consequences
 
+ADR-016 extends per-phone eligibility to count the same customer identity's existing usage when a verified phone change occurs. Historical `coupon_usages.phone` values remain the canonical phone at redemption time.
+
 A popular coupon serializes its confirmation checks through one row. Different coupons can proceed independently, and the reading queries use the existing usage index. Several holds can quote the last available redemption, but only the first successful confirmation consumes it. The migration backfills historical uses supported by finalized bookings or applied payment evidence and stops for a missing canonical phone. See the [rollout and migration notes](../operations/03-DATABASE-OPERATIONS.md#coupon-redemption-rollout).

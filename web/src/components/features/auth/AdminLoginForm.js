@@ -1,13 +1,13 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { Button, Card, FormField, Input, FormAlert } from "@/components/shared";
 import { signInAdminAction } from "@/lib/actions/auth";
 import { adminDestination } from "@/lib/admin-navigation";
-import { Lock, Mail, Shield } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, Shield } from "lucide-react";
 
 /**
  * AdminLoginForm — Admin (back-office) authentication only.
@@ -24,6 +24,7 @@ export function AdminLoginForm() {
   const searchParams = useSearchParams();
   const next = adminDestination(searchParams.get("next"));
   const [state, formAction] = useActionState(signInAdminAction, { success: false, error: "" });
+  const [passwordVisible, setPasswordVisible] = useState(false);
 
   return (
     <Card className="p-8">
@@ -56,10 +57,13 @@ export function AdminLoginForm() {
           {(id) => <Input
             id={id}
             name="password"
-            type="password"
+            type={passwordVisible ? "text" : "password"}
             autoComplete="current-password"
             icon={Lock}
             placeholder="Enter password"
+            suffix={<button type="button" aria-label={passwordVisible ? "Hide password" : "Show password"} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)} className="px-3 text-muted hover:text-foreground focus-visible:outline-accent">
+              {passwordVisible ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
+            </button>}
             required
           />}
         </FormField>

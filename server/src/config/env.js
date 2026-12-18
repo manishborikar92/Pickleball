@@ -39,6 +39,8 @@ const envSchema = Joi.object({
   WHATSAPP_REMINDER_T24_TEMPLATE_NAME: Joi.string().allow('').default(''),
   WHATSAPP_REMINDER_T2H_TEMPLATE_NAME: Joi.string().allow('').default(''),
   WHATSAPP_REVIEW_TEMPLATE_NAME: Joi.string().allow('').default(''),
+  WHATSAPP_WALLET_CREDIT_TEMPLATE_NAME: Joi.string().allow('').default(''),
+  WHATSAPP_WALLET_CREDIT_TEMPLATE_LANGUAGE: Joi.string().allow('').default('en_US'),
   WHATSAPP_REMINDER_T24_TEMPLATE_LANGUAGE: Joi.string().allow('').default('en_US'),
   WHATSAPP_REMINDER_T2H_TEMPLATE_LANGUAGE: Joi.string().allow('').default('en_US'),
   WHATSAPP_REVIEW_TEMPLATE_LANGUAGE: Joi.string().allow('').default('en_US'),
@@ -131,7 +133,7 @@ export const buildConfig = (overrides = {}) => {
       if (!value.WHATSAPP_ACCESS_TOKEN || !value.WHATSAPP_PHONE_NUMBER_ID) {
         throw new Error('WhatsApp credentials must be set when NOTIFICATIONS_TRANSPORT_MODE=live');
       }
-      const notificationTemplates = ['WHATSAPP_REMINDER_T24_TEMPLATE_NAME', 'WHATSAPP_REMINDER_T2H_TEMPLATE_NAME', 'WHATSAPP_REVIEW_TEMPLATE_NAME'];
+      const notificationTemplates = ['WHATSAPP_REMINDER_T24_TEMPLATE_NAME', 'WHATSAPP_REMINDER_T2H_TEMPLATE_NAME', 'WHATSAPP_REVIEW_TEMPLATE_NAME', 'WHATSAPP_WALLET_CREDIT_TEMPLATE_NAME'];
       const missingTemplates = notificationTemplates.filter((key) => !value[key]);
       if (missingTemplates.length > 0) {
         throw new Error(`WhatsApp notification templates must be set when NOTIFICATIONS_TRANSPORT_MODE=live: ${missingTemplates.join(', ')}`);
@@ -247,6 +249,7 @@ export const buildConfig = (overrides = {}) => {
       reminderT24Template: { name: value.WHATSAPP_REMINDER_T24_TEMPLATE_NAME, language: value.WHATSAPP_REMINDER_T24_TEMPLATE_LANGUAGE },
       reminderT2hTemplate: { name: value.WHATSAPP_REMINDER_T2H_TEMPLATE_NAME, language: value.WHATSAPP_REMINDER_T2H_TEMPLATE_LANGUAGE },
       reviewTemplate: { name: value.WHATSAPP_REVIEW_TEMPLATE_NAME, language: value.WHATSAPP_REVIEW_TEMPLATE_LANGUAGE },
+      walletCreditTemplate: { name: value.WHATSAPP_WALLET_CREDIT_TEMPLATE_NAME, language: value.WHATSAPP_WALLET_CREDIT_TEMPLATE_LANGUAGE },
     },
     frontendBaseUrl: value.FRONTEND_BASE_URL,
   };

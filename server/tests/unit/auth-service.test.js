@@ -84,6 +84,7 @@ function createMemoryRepository(clock = () => fixedNow) {
       credential.status = 'active';
       return credential;
     },
+    async withPhoneLock(_phone, work) { return work(this); },
     async withUserLock(_userId, work) {
       return work(this);
     },

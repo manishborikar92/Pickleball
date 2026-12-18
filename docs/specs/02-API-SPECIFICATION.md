@@ -220,7 +220,7 @@ Lifecycle errors use the standard error envelope with a machine-readable code in
 }
 ```
 
-`role` is `staff`, `manager`, or `super_admin`. `resend` defaults to false. HTTP `201` creates the invited account and queues the email. HTTP `200` returns a matching open invitation. HTTP `202` queues a replacement link after reissue or expiry. Explicit reissue of an open link has a five-minute cooldown. The previous link is revoked when the replacement is issued.
+`role` is `staff`, `manager`, or `super_admin`. `resend` defaults to false. HTTP `201` creates the invited account and queues the email. HTTP `200` returns a matching open invitation. HTTP `202` queues a replacement link after reissue or expiry. Explicit reissue of an open link has a five-minute cooldown. The previous link is revoked when the replacement is issued. Revoked and withdrawn invitations require explicit `resend: true` for the original venue and role; ordinary retries return `409 INVITATION_REVOKED`.
 
 The response data contains `user_id`, `status: "invited"`, `delivery` (`pending`, `accepted`, `failed`, or `cancelled`), and `expires_at`. Accepted indicates provider acceptance. Errors include `401`, `403`, `409 EMAIL_ALREADY_EXISTS`, `429`, and `503` when email is disabled. Issuance is capped at ten per actor per 15 minutes across API instances.
 
@@ -1105,27 +1105,38 @@ For either creation endpoint send a v4 UUID in `Idempotency-Key`. A new write re
 
 ### User Management
 
+Implemented under `/admin/venues/:venueId`. The `:id` is the global user UUID. An unrestricted admin-password session and the listed database permission are required. Customer lookup matches a normalized phone exactly and requires non-block booking history at the venue. Booking/reward reads are scoped to that venue; global wallet and phone operations require authority across all associated venues.
+
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/users` | `manage_bookings` | Search customers by phone |
-| `GET` | `/admin/users/:id/bookings` | `manage_bookings` | View customer's full booking history |
-| `GET` | `/admin/users/:id/wallet` | `issue_credits` | View monetary wallet balance and transactions |
-| `POST` | `/admin/users/:id/credits` | `issue_credits` | Manually issue monetary wallet credits |
-| `GET` | `/admin/users/:id/rewards` | `manage_bookings` | View a user's reward instance history |
-| `PATCH` | `/admin/users/:id/phone` | `manage_courts` | Update a customer's phone number (validates uniqueness) |
+| `GET` | `/admin/venues/:venueId/users?phone=` | `manage_bookings` | Exact normalized phone lookup |
+| `GET` | `/admin/venues/:venueId/users/:id/bookings` | `manage_bookings` | Paginated venue booking history (`status`, `page`, `limit`) |
+| `GET` | `/admin/venues/:venueId/users/:id/wallet` | `issue_credits` | Paginated global wallet ledger; `meta.balance`, `meta.currency` |
+| `POST` | `/admin/venues/:venueId/users/:id/credits` | `issue_credits` | Issue a positive INR credit |
+| `GET` | `/admin/venues/:venueId/users/:id/rewards` | `manage_bookings` | Paginated venue reward instance history |
+| `POST` | `/admin/venues/:venueId/users/:id/phone-verification` | `manage_courts` | Send a replacement phone verification code (202) |
+| `PATCH` | `/admin/venues/:venueId/users/:id/phone` | `manage_courts` | Verify challenge and update unique phone |
+
+Credit body `{ "amount": 250.00, "reason": "Service adjustment", "booking_id": "<optional UUID>" }` requires a v4 UUID `Idempotency-Key`. Creation returns `201`, equivalent replay `200`, and conflicting reuse `409 IDEMPOTENCY_KEY_REUSED`. The amount must be positive, at most two decimal places, with a resulting balance within `NUMERIC(10,2)`. Ledger and notification are written with the audit record in one transaction.
+
+Replacement phone verification accepts `{ "phone": "+919876543210" }` and returns `challenge_id` and `expires_at`. PATCH accepts `{ "phone": "+919876543210", "challenge_id": "<UUID>", "otp": "<six digits>" }`. The challenge binds the actor, customer, venue and number, expires according to OTP TTL, and enforces attempt and resend limits. Duplicate phones return `409 PHONE_ALREADY_EXISTS`; invalid or expired challenges return `400 INVALID_PHONE_VERIFICATION`.
 
 ### Admin Account Management
 
-Invitation and resend use [`POST /auth/admin/invitations`](#post-authadmininvitations) in Section 3. The remaining administrative account operations below are proposed and their authorization is subject to design review.
+Invitation and resend use [`POST /auth/admin/invitations`](#post-authadmininvitations) in Section 3. Account management uses venue-qualified paths (ADR-016). An unrestricted admin-password session and `manage_courts` or venue Super Admin authority are required. Account `:id` is the global user UUID.
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/accounts` | `manage_courts` | List all admin accounts with status |
-| `PATCH` | `/admin/accounts/:id` | `manage_courts` | Update name, email, or venue role assignment |
-| `POST` | `/admin/accounts/:id/suspend` | `manage_courts` | Suspend account (blocks future logins immediately) |
-| `POST` | `/admin/accounts/:id/activate` | `manage_courts` | Re-activate a suspended account |
-| `POST` | `/admin/accounts/:id/force-password-reset` | `manage_courts` | Sets `force_password_change = true`; sends reset email |
-| `POST` | `/admin/accounts/:id/unlock` | `manage_courts` | Unlock a locked account before the 30-minute window expires |
+| `GET` | `/admin/venues/:venueId/accounts` | `manage_courts` | Paginated directory (`role`, `status`, `page`, `limit`) |
+| `PATCH` | `/admin/venues/:venueId/accounts/:id` | `manage_courts` | Update name, email or venue role |
+| `POST` | `/admin/venues/:venueId/accounts/:id/suspend` | `manage_courts` | Suspend account and revoke admin-password sessions; requires `reason` |
+| `POST` | `/admin/venues/:venueId/accounts/:id/activate` | `manage_courts` | Reactivate suspended account |
+| `POST` | `/admin/venues/:venueId/accounts/:id/force-password-reset` | `manage_courts` | Sets `force_password_change`, revokes sessions and queues reset email (202) |
+| `POST` | `/admin/venues/:venueId/accounts/:id/unlock` | `manage_courts` | Clear lockout early |
+| `DELETE` | `/admin/venues/:venueId/accounts/:id/invitation/link` | `manage_courts` | Revoke active invitation link (204) |
+| `DELETE` | `/admin/venues/:venueId/accounts/:id/invitation` | `manage_courts` | Withdraw pending invitation (204) |
+
+Directory status values are `invited`, `invitation_expired`, `invitation_revoked`, `withdrawn`, `active`, `locked`, and `suspended`. The response also includes role, `locked_until`, `force_password_change`, and invitation expiry/delivery metadata. PATCH accepts any nonempty subset of `name`, `email`, and `role`; suspension requires a reason of up to 500 characters. Global mutations require authority at affected venues, role escalation and changes to Super Admin require Super Admin authority, and the last usable Super Admin is protected. Existing reset requests are replay-safe while a valid link remains. Revoked/withdrawn invitations reopen through explicit `resend: true` by the venue Super Admin. See [OpenAPI](../../server/src/modules/openapi/admin-users.spec.js) for request examples and responses.
 
 ### Reward Engine Management
 
@@ -1367,7 +1378,7 @@ Returns a paginated list of notification outbox dispatch log records and per-sta
 **Query parameters:**
 - `venue_id` (UUID, required)
 - `status` (string, optional — `scheduled`, `sending`, `sent`, `failed`, `cancelled`, `skipped`)
-- `type` (string, optional — `reminder_t24`, `reminder_t2h`, `review_request`)
+- `type` (string, optional — `reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`)
 - `page` (integer, default 1)
 - `limit` (integer, default 20)
 

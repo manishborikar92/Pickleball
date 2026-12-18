@@ -1,0 +1,15 @@
+ALTER TYPE "AdminStatus" ADD VALUE 'withdrawn';
+ALTER TYPE "NotificationType" ADD VALUE 'wallet_credit_issued';
+ALTER TABLE admin_credentials ADD COLUMN email_changed_at timestamptz, ADD COLUMN invitation_revoked_at timestamptz;
+ALTER TABLE wallet_transactions ADD COLUMN issuance_venue_id uuid, ADD COLUMN issued_by uuid, ADD COLUMN request_key uuid;
+ALTER TABLE wallet_transactions ADD CONSTRAINT wallet_manual_metadata CHECK ((issuance_venue_id IS NULL AND issued_by IS NULL AND request_key IS NULL) OR (issuance_venue_id IS NOT NULL AND issued_by IS NOT NULL AND request_key IS NOT NULL AND type = 'credit_issued'));
+CREATE UNIQUE INDEX wallet_manual_request_key ON wallet_transactions(issuance_venue_id, issued_by, request_key);
+ALTER TABLE notifications ALTER COLUMN booking_id DROP NOT NULL, ADD COLUMN wallet_transaction_id uuid REFERENCES wallet_transactions(id) ON DELETE CASCADE ON UPDATE CASCADE;
+CREATE UNIQUE INDEX notifications_wallet_transaction_id_key ON notifications(wallet_transaction_id);
+ALTER TABLE notifications ADD CONSTRAINT notification_source CHECK ((booking_id IS NOT NULL AND wallet_transaction_id IS NULL) OR (booking_id IS NULL AND wallet_transaction_id IS NOT NULL));
+CREATE TABLE admin_audit_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid NOT NULL, subject_user_id uuid NOT NULL, venue_id uuid NOT NULL, action varchar(80) NOT NULL, resource_id uuid, request_id text, metadata jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX admin_audit_events_venue_id_created_at_idx ON admin_audit_events(venue_id, created_at);
+CREATE INDEX admin_audit_events_subject_user_id_created_at_idx ON admin_audit_events(subject_user_id, created_at);
+CREATE TABLE phone_change_challenges (user_id uuid PRIMARY KEY, id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(), actor_id uuid NOT NULL, venue_id uuid NOT NULL, old_phone varchar(20) NOT NULL, new_phone varchar(20) NOT NULL, otp_hash text NOT NULL, attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0), created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL CHECK (expires_at > created_at));
+CREATE INDEX phone_change_challenges_expires_at_idx ON phone_change_challenges(expires_at);
+CREATE INDEX bookings_customer_venue_history_idx ON bookings(venue_id,user_id,slot_date DESC,session_start_time DESC,id);

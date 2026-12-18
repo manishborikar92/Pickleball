@@ -58,12 +58,12 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
    * @returns {Promise<object[]>} the claimed rows (with booking + venue + user).
    */
   async function claimDue({ now, limit = DEFAULT_DISPATCH_LIMIT } = {}) {
+    // A credit has already committed when its notification is claimed. If a
+    // worker disappears mid-send, surface the unknown delivery for review.
+    await db().notification.updateMany({ where: { type: NotificationType.WALLET_CREDIT_ISSUED, status: NotificationStatus.SENDING, updatedAt: { lt: new Date(now.getTime() - 2 * 60 * 60 * 1000) } }, data: { status: NotificationStatus.FAILED, lastError: 'Delivery outcome unknown after interrupted dispatch' } });
+    const due = { status: NotificationStatus.SCHEDULED, scheduledFor: { lte: now }, OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }] };
     const claimed = await db().notification.findMany({
-      where: {
-        status: NotificationStatus.SCHEDULED,
-        scheduledFor: { lte: now },
-        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
-      },
+      where: due,
       orderBy: { scheduledFor: 'asc' },
       take: limit,
       select: { id: true, bookingId: true, venueId: true, userId: true, type: true, scheduledFor: true, attempts: true },
@@ -72,25 +72,19 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
     if (claimed.length === 0) return [];
 
     const ids = claimed.map((row) => row.id);
-    const result = await db().notification.updateMany({
-      where: { id: { in: ids }, status: NotificationStatus.SCHEDULED },
+    const claimedRows = await db().notification.updateManyAndReturn({
+      where: { id: { in: ids }, ...due },
       data: { status: NotificationStatus.SENDING },
+      select: { id: true },
     });
-
-    if (result.count === 0) return [];
-
-    // Only rows this caller actually claimed (a concurrent claimant may have
-    // taken some between our select and update) proceed to dispatch.
-    const claimedIds = new Set(
-      result.count === ids.length ? ids : (await db().notification.findMany({
-        where: { id: { in: ids }, status: NotificationStatus.SENDING },
-        select: { id: true },
-      })).map((r) => r.id),
-    );
+    const claimedIds = claimedRows.map(({ id }) => id);
+    if (!claimedIds.length) return [];
 
     return db().notification.findMany({
-      where: { id: { in: [...claimedIds] } },
+      where: { id: { in: claimedIds } },
       include: {
+        user: { select: { id: true, phone: true, isPhoneVerified: true, deletedAt: true } },
+        walletTransaction: { select: { amount: true, balanceAfter: true } },
         booking: {
           select: {
             id: true,
@@ -202,6 +196,7 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
         take: limit,
         skip: (page - 1) * limit,
         include: {
+          user: { select: { id: true, name: true, phone: true } },
           booking: {
             select: {
               id: true,

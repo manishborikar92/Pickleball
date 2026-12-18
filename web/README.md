@@ -26,7 +26,7 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 
 ### Auth Architecture
 - **Session check**: Server layouts/pages call `verifySession()` (memoized via React `cache()`), which reads cookies and calls `/api/v1/users/me`
-- **Admin password changes**: Restricted sessions use `/admin/change-password` and API-authoritative force status. Venue super admins invite and resend from `/admin/users`.
+- **Admin password changes and users**: Restricted sessions use `/admin/change-password` and API-authoritative force status. `/admin/users` provides the venue account directory, invitations, lifecycle controls, customer history, credits and phone changes. Permissions are resolved by the backend, and login shows the actual lockout expiry in IST.
 
 The Playwright admin lifecycle, booking operations and pricing tests run against `npm run build` output on localhost. For the test build, set `API_BASE_URL` and `NEXT_PUBLIC_API_BASE_URL` to `http://127.0.0.1:5501`. Apply server migrations and run the seed in a disposable PostgreSQL database whose name ends in `_lifecycle` or `_test`. Point `LIFECYCLE_TEST_DATABASE_URL` at that loopback database, install Chromium with `npx playwright install chromium`, and run `npm run test:e2e`. The test API uses an in-memory email transport. Use `npm run test:e2e -- e2e/admin-pricing.spec.js` to verify rule priority, coupon management, walk-in pricing, and customer coupon feedback and checkout.
 - **No client-side auth context**: Session passed as props from server components

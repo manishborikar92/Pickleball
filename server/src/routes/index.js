@@ -20,6 +20,10 @@ import { createAdminPricingRepository } from '../modules/venues/admin-pricing.re
 import { createAdminPricingService } from '../modules/venues/admin-pricing.service.js';
 import { createAdminPricingRouter } from '../modules/venues/admin-pricing.routes.js';
 import { createAdminBookingsRouter } from '../modules/bookings/admin-bookings.routes.js';
+import { createAdminAccountsRouter } from '../modules/auth/admin-accounts.routes.js';
+import { createAdminAccountsService } from '../modules/auth/admin-accounts.service.js';
+import { createAdminUsersRouter } from '../modules/users/admin-users.routes.js';
+import { createAdminUsersService } from '../modules/users/admin-users.service.js';
 
 export const createRouter = ({ config, startedAt, configureRoutes, authService: authorizationService, paymentsService } = {}) => {
   const router = Router();
@@ -48,6 +52,8 @@ export const createRouter = ({ config, startedAt, configureRoutes, authService: 
   router.use('/admin/venues/:venueId', createAdminPricingRouter({ service: adminPricingService, requireVenuePermission }));
   router.use('/admin/venues/:venueId', createAdminBookingsRouter({ bookingsService, requireVenuePermission }));
   router.use('/admin/venues/:venueId', createRefundsRouter({ paymentsService }));
+  router.use('/admin/venues/:venueId', createAdminAccountsRouter({ service: createAdminAccountsService({ adminLifecycle }) }));
+  router.use('/admin/venues/:venueId', createAdminUsersRouter({ service: createAdminUsersService({ config }) }));
 
   router.use('/auth', createDefaultAuthRouter({ userService, authService: authorizationService, adminLifecycle }));
   router.use('/users', createDefaultUsersRouter({ userService }));

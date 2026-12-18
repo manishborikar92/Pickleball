@@ -8,6 +8,7 @@ export const NotificationType = Object.freeze({
   REMINDER_T24: 'reminder_t24',
   REMINDER_T2H: 'reminder_t2h',
   REVIEW_REQUEST: 'review_request',
+  WALLET_CREDIT_ISSUED: 'wallet_credit_issued',
 });
 
 /** Outbox row lifecycle. `sending` is the in-flight claim (dispatch-safety). */
@@ -62,6 +63,7 @@ export const TEMPLATE_CONFIG_KEY = Object.freeze({
   [NotificationType.REMINDER_T24]: 'reminderT24Template',
   [NotificationType.REMINDER_T2H]: 'reminderT2hTemplate',
   [NotificationType.REVIEW_REQUEST]: 'reviewTemplate',
+  [NotificationType.WALLET_CREDIT_ISSUED]: 'walletCreditTemplate',
 });
 
 /** Transport provider tag recorded on each sent notification (`dry_run` | `whatsapp`). */

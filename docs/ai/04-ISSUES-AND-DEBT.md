@@ -1,6 +1,6 @@
 # 04-ISSUES-AND-DEBT
 
-Admin lifecycle implementation and local validation are complete. Live Resend delivery, ingress log redaction, and the coordinated database rollout remain operational checks. See the [setup guide](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
+Admin lifecycle and administrative account/customer management are implemented. Live Resend delivery, replacement-phone OTP and wallet-credit WhatsApp delivery, ingress log redaction (including phone lookup query strings), and the coordinated database rollout remain operational checks. See the [setup guide](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
 
 This document logs active codebase issues, test suite statuses, environment sandbox behaviors, planned refactoring operations, and technical compromises (debt).
 
@@ -15,6 +15,7 @@ This document logs active codebase issues, test suite statuses, environment sand
 ### 1.2 Environment Discrepancies
 - **Local OTP Provider Fallback**: The development environment logs OTP codes directly to the terminal console when Meta Cloud API credentials are unset. This allows local developer setup without Meta billing accounts.
 - **Test database**: Mocked route tests work with the database health probe disabled. Full tests need a disposable PostgreSQL database for migrations, authenticated fixtures, calendar concurrency, wallet accounting and booking repositories.
+- **Prisma PostgreSQL adapter:** Integration/browser runs can emit the `pg` concurrent-query deprecation warning for relational includes inside interactive transactions. Current pg 8 regression suites pass; review the adapter behavior before upgrading to pg 9.
 
 ---
 
@@ -34,7 +35,7 @@ Our QA gating requires all tests to pass prior to merging.
 ### 2.2 Frontend Tests (`web/tests/`)
 - **Framework**: Node.js native test runner for pure logic (RBAC, Zod schemas — including the reward
   mechanism editor's, normalizers, booking engine, the checkout service, review-status resolvers, and notifications schemas/normalizers).
-- **Browser coverage**: The Playwright suites exercise admin account lifecycle and admin scheduling and booking operations against a disposable PostgreSQL database.
+- **Browser coverage**: The Playwright suites exercise admin account lifecycle, user management, login UX, admin scheduling and booking operations against a disposable PostgreSQL database. The shared loopback fixture resets its login quota between independent browser scenarios; the production per-IP limiter is unchanged.
 - **Execution Command**:
   ```bash
   cd web/

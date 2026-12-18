@@ -27,6 +27,7 @@ enum AdminStatus {
   active
   suspended
   locked
+  withdrawn
 }
 
 enum AuthSessionStatus {
@@ -131,6 +132,7 @@ enum NotificationType {
   reminder_t24
   reminder_t2h
   review_request
+  wallet_credit_issued
 }
 
 enum NotificationStatus {
@@ -285,6 +287,8 @@ model AdminCredential {
   lastLoginAt              DateTime?   @map("last_login_at") @db.Timestamptz(6)
   lastLoginIp              String?     @map("last_login_ip") @db.Inet
   passwordChangedAt        DateTime?   @map("password_changed_at") @db.Timestamptz(6)
+  emailChangedAt           DateTime?   @map("email_changed_at") @db.Timestamptz(6)
+  invitationRevokedAt      DateTime?   @map("invitation_revoked_at") @db.Timestamptz(6)
   createdBy                String?     @map("created_by") @db.Uuid
   createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -535,6 +539,7 @@ model Booking {
   @@index([status, expiresAt])
   @@index([userId, status])
   @@index([venueId, slotDate])
+  @@index([venueId, userId, slotDate(sort: Desc), sessionStartTime(sort: Desc), id], map: "bookings_customer_venue_history_idx")
   @@unique([venueId, createdBy, requestKey], map: "bookings_admin_request_key")
   @@map("bookings")
 }
@@ -633,11 +638,16 @@ model WalletTransaction {
   amount       Decimal               @db.Decimal(10, 2)
   balanceAfter Decimal               @map("balance_after") @db.Decimal(10, 2)
   reason       String?
+  issuanceVenueId String?             @map("issuance_venue_id") @db.Uuid
+  issuedBy     String?                @map("issued_by") @db.Uuid
+  requestKey   String?                @map("request_key") @db.Uuid
   createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   booking      Booking?              @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  notification Notification?
 
   @@index([userId, createdAt])
+  @@unique([issuanceVenueId, issuedBy, requestKey], map: "wallet_manual_request_key")
   @@map("wallet_transactions")
 }
 
@@ -721,7 +731,8 @@ model NotificationSetting {
 
 model Notification {
   id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId     String             @map("booking_id") @db.Uuid
+  bookingId     String?            @map("booking_id") @db.Uuid
+  walletTransactionId String?      @unique @map("wallet_transaction_id") @db.Uuid
   venueId       String             @map("venue_id") @db.Uuid
   userId        String             @map("user_id") @db.Uuid
   type          NotificationType
@@ -734,7 +745,8 @@ model Notification {
   lastError     String?            @map("last_error")
   createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  booking       Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking       Booking?           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  walletTransaction WalletTransaction? @relation(fields: [walletTransactionId], references: [id], onDelete: Cascade)
   venue         Venue              @relation(fields: [venueId], references: [id], onDelete: Restrict)
   user          User               @relation(fields: [userId], references: [id], onDelete: Restrict)
 
@@ -743,4 +755,36 @@ model Notification {
   @@index([venueId, createdAt])
   @@index([bookingId])
   @@map("notifications")
+}
+
+model AdminAuditEvent {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId       String   @map("actor_id") @db.Uuid
+  subjectUserId String   @map("subject_user_id") @db.Uuid
+  venueId       String   @map("venue_id") @db.Uuid
+  action        String   @db.VarChar(80)
+  resourceId    String?  @map("resource_id") @db.Uuid
+  requestId     String?  @map("request_id")
+  metadata      Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([venueId, createdAt])
+  @@index([subjectUserId, createdAt])
+  @@map("admin_audit_events")
+}
+
+model PhoneChangeChallenge {
+  userId        String   @id @map("user_id") @db.Uuid
+  id            String   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId       String   @map("actor_id") @db.Uuid
+  venueId       String   @map("venue_id") @db.Uuid
+  oldPhone      String   @map("old_phone") @db.VarChar(20)
+  newPhone      String   @map("new_phone") @db.VarChar(20)
+  otpHash       String   @map("otp_hash")
+  attempts      Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("phone_change_challenges")
 }

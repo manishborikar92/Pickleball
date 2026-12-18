@@ -3,9 +3,11 @@ import createApp from '../../src/app.js';
 import { buildConfig } from '../../src/config/env.js';
 import { getPrisma } from '../../src/lib/prisma.js';
 import { createAdminLifecycleService } from '../../src/modules/auth/admin-lifecycle.service.js';
-import { createAuthRouter } from '../../src/modules/auth/auth.routes.js';
+import { createAdminLoginLimiter, createAuthRouter } from '../../src/modules/auth/auth.routes.js';
 import { createPasswordHash } from '../../src/modules/auth/auth.utils.js';
 import { createDefaultAuthService } from '../../src/modules/auth/index.js';
+import { createAdminAccountsRouter } from '../../src/modules/auth/admin-accounts.routes.js';
+import { createAdminAccountsService } from '../../src/modules/auth/admin-accounts.service.js';
 
 export const testPassword = 'Local-Test-Password!';
 
@@ -54,11 +56,13 @@ export const createAdminLifecycleFixture = async ({
     },
   });
   const authService = createDefaultAuthService({ config });
+  const loginLimiter = createAdminLoginLimiter();
   const app = createApp({
     configOverrides,
     configureRoutes(router) {
-      router.use('/auth', createAuthRouter({ authService, adminLifecycle: lifecycle }));
-      configureRoutes?.(router, { prisma, lifecycle, deliveries, email, venue, root });
+      router.use('/auth', createAuthRouter({ authService, adminLifecycle: lifecycle, adminLoginLimiter: loginLimiter }));
+      router.use('/admin/venues/:venueId', createAdminAccountsRouter({ service: createAdminAccountsService({ prisma, adminLifecycle: lifecycle, clock: readClock }) }));
+      configureRoutes?.(router, { prisma, lifecycle, deliveries, email, venue, root, loginLimiter });
     },
   });
   const cleanUp = async () => {
@@ -66,6 +70,7 @@ export const createAdminLifecycleFixture = async ({
     const users = await prisma.adminCredential.findMany({
       where: { email: { endsWith: `-${suffix}@example.com` } }, select: { userId: true },
     });
+    await prisma.adminAuditEvent.deleteMany({ where: { venueId: venue.id } });
     await prisma.user.deleteMany({ where: { id: { in: users.map(({ userId }) => userId) } } });
     await prisma.venue.delete({ where: { id: venue.id } });
   };
