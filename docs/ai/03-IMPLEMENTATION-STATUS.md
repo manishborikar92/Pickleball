@@ -101,11 +101,11 @@ We classify codebase features using the following lifecycle states:
 - [x] **Tests**: `tests/unit/rewards-service.test.js` and `tests/integration/reward-routes.test.js` (server); `web/tests/rewards.test.js` (normalizers, mechanism-editor schema, date helpers); OpenAPI + Postman coverage.
 - [ ] **WhatsApp Reward Notification**: Deferred with the rest of marketing messaging. (*Deferred*)
 
-### 2.8 Promotions & Coupons (Partial)
-- [x] **Checkout Discounting**: The booking price quote resolves a valid coupon by code (active + validity-window filtered) and applies a flat or percentage discount to the subtotal in `booking-pricing.service.js`.
-- [x] **Promo Code Provisioning Tool**: `scripts/create-promo-code.mjs` (`npm run promo:create`) creates a `coupons` record with full input validation, discount-bound and validity-window rules, UPPERCASE normalization, and duplicate/unknown-venue rejection. Self-contained (Prisma-direct), in the style of `prisma/seed.mjs`.
-- [ ] **Admin Coupon Management API**: Create/list/deactivate endpoints. When built, coupon logic should join the pricing domain in the venues module (gated by `edit_pricing`) and the script becomes a thin client. (*Planned*)
-- [ ] **Usage Enforcement**: `coupon_usages` recording and `max_uses_total` / `max_uses_per_phone` cap enforcement at redemption. (*Planned*)
+### 2.8 Promotions & Coupons (Built)
+- [x] **Checkout Discounting**: Positive flat or percentage savings are applied before tax. Preview returns typed coupon failures and marks guest savings as provisional. Both customer and walk-in checkout recheck the quote when committing the booking.
+- [x] **Promo Code Provisioning Tool**: `npm run promo:create` shares validated creation with the pricing service and can provision platform-wide coupons.
+- [x] **Admin Pricing**: Venue-scoped coupon and pricing-rule list, create and PATCH routes require `edit_pricing`. `/admin/pricing` manages discount definitions, limits, validity, rule priority and activation. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
+- [x] **Usage Enforcement**: Online and cash confirmation check both caps under a coupon row lock. A unique `booking_id` protects the usage ledger from retries. An unapplied capture rejected for coupon eligibility follows the existing refund flow.
 
 ### 2.9 Scheduled Notifications (Built — delivery pending Meta)
 Implements the T-24h/T-2h reminders and post-session review requests of `docs/product/02-BUSINESS-LOGIC.md` §8 (ADR-011).
@@ -135,7 +135,7 @@ Divergences represent technical modifications made during implementation to solv
    - *Codebase Reality*: The JWT contains identity and session claims only; role and permission data are resolved from trusted database state at request time. Authentication responses expose a singular effective `role`, separate `permissions`, and (for `/users/me`) contextual `venue_roles` without placing authorization data in the token.
 3. **Reward Management Routes Under `/rewards` (not `/admin`)**:
    - *Specification*: `02-API-SPECIFICATION.md` originally placed reward management under `/admin/venues/:id/reward-mechanisms` and `/admin/reward-instances`.
-   - *Codebase Reality*: No `/admin` route namespace exists in the backend — "admin" is an authorization concern (ADR-007), not a module. Reward management lives under `/rewards` with per-route `edit_pricing` / `manage_bookings` guards, mirroring ADR-009's reviews-moderation precedent. The API spec has been updated to the built paths (ADR-010).
+   - *Codebase Reality*: Reward management lives under `/rewards` with per-route `edit_pricing` / `manage_bookings` guards, mirroring ADR-009's reviews-moderation precedent. Later venue-owned admin operations use `/admin/venues/:venueId` (ADR-014 and ADR-015).
 4. **Voucher-Only Reward Prizes**:
    - *Specification*: `02-BUSINESS-LOGIC.md` §12.5 defines `wallet_credit`, `coupon`, and `free_booking` prize fulfillment.
    - *Codebase Reality*: Product direction (2026-07-16) requires rewards to be external offer vouchers (venue F&B stall etc.) with staff-tracked redemption — rewards never touch wallet credits. `PrizeType` is `no_prize | voucher`; the fulfillment columns were reshaped (`voucher_code`, `voucher_valid_until`, `redeemed_at`, `redemption_note`). The PO-owned product document §12.5 still shows the old prize table; the authoritative model is ADR-010 and `01-DATABASE-SCHEMA.md` Domain F. Pending PO sign-off to update §12.5.

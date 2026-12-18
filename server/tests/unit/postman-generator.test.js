@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createOpenApiSpec } from '../../src/modules/openapi/openapi.spec.js';
+import { buildConfig } from '../../src/config/env.js';
 
 import {
   createPostmanCollection,
@@ -44,4 +46,17 @@ test('createPostmanCollections generates separate collections for each tag', () 
   assert.equal(collections[1].item.length, 1);
   assert.equal(collections[1].item[0].request.method, 'GET');
   assert.equal(collections[1].item[0].request.url.raw, '{{baseUrl}}/api/v1/users/me');
+});
+
+test('booking examples let callers opt into a coupon and show the required hold key', () => {
+  const collections = createPostmanCollections(createOpenApiSpec({ config: buildConfig() }));
+  const bookings = collections.find(({ info }) => info.name === 'Bookings');
+  const preview = bookings.item.find(({ request }) => request.url.raw.endsWith('/price-preview')).request;
+  const hold = bookings.item.find(({ request }) => request.url.raw.endsWith('/hold')).request;
+  assert.equal(preview.auth, undefined);
+  assert.equal(JSON.parse(preview.body.raw).coupon_code, undefined);
+  assert.ok(hold.header.some(({ key, value }) => key === 'Idempotency-Key' && value === '{{idempotencyKey}}'));
+  const admin = collections.find(({ info }) => info.name === 'Admin Operations');
+  const walkIn = admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/walk-in')).request;
+  assert.equal(JSON.parse(walkIn.body.raw).coupon_code, undefined);
 });

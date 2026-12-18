@@ -156,6 +156,13 @@ WHERE a.status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block')
 4. Generate the matching Prisma client, start the compatible API, deploy the web UI, and verify an hours edit, an exception, a walk-in and a court block. Check public availability and the structured admin mutation logs.
 5. For application rollback, disable admin writes and keep an API that recognizes cash rows when they exist. Validate any downgrade against a copy of the migrated database before restoring a backup or applying a corrective migration.
 
+### Coupon redemption rollout
+
+1. Back up the target and pause old booking and payment workers and pricing writes before applying `20261217120000_coupon_redemption`. Run `npm run prisma:deploy` and use the matching generated Prisma client when restarting the API and reconciliation worker. Deploy the web app with the new endpoints available.
+2. The migration adds the unique usage booking ID and the terminal coupon rejection field. It backfills finalized positive-discount bookings and cancelled bookings with applied settlement evidence. For a backfilled row, it uses the payment application timestamp or successful cash payment timestamp when available. The booking creation time is the historical fallback.
+3. Before deployment, check for duplicate `coupon_usages.booking_id` values and finalized coupon bookings with a missing or noncanonical player phone. The migration stops on those conditions. Confirm the phone from the booking record or approved source before repairing an exception. Review cancelled bookings with incomplete settlement evidence separately. The backfill excludes those bookings and includes existing confirmed redemptions in current limits without changing their amounts.
+4. Exercise one discounted reservation and one exhausted coupon in staging. Check `coupon_usages`, the booking state, and the refund ledger when testing a captured payment whose coupon becomes unusable. Keep the new ledger intact if reverting the web app. Restore the corresponding database backup with the matching API only if a schema rollback is required.
+
 ### Canonical Migration Architecture
 Canonical Prisma migrations reside in `server/prisma/migrations/`. These files represent the immutable historical record of database schema changes and must **never** be squashed, rebased, or deleted without explicit team alignment.
 

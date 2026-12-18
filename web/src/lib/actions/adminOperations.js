@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { adminVenueRequest } from "@/lib/dal/adminOperations";
 import { ok, fail } from "@/lib/actions/result";
 import {
-  adminBlockSchema, adminBookingKind, adminDate, adminSelectionSchema, adminWalkInSchema,
+  adminBlockSchema, adminBookingKind, adminDate, adminWalkInPreviewSchema, adminWalkInSchema,
   createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
 } from "@/lib/schemas/admin-operations";
 
@@ -74,7 +74,7 @@ export async function getAdminSlots(venueId, kind, date) {
 export async function previewWalkIn(venueId, input) {
   return request({
     venueId, permission: "walk_in_entry", method: "POST", path: "/bookings/walk-in/price-preview",
-    schema: adminSelectionSchema, input,
+    schema: adminWalkInPreviewSchema, input,
   });
 }
 

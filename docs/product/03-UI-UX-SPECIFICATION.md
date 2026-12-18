@@ -102,7 +102,7 @@ The platform uses a **dark sports aesthetic**: near-black backgrounds with a sha
 - Shows: "Court 1 + Court 2 · Sunday 11 May · 9:00 AM – 12:00 PM (3 hrs)"
 - Price table: per-unit breakdown (collapsible) + subtotal + tax (rendered conditionally only when tax > 0) + total.
 - Price data comes from the `/bookings/price-preview` endpoint, triggered on every selection change (debounced 300ms).
-- Promo code input with "Apply" button — applying a coupon re-calls price-preview with `coupon_code`.
+- Promo code input with Apply and Remove controls. Applying a coupon re-calls price preview with `coupon_code`. Positive savings are provisional for guests. Invalid and exhausted codes have distinct error messages, and removing the code refreshes the price. The receipt shows the promo discount and indicates when a fully discounted online booking required no payment.
 - Wallet credit toggle (if user is authenticated and has a balance).
 
 **Sticky Bottom CTA**
@@ -671,7 +671,7 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Overview / Home** | Launch | Live slot grid for today across all courts, pending bookings count, today's revenue |
 | **Bookings** | Built | Filter venue bookings, review and record walk-in cash, and apply court blocks. Force cancellation and credit issuance remain planned. |
 | **Schedule Manager** | Built | Create, edit and deactivate court hours, and create, edit and delete daily exceptions. |
-| **Pricing Manager** | Launch | Create/edit/deactivate pricing rules; manage coupons |
+| **Pricing Manager** | Launch | List, create, edit, activate and deactivate venue coupons and rules. Reorder rules by priority. Requires `edit_pricing` at the venue. |
 | **Courts** | Launch | Edit court details, status (active/maintenance/offline), cover images |
 | **Users** | Launch | Look up customer by phone; view booking history, wallet balance, reward instance history |
 | **Admin Account Management** | Invitation and resend built | Venue super admins invite and resend from `/admin/users`. Account listing, suspend/unlock controls, and operator-initiated forced resets remain planned. |

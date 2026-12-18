@@ -1,0 +1,147 @@
+import { expect, test } from "@playwright/test";
+import { COOKIE_NAMES } from "../src/config/auth.config.js";
+
+const fixtureApi = "http://127.0.0.1:5501/api/v1/__test/pricing";
+const baseURL = "http://127.0.0.1:5500";
+test.use({ actionTimeout: 10000, trace: "retain-on-failure" });
+
+async function openPricing(page, actor) {
+  await page.context().addCookies([
+    { name: COOKIE_NAMES.ACCESS_TOKEN, value: actor.token, url: baseURL, httpOnly: true },
+    { name: COOKIE_NAMES.ADMIN_ROLE, value: actor.role, url: baseURL },
+  ]);
+  await page.goto("/admin/pricing");
+}
+
+test.afterAll(async ({ request }) => { expect((await request.post(`${fixtureApi}/cleanup`)).ok()).toBe(true); });
+
+test("manage and reorder pricing, redeem online and in cash, and recover from coupon errors", async ({ page, browser, request }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const response = await request.get(fixtureApi);
+  expect(response.ok()).toBe(true);
+  const fixture = await response.json();
+  const online = `${fixture.prefix}-FREE`;
+  const cash = `${fixture.prefix}-CASH`;
+  await openPricing(page, fixture.manager);
+  await expect(page).toHaveURL(/\/admin\/pricing$/);
+  const coupons = page.getByRole("region", { name: "Coupons" });
+  const rules = page.getByRole("region", { name: "Pricing rules" });
+  await expect(coupons.getByText("No coupons on this page.")).toBeVisible();
+
+  const couponEditor = async (code, discount, kind = "percentage") => {
+    await coupons.getByRole("button", { name: "Add coupon" }).focus();
+    await page.keyboard.press("Enter");
+    const editor = coupons.getByRole("form", { name: "Add coupon" });
+    await expect(editor.getByRole("heading")).toBeFocused();
+    await editor.getByLabel("Coupon code").fill(code.toLowerCase());
+    await editor.getByLabel("Discount type").selectOption(kind);
+    await editor.getByLabel("Discount value").fill(discount);
+    await editor.getByLabel("Total use limit").fill("1");
+    return editor;
+  };
+  let editor = await couponEditor(online, "101");
+  await editor.getByRole("button", { name: "Save coupon" }).click();
+  await expect(editor.getByText("A percentage discount must be 100% or less.")).toBeVisible();
+  await editor.getByLabel("Discount value").fill("100");
+  await editor.getByRole("button", { name: "Save coupon" }).click();
+  await expect(coupons.getByRole("status")).toHaveText("Coupon created.");
+  await expect(coupons.getByRole("listitem").filter({ hasText: online })).toContainText("Active");
+  await coupons.getByRole("button", { name: `Deactivate ${online}` }).click();
+  await expect(coupons.getByRole("button", { name: `Activate ${online}` })).toBeVisible();
+  await coupons.getByRole("button", { name: `Activate ${online}` }).click();
+  await expect(coupons.getByRole("button", { name: `Deactivate ${online}` })).toBeVisible();
+  editor = await couponEditor(cash, "100", "flat");
+  await editor.getByRole("button", { name: "Save coupon" }).click();
+  await coupons.getByRole("button", { name: `Edit ${cash}` }).click();
+  await coupons.getByLabel("Discount value").fill("150");
+  await coupons.getByRole("button", { name: "Save coupon" }).click();
+  await expect(coupons.getByRole("listitem").filter({ hasText: cash })).toContainText("150.00");
+
+  const addRule = async (name, priority) => {
+    await rules.getByRole("button", { name: "Add pricing rule" }).click();
+    const form = rules.getByRole("form", { name: "Add pricing rule" });
+    await form.getByLabel("Rule name").fill(name);
+    await form.getByLabel("Rule type").selectOption("court_modifier");
+    await form.getByLabel("Court", { exact: true }).selectOption({ label: fixture.courtName });
+    await form.getByLabel("Priority", { exact: false }).fill(priority);
+    await form.getByLabel("Adjustment value").fill("10");
+    await form.getByLabel("Saturday").check();
+    await form.getByLabel("Sunday").check();
+    await form.getByRole("button", { name: "Save pricing rule" }).click();
+    await expect(rules.getByRole("button", { name: `Edit ${name}` })).toBeVisible();
+  };
+  const firstRule = `${fixture.prefix} first`;
+  const secondRule = `${fixture.prefix} second`;
+  await addRule(firstRule, "10");
+  await addRule(secondRule, "0");
+  await rules.getByRole("button", { name: `Edit ${secondRule}` }).click();
+  await rules.getByLabel("Priority", { exact: false }).fill("20");
+  await rules.getByRole("button", { name: "Save pricing rule" }).click();
+  await expect(rules.getByRole("listitem").first()).toContainText(secondRule);
+  for (const name of [firstRule, secondRule]) {
+    await rules.getByRole("button", { name: `Deactivate ${name}` }).click();
+    await expect(rules.getByRole("button", { name: `Activate ${name}` })).toBeVisible();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.goto("/admin/bookings");
+  await page.getByRole("tab", { name: "Booking actions" }).click();
+  const walkIn = page.getByRole("form", { name: "Record walk-in" });
+  await walkIn.getByRole("button", { name: "Load slots" }).click();
+  await walkIn.getByRole("checkbox", { name: fixture.courtName }).check();
+  await walkIn.getByLabel("Start time").selectOption("13:00");
+  await walkIn.getByLabel("Player name").fill("Pricing Walk-In");
+  await walkIn.getByLabel("Player mobile number").fill(fixture.walkInPhone);
+  await walkIn.getByLabel("Promo code").fill(cash);
+  await walkIn.getByRole("button", { name: "Review cash total" }).click();
+  await expect(walkIn.getByRole("status")).toContainText(/Cash due.*350\.00/);
+  await walkIn.getByLabel("Cash received").fill("350");
+  await walkIn.getByRole("button", { name: "Record walk-in and cash" }).click();
+  await expect(page.getByText("Walk-in and cash payment recorded.")).toBeVisible();
+
+  const staff = await browser.newPage({ baseURL });
+  await openPricing(staff, fixture.staff);
+  await expect(staff).toHaveURL(/\/admin\/overview$/);
+  await expect(staff.getByRole("heading", { name: "Pricing Manager" })).toHaveCount(0);
+  await staff.close();
+
+  const guest = await browser.newPage({ baseURL });
+  const grid = `/venues/${fixture.slug}/book?date=${fixture.tomorrow}`;
+  const selectSlot = (time) => guest.getByRole("region", { name: new RegExp(fixture.courtName) }).getByRole("button", { name: new RegExp(`^${time}`, "i") }).click();
+  const apply = async (code) => {
+    await guest.getByLabel("Enter promo code").fill(code);
+    const applyButton = guest.getByRole("button", { name: "Apply", exact: true });
+    await applyButton.click();
+  };
+  await guest.goto(grid);
+  await selectSlot("11:00 AM");
+  await apply("NOT-VALID");
+  await expect(guest.getByRole("alert").filter({ hasText: "invalid or unavailable" })).toBeVisible();
+  await expect(guest.getByRole("button", { name: "Proceed to Pay" })).toBeDisabled();
+  await expect(guest.getByText("To pay", { exact: true })).toHaveCount(0);
+  await guest.getByRole("button", { name: "Remove promo code" }).click();
+  await expect(guest.getByRole("button", { name: "Proceed to Pay" })).toBeEnabled();
+  await apply(online);
+  await expect(guest.getByText(/shows estimated savings/)).toBeVisible();
+  await guest.getByRole("button", { name: "Proceed to Pay" }).click();
+  await guest.getByPlaceholder("98765 43210").fill(fixture.customerPhone);
+  await guest.getByRole("button", { name: /Send OTP/ }).click();
+  await guest.getByPlaceholder("123456").fill("123456");
+  await guest.getByRole("button", { name: "Verify OTP" }).click();
+  const dialog = guest.getByRole("dialog", { name: "Booking checkout" });
+  const waiver = dialog.getByRole("checkbox");
+  await waiver.focus();
+  await waiver.press("Space");
+  await expect(waiver).toBeChecked();
+  await dialog.getByRole("button", { name: "Confirm booking", exact: true }).click();
+  await expect(guest).toHaveURL(/\/booking\/[a-f0-9-]+$/);
+  await expect(guest.getByText(/Booking Confirmed/i).first()).toBeVisible();
+  await expect(guest.getByText("No payment required", { exact: true })).toBeVisible();
+  await guest.goto(grid);
+  await selectSlot("12:00 PM");
+  await apply(online);
+  await expect(guest.getByRole("alert").filter({ hasText: "usage limit" })).toBeVisible();
+  await expect(guest.getByText(`${online} applied.`, { exact: true })).toHaveCount(0);
+  await guest.close();
+});

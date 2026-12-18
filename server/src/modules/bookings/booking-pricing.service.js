@@ -4,6 +4,8 @@ import {
   roundMoney,
   timeToMinutes,
 } from './booking-time.js';
+import { MAX_PRICE } from '../venues/coupons.js';
+import { ConflictError } from '../../utils/api-error.js';
 
 const getAmount = (value) => Number(value?.toString?.() ?? value ?? 0);
 
@@ -119,6 +121,9 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
       const taxable = Math.max(0, subtotal - couponDiscount);
       const tax = roundMoney(taxable * taxRate);
       const total = roundMoney(taxable + tax);
+      if (![subtotal, tax, total].every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_PRICE)) {
+        throw new ConflictError('The selection price is outside the supported range', { code: 'PRICE_OUT_OF_RANGE' });
+      }
       const sessionStart = slotStartTimes[0];
       const sessionEnd = addMinutesToTime(slotStartTimes[slotStartTimes.length - 1], slotDurationMins);
 

@@ -32,6 +32,8 @@ Confirmed bookings follow the non-refundable policy. Facility-initiated cancella
 
 An automatic refund returns a capture that could not be applied to a booking, such as payment that settles after the hold expires. A venue administrator with an admin-password session and `issue_credits` can request or look up an exceptional refund for an eligible unapplied Razorpay capture. The POST requires a reason and UUID `Idempotency-Key`. It rejects applied captures, paid confirmed or completed bookings, and cash or wallet ledger entries. Customers have a read-only refund status for an expired hold and no request control. Refund ledger states are `queued`, `pending`, `processed`, and `failed`.
 
+An expired, disabled or exhausted coupon can also make a capture unapplied. Confirmation records the coupon rejection on the expired hold, releases slots, restores reserved credits, and queues the refund in one transaction. Checkout verification returns the coupon error even when a webhook processed the same capture first. Booking details continue to show refund progress. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
+
 The worker checks provider-side refundable balance and pending refunds. Retry of an ambiguous normal refund reuses the same receipt, request body, and `X-Refund-Idempotency` header. Razorpay `refund.processed` and `refund.failed` are independently reconciled, including provider-created refunds on linked payments. A definitive failure or exhausted work requires review before another request. [Normal Refund API](https://razorpay.com/docs/api/refunds/create-normal/) · [Refund events](https://razorpay.com/docs/webhooks/refunds/)
 
 ## Verification and operations

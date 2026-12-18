@@ -109,6 +109,12 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
 
               {receipt && (
                 <div className="bg-surface-soft/40 p-4 rounded-xl space-y-2 text-xs sm:text-sm">
+                  {booking.discountAmount > 0 && (
+                    <div className="flex items-center justify-between text-muted">
+                      <span>Promo discount</span>
+                      <span className="font-semibold text-emerald-400">−₹{booking.discountAmount}</span>
+                    </div>
+                  )}
                   {receipt.creditsApplied > 0 && (
                     <div className="flex items-center justify-between text-muted">
                       <span>Subtotal</span>

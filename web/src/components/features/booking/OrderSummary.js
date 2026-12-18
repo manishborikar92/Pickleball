@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Button, Card } from "@/components/shared";
 import { formatCurrency, getCheckoutBreakdown, summarizeCourtSlots } from "@/lib/bookingEngine";
 import { formatTime12Hour } from "@/lib/formatters";
@@ -15,7 +16,6 @@ import { Tag, Lock, ShieldCheck, CalendarDays, Wallet } from "lucide-react";
  * @param {Object}   props.quote               - Calculated price breakdown from booking engine
  * @param {number}   props.walletBalance       - Signed-in user's wallet credits (0 when anonymous)
  * @param {string}   props.couponCode          - Current promo code input value
- * @param {string}   props.couponMessage       - Feedback message after applying a promo code
  * @param {Function} props.onCouponCodeChange  - Handler for promo code input changes
  * @param {Function} props.onApplyCoupon       - Handler to apply the entered promo code
  * @param {Function} props.onCheckout          - Handler to initiate the checkout auth flow
@@ -27,11 +27,13 @@ export function OrderSummary({
   quote,
   walletBalance = 0,
   couponCode,
-  couponMessage,
+  couponFeedback,
+  quotePending,
   quoteError = "",
   canCheckout = hasSelection,
   onCouponCodeChange,
   onApplyCoupon,
+  onRemoveCoupon,
   onCheckout,
 }) {
   const breakdown = getCheckoutBreakdown(quote, walletBalance);
@@ -57,19 +59,21 @@ export function OrderSummary({
         {/* Promo code */}
         <CouponInput
           couponCode={couponCode}
-          couponMessage={couponMessage}
+          feedback={couponFeedback}
+          disabled={!hasSelection || quotePending}
           onChange={onCouponCodeChange}
           onApply={onApplyCoupon}
+          onRemove={onRemoveCoupon}
         />
 
         {quoteError && (
-          <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-200">
+          <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-200">
             {quoteError}
           </p>
         )}
 
         {/* Itemized total: subtotal → promo → tax → wallet → amount payable */}
-        <PaymentSummary breakdown={breakdown} />
+        {canCheckout && <PaymentSummary breakdown={breakdown} />}
 
         {/* CTA + trust signals */}
         <div className="flex flex-col gap-3">
@@ -79,7 +83,7 @@ export function OrderSummary({
             disabled={!canCheckout}
             className="w-full py-4 text-base font-bold shadow-md disabled:opacity-50"
           >
-            Proceed to Pay
+            {quotePending ? "Calculating price…" : "Proceed to Pay"}
           </Button>
           <div className="flex items-center justify-center gap-4 text-xs text-muted">
             <span className="flex items-center gap-1">
@@ -144,9 +148,11 @@ function BookingItems({ selectedCourtsData, selectedDate }) {
   );
 }
 
-function CouponInput({ couponCode, couponMessage, onChange, onApply }) {
+function CouponInput({ couponCode, feedback, disabled, onChange, onApply, onRemove }) {
+  const feedbackId = useId();
+  const invalid = feedback?.kind === "error";
   return (
-    <div className="border-t border-line/40 pt-5">
+    <form className="border-t border-line/40 pt-5" onSubmit={(event) => { event.preventDefault(); if (!disabled && couponCode.trim()) onApply(); }}>
       <div className="flex gap-2">
         <div className="relative flex-1">
           <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
@@ -156,23 +162,27 @@ function CouponInput({ couponCode, couponMessage, onChange, onApply }) {
             value={couponCode}
             onChange={(e) => onChange(e.target.value)}
             placeholder="Promo code"
+            maxLength={50}
             className="w-full rounded-lg border border-line bg-background py-3 pl-9 pr-4 text-[16px] shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             aria-label="Enter promo code"
+            aria-invalid={invalid && Boolean(couponCode)}
+            aria-describedby={feedback ? feedbackId : undefined}
           />
         </div>
         <Button
-          type="button"
-          onClick={onApply}
+          type="submit"
+          disabled={disabled || !couponCode.trim()}
           variant="secondary"
           className="shrink-0 rounded-lg px-5 font-bold"
         >
           Apply
         </Button>
       </div>
-      {couponMessage && (
-        <p className="mt-2 text-sm font-medium text-accent">{couponMessage}</p>
+      {feedback && (
+        <p id={feedbackId} role={invalid ? "alert" : "status"} className={`mt-2 text-sm font-medium ${invalid ? "text-danger" : "text-muted"}`}>{feedback.message}</p>
       )}
-    </div>
+      {couponCode && <Button type="button" variant="ghost" onClick={() => onRemove()}>Remove promo code</Button>}
+    </form>
   );
 }
 

@@ -78,6 +78,7 @@ We document major technology selections and designs through ADRs.
 | **ADR-012** | Booking State Persistence and Refresh Recovery Architecture | Approved | 2026-07-31 | [ADR-012 Booking State Persistence](adrs/ADR-012-booking-state-persistence.md) |
 | **ADR-013** | Admin account lifecycle and password-scoped admin sessions | Approved | 2026-12-12 | [ADR-013 Admin Account Lifecycle](adrs/ADR-013-admin-account-lifecycle.md) |
 | **ADR-014** | Calendar and reservation consistency | Approved | 2026-12-13 | [ADR-014 Calendar Consistency](adrs/ADR-014-admin-calendar-consistency.md) |
+| **ADR-015** | Venue pricing and coupon redemption | Approved | 2026-12-17 | [ADR-015 Pricing and Redemption](adrs/ADR-015-venue-pricing-and-coupon-redemption.md) |
 
 ---
 *For quick startup, see the root [README.md](../README.md).*

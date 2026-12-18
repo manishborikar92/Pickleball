@@ -1,5 +1,6 @@
 import { getPrisma } from '../../lib/prisma.js';
 import { occupyingStatuses } from './venue-calendar.js';
+import { pricingRuleOrder } from './pricing-rules.js';
 
 const serializeVenue = (venue) => ({
   id: venue.id,
@@ -126,10 +127,7 @@ export const createVenuesRepository = ({ prisma } = {}) => {
             venueId,
             isActive: true,
           },
-          orderBy: [
-            { priority: 'asc' },
-            { createdAt: 'asc' },
-          ],
+          orderBy: pricingRuleOrder,
         }),
       ];
       // Avoid overlapping queries on a single interactive transaction connection.

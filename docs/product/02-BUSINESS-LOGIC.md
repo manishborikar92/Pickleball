@@ -369,13 +369,13 @@ Each unit's price is stored as `booking_slots.unit_price` for display in receipt
 For each (court_id, slot_start_time) combination:
 
 1. **Base Price** — Fetch `base_prices.amount` for the court.
-2. **Time/Day Modifiers** — Query active `pricing_rules` of type `time_modifier`. Apply matching rules ordered by `priority` descending.
-3. **Court Modifiers** — Apply active `pricing_rules` of type `court_modifier`.
+2. **Applicable Modifiers** — Load active `pricing_rules`. Match slot weekday and venue-local start time, court scope, and the court environment where configured.
+3. **Rule Priority** — Apply matching `time_modifier`, `court_modifier`, and `flash_sale` adjustments in descending priority. Equal priorities use creation time, then rule ID. Each adjustment uses the running unit price.
 4. Store result as `unit_price` for this slot unit.
 
 After all units are priced:
 
-5. **Coupon Application** — If a valid coupon is provided, apply flat or percentage discount to the sum of all unit prices. One coupon per booking.
+5. **Coupon Application** — If a valid coupon is provided, apply its flat or percentage discount to the sum of all unit prices. One coupon per booking. Invalid or unusable codes return `COUPON_INVALID`. Exhausted total or per-phone limits return `COUPON_LIMIT_REACHED`.
 6. **Wallet Credits** — Deduct up to the user's available `wallet_credits` balance.
 7. **Tax** — Applied as a percentage on `(subtotal − coupon_discount)`. The default tax rate is 0.00 (configured via `BOOKING_TAX_RATE`), meaning no tax is charged by default unless configured.
 
@@ -383,9 +383,13 @@ After all units are priced:
 
 A lightweight `POST /bookings/price-preview` endpoint accepts the full selection (court IDs + slot times) and returns the complete price breakdown without creating any database hold. The frontend calls this to display live pricing as the user adjusts their selection. The quote from this endpoint is informational — the authoritative quote is generated again at hold time.
 
+Guests can see provisional coupon savings. A signed-in quote also checks the per-phone limit using the account’s phone. Walk-in quotes use the player’s phone when supplied.
+
 ### 4.4 Quote Validity
 
 The price quote is recalculated at hold time (Step 2 of the booking flow). The hold quote is locked into `bookings.total_amount` and used for the Razorpay order after applying wallet credits. The preview endpoint quote is advisory only.
+
+Holds consume no coupon capacity. Successful online confirmations and cash walk-ins recheck eligibility and record the redemption in their booking transaction. The live check uses current activation, validity dates, and limits. If a coupon fails this check after Razorpay has captured payment, the hold is released, reserved credits are restored, and the capture enters refund processing. Slot blocks have no coupon. A confirmed redemption counts toward lifetime limits even if the booking is later cancelled.
 
 ---
 
@@ -651,7 +655,7 @@ Calendar changes that would newly displace an in-progress or future customer ses
 
 ### 10.2 Pricing Management
 
-Admins can add, edit, deactivate, or reorder `pricing_rules` and `coupons` through the dashboard. Changes take effect on the next booking attempt (not retroactively for confirmed bookings).
+Admins with `edit_pricing` at the venue can add, edit, activate, or deactivate its coupons and pricing rules in the dashboard. Pricing rules are reordered by changing their numeric priority. Rule and discount value edits take effect on the next quote. Existing holds keep their quoted amounts subject to coupon eligibility at payment confirmation. Confirmed bookings retain their recorded amounts. Platform-wide coupons are provisioned through the operational CLI.
 
 ### 10.3 Basic Admin Reporting (Launch)
 

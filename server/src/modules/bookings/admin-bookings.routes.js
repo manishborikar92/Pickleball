@@ -4,6 +4,7 @@ import { validate } from '../../middleware/validate.middleware.js';
 import { asyncHandler, BadRequestError } from '../../utils/api-error.js';
 import { ApiResponse } from '../../utils/api-response.js';
 import { venueAdminParams } from '../venues/admin-calendar.validators.js';
+import { classifyCouponInput } from '../venues/coupons.js';
 import {
   adminAvailabilityQuery, adminBookingListQuery, adminRequestKey, createAdminBlockSchema,
   createWalkInSchema, walkInPreviewSchema,
@@ -42,12 +43,12 @@ export const createAdminBookingsRouter = ({
       res.json(ApiResponse.success(availability));
     }),
   );
-  router.post('/bookings/walk-in/price-preview', ...base, canWalkIn, validate(walkInPreviewSchema),
+  router.post('/bookings/walk-in/price-preview', ...base, canWalkIn, validate(walkInPreviewSchema, 'body', classifyCouponInput),
     asyncHandler(async (req, res) => {
       res.json(ApiResponse.success(await bookingsService.previewWalkIn({ ...req.validated.params, input: req.validated.body })));
     }),
   );
-  router.post('/bookings/walk-in', ...base, canWalkIn, validate(createWalkInSchema), create('walk_in'));
+  router.post('/bookings/walk-in', ...base, canWalkIn, validate(createWalkInSchema, 'body', classifyCouponInput), create('walk_in'));
   router.post('/bookings/block', ...base, canManage, validate(createAdminBlockSchema), create('admin_block'));
   return router;
 };

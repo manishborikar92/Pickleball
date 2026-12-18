@@ -16,6 +16,9 @@ import { createRequireVenuePermission } from '../middleware/authorize.middleware
 import { createAdminCalendarRepository } from '../modules/venues/admin-calendar.repository.js';
 import { createAdminCalendarService } from '../modules/venues/admin-calendar.service.js';
 import { createAdminCalendarRouter } from '../modules/venues/admin-calendar.routes.js';
+import { createAdminPricingRepository } from '../modules/venues/admin-pricing.repository.js';
+import { createAdminPricingService } from '../modules/venues/admin-pricing.service.js';
+import { createAdminPricingRouter } from '../modules/venues/admin-pricing.routes.js';
 import { createAdminBookingsRouter } from '../modules/bookings/admin-bookings.routes.js';
 
 export const createRouter = ({ config, startedAt, configureRoutes, authService: authorizationService, paymentsService } = {}) => {
@@ -39,8 +42,10 @@ export const createRouter = ({ config, startedAt, configureRoutes, authService: 
   // Create venue permission middleware factory for admin routes
   const requireVenuePermission = createRequireVenuePermission({ authorizationService });
   const adminCalendarService = createAdminCalendarService({ repository: createAdminCalendarRepository() });
+  const adminPricingService = createAdminPricingService({ repository: createAdminPricingRepository() });
 
   router.use('/admin/venues/:venueId', createAdminCalendarRouter({ service: adminCalendarService, requireVenuePermission }));
+  router.use('/admin/venues/:venueId', createAdminPricingRouter({ service: adminPricingService, requireVenuePermission }));
   router.use('/admin/venues/:venueId', createAdminBookingsRouter({ bookingsService, requireVenuePermission }));
   router.use('/admin/venues/:venueId', createRefundsRouter({ paymentsService }));
 

@@ -11,6 +11,7 @@ import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { normalizeIndianPhone } from '../auth/auth.utils.js';
 import logger from '../../utils/logger.js';
 import { toPaise } from '../payments/razorpay.js';
+import { couponError } from '../venues/coupons.js';
 
 const DEFAULT_HOLD_TTL_SECONDS = 10 * 60; // 10 minutes
 const DEFAULT_ACTIVE_HOLD_LIMIT = 2;
@@ -87,6 +88,7 @@ const serializeBooking = (booking) => ({
   credits_applied: Number(booking.creditsApplied || 0),
   expires_at: booking.expiresAt,
   waiver_accepted: booking.waiverAccepted,
+  ...(booking.couponRejectionCode ? { coupon_rejection_code: booking.couponRejectionCode } : {}),
   waiver_accepted_at: booking.waiverAcceptedAt,
   access_pin: booking.status === 'confirmed' ? booking.accessPin : null,
   slots: (booking.slots || []).map((slot) => ({
@@ -147,12 +149,11 @@ export const createBookingsService = ({
   if (!selectionService) throw new Error('selectionService is required');
   if (!pricingService) throw new Error('pricingService is required');
 
-  const buildValidatedQuote = async ({ input, kind = 'customer', tx, now = clock() }) => {
+  const buildValidatedQuote = async ({ input, kind = 'customer', tx, userId, phone, now = clock() }) => {
     const context = await repository.getHoldContext({
       venueId: input.venue_id,
       couponCode: input.coupon_code,
       tx,
-      now,
     });
 
     const availability = await availabilityService.getAvailability({
@@ -173,6 +174,9 @@ export const createBookingsService = ({
       now,
     });
 
+    const couponCheck = input.coupon_code && await repository.checkQuotedCoupon({
+      tx, coupon: context.coupon, venueId: input.venue_id, userId, phone, now,
+    });
     const quote = pricingService.buildQuote({
       courts: kind === 'admin_block' ? selection.courts.map(({ id, name }) => ({ id, name })) : selection.courts,
       slotDate: input.slot_date,
@@ -181,6 +185,8 @@ export const createBookingsService = ({
       pricingRules: kind === 'admin_block' ? [] : context.pricingRules || [],
       coupon: context.coupon,
     });
+    if (couponCheck && quote.price_breakdown.coupon_discount <= 0) throw couponError();
+    if (couponCheck) quote.coupon_check_pending = !couponCheck.phoneChecked;
 
     return {
       context,
@@ -206,8 +212,8 @@ export const createBookingsService = ({
   };
 
   return {
-    async pricePreview({ input }) {
-      const { quote } = await buildValidatedQuote({ input });
+    async pricePreview({ input, userId }) {
+      const { quote } = await buildValidatedQuote({ input, userId });
       return quote;
     },
 
@@ -246,7 +252,7 @@ export const createBookingsService = ({
           if (activeHoldCount >= activeHoldLimit) {
             throw new TooManyRequestsError('Active booking hold limit exceeded', { code: 'HOLD_LIMIT_EXCEEDED' });
           }
-          const { context, quote } = await buildValidatedQuote({ input, tx, now });
+          const { context, quote } = await buildValidatedQuote({ input, tx, userId, now });
           const data = reservationData({ input, quote, type: 'online', status: 'pending_payment', userId });
           slotUnits = data.slotUnits;
           const booking = await repository.createHold({
@@ -280,7 +286,9 @@ export const createBookingsService = ({
     },
 
     async previewWalkIn({ venueId, input }) {
-      const { quote, context } = await buildValidatedQuote({ input: { ...input, venue_id: venueId }, kind: 'walk_in' });
+      const phone = input.player_phone && normalizeIndianPhone(input.player_phone);
+      if (input.player_phone && !phone) throw new BadRequestError('Enter a valid Indian mobile number', { code: 'INVALID_PHONE' });
+      const { quote, context } = await buildValidatedQuote({ input: { ...input, venue_id: venueId }, kind: 'walk_in', phone });
       return { ...quote, currency: context.venue.currency };
     },
 
@@ -294,6 +302,7 @@ export const createBookingsService = ({
         slot_date: input.slot_date,
         slot_start_times: [...input.slot_start_times].sort(),
         notes: input.notes ?? input.reason ?? null,
+        ...(player && input.coupon_code ? { coupon_code: input.coupon_code } : {}),
         player,
         cash: player ? input.amount_paid : null,
       };
@@ -306,7 +315,7 @@ export const createBookingsService = ({
           const existing = await repository.findAdminRequest({ tx, ...identity });
           if (existing) return replayBookingRequest(existing, fingerprint);
           const now = clock();
-          const { context, quote } = await buildValidatedQuote({ input: normalized, kind, tx, now });
+          const { context, quote } = await buildValidatedQuote({ input: normalized, kind, phone: player?.phone, tx, now });
           if (player && Math.round(input.amount_paid * 100) !== Math.round(quote.price_breakdown.total * 100)) {
             throw new ConflictError('Cash received must match the current quote', {
               code: 'CASH_QUOTE_CHANGED', expected_amount: quote.price_breakdown.total, currency: context.venue.currency,
@@ -315,9 +324,10 @@ export const createBookingsService = ({
           const data = reservationData({ input: normalized, quote, type: kind, status: kind, userId: actorId });
           slotUnits = data.slotUnits;
           const booking = await repository.createAdminReservation({
-            tx, slotUnits, player, currency: context.venue.currency, now,
+            tx, slotUnits, player, currency: context.venue.currency, now, clock,
             booking: {
               ...data.booking, createdBy: actorId, requestKey,
+              ...(context.coupon ? { couponId: context.coupon.id } : {}),
               requestFingerprint: fingerprint, notes: normalized.notes,
             },
           });
@@ -349,6 +359,7 @@ export const createBookingsService = ({
         throw new NotFoundError('Booking not found');
       }
 
+      if (booking.couponRejectionCode) throw couponError(booking.couponRejectionCode);
       if (booking.status === 'confirmed' && booking.waiverAccepted) {
         return { waiver_accepted: true, waiver_accepted_at: booking.waiverAcceptedAt };
       }

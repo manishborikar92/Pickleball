@@ -77,6 +77,8 @@ The full suite includes PostgreSQL-backed tests. Set `DATABASE_URL` to a disposa
 
 Admin operations tests cover calendar changes, venue authorization, competing interval reservations, cash and outbox atomicity, and the legacy migration preflight. Use the generated Admin Operations Postman collection with a test admin session, venue and court IDs, venue-local date, and a fresh UUID for each new reservation.
 
+Pricing tests use the same disposable database. `admin-pricing.test.js` covers venue access, coupon and rule CRUD, and CLI parity. `coupon-redemption.test.js` checks wallet, cash and Razorpay confirmation, including racing confirmations and rollback. `coupon-redemption-migration.test.js` verifies a populated upgrade. In Postman, set `couponId` or `pricingRuleId` from the create response before exercising PATCH. Add the next eligible `coupon_code` to the booking or walk-in example to exercise redemption. Use the discounted walk-in quote as `amount_paid`.
+
 ### 4.2 Coverage
 To run tests with code coverage metrics:
 ```bash
@@ -90,7 +92,7 @@ npm run test:coverage
 Standalone maintenance and provisioning utilities live in `server/scripts/` and are run directly with Node (they load `.env` via the shared config, so run them from the `server/` directory).
 
 ### 5.1 Create a Promo Code
-Provisions a single `coupons` record, applying the same validation and business rules the platform enforces at checkout (code format, discount bounds, validity window). Codes are normalized to UPPERCASE and must be unique; duplicates and unknown venues are rejected with a clear message and a non-zero exit code.
+Provisions one coupon through the same creation service used by the venue pricing API. Codes are normalized to uppercase and must be unique. Duplicates and unknown venues are rejected with a clear message and a non-zero exit code. Omit `--venue` for a platform-wide coupon. Usage limits apply on booking confirmation.
 
 ```bash
 # Platform-wide 10% coupon

@@ -45,7 +45,7 @@ const buildBody = (operation) => {
   }
 
   const properties = jsonContent.schema?.properties || {};
-  const example = Object.fromEntries(
+  const example = jsonContent.example ?? Object.fromEntries(
     Object.entries(properties).map(([key, value]) => [key, value.example ?? '']),
   );
 
@@ -101,7 +101,7 @@ const buildRequest = ({ path, method, operation, apiPrefix = '' }) => {
       ] : []), ...headers],
       url: pathToUrl(path, apiPrefix, operation.parameters),
       ...(body ? { body } : {}),
-      ...(operation.security?.some((item) => item.bearerAuth) ? {
+      ...(operation.security?.length && operation.security.every((item) => item.bearerAuth) ? {
         auth: {
           type: 'bearer',
           bearer: [{ key: 'token', value: '{{accessToken}}', type: 'string' }],
@@ -180,6 +180,8 @@ export const createPostmanEnvironment = ({
     { key: 'courtId', value: '', type: 'default', enabled: true },
     { key: 'scheduleId', value: '', type: 'default', enabled: true },
     { key: 'exceptionId', value: '', type: 'default', enabled: true },
+    { key: 'couponId', value: '', type: 'default', enabled: true },
+    { key: 'pricingRuleId', value: '', type: 'default', enabled: true },
     { key: 'slotDate', value: '', type: 'default', enabled: true },
     { key: 'idempotencyKey', value: '', type: 'default', enabled: true },
     { key: 'adminPassword', value: '', type: 'secret', enabled: true },

@@ -832,10 +832,13 @@ export const createOpenApiSpec = ({ config } = {}) => {
         post: {
           tags: ['Bookings'],
           summary: 'Preview authoritative booking price',
+          description: 'With a coupon, optional bearer authentication checks the signed-in customer’s per-phone limit. A guest quote can return coupon_check_pending. Holding or confirming a booking revalidates eligibility.',
+          security: [{}, { bearerAuth: [] }],
           requestBody: {
             required: true,
             content: {
               'application/json': {
+                example: { venue_id: '{{venueId}}', court_ids: ['{{courtId}}'], slot_date: '{{slotDate}}', slot_start_times: ['11:00'] },
                 schema: {
                   type: 'object',
                   required: ['venue_id', 'court_ids', 'slot_date', 'slot_start_times'],
@@ -852,7 +855,8 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
           responses: {
             200: { description: 'Authoritative quote', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
-            400: { description: 'Invalid selection', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            400: { description: 'Invalid selection, COUPON_INVALID, or COUPON_LIMIT_REACHED', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            409: { description: 'Selection conflict or PRICE_OUT_OF_RANGE', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },
@@ -861,11 +865,12 @@ export const createOpenApiSpec = ({ config } = {}) => {
           tags: ['Bookings'],
           summary: 'Create an atomic pending booking hold',
           security: [{ bearerAuth: [] }],
-          parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', format: 'uuid' } }],
+          parameters: [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', format: 'uuid', example: '{{idempotencyKey}}' } }],
           requestBody: {
             required: true,
             content: {
               'application/json': {
+                example: { venue_id: '{{venueId}}', court_ids: ['{{courtId}}'], slot_date: '{{slotDate}}', slot_start_times: ['11:00'] },
                 schema: {
                   type: 'object',
                   required: ['venue_id', 'court_ids', 'slot_date', 'slot_start_times'],
@@ -882,6 +887,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
           responses: {
             201: { description: 'Hold created', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
+            400: { description: 'Invalid selection, COUPON_INVALID, or COUPON_LIMIT_REACHED', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             409: { description: 'Slot conflict', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             429: { description: 'Active hold limit exceeded', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
@@ -954,6 +960,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           responses: {
             200: { description: 'Payment initiated or booking confirmed by wallet', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
             202: { description: 'Order preparation or payment confirmation pending' },
+            400: { description: 'COUPON_INVALID or COUPON_LIMIT_REACHED', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             410: { description: 'Booking hold expired', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             422: { description: 'Waiver required', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
@@ -965,7 +972,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           summary: 'Get the current payment status for your booking',
           security: [{ bearerAuth: [] }],
           parameters: [{ name: 'paymentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
-          responses: { 200: { description: 'Current payment and booking statuses' }, 404: { description: 'Payment not found' } },
+          responses: { 200: { description: 'Current payment and booking statuses, with coupon_rejection_code when applicable' }, 404: { description: 'Payment not found' } },
         },
       },
       ['/payments/{paymentId}/verify']: {
@@ -984,7 +991,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           } } } },
           responses: {
             200: { description: 'Verified capture recorded' }, 202: { description: 'Awaiting captured payment' },
-            400: { description: 'Invalid checkout signature' }, 404: { description: 'Payment not found' },
+            400: { description: 'Invalid checkout signature, COUPON_INVALID, or COUPON_LIMIT_REACHED. A captured payment rejected for coupon eligibility enters refund processing.' }, 404: { description: 'Payment not found' },
           },
         },
       },

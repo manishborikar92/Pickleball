@@ -329,7 +329,8 @@ export function getPaymentReceiptDetails(booking) {
   }
 
   return {
-    paymentModeLabel: "Payment Method: UPI",
+    paymentModeLabel: totalAmount === 0 && Number(booking.discountAmount ?? booking.discount_amount) > 0
+      ? "No payment required" : "Payment Method: UPI",
     displayAmount: upiAmount,
     upiAmount,
     creditsApplied,

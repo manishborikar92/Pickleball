@@ -288,6 +288,8 @@ Dynamic pricing modifiers stored as JSONB for schema-free flexibility.
 
 **Pricing Rule JSONB Schema:**
 
+The venue pricing API accepts a paired local `start_time` and `end_time` with an exclusive end for slot matching. A `time_modifier` needs weekdays or a time window. A `court_modifier` can specify `indoor` or `outdoor`. A `flash_sale` needs a time window and a negative adjustment. `adjustment_type` accepts `flat` or `percentage`. The `value` is a signed, nonzero number with at most two decimal places. Percentage reductions are limited to 100%.
+
 ```json
 {
   "type": "time_modifier",
@@ -359,10 +361,12 @@ Default hourly rate per court.
 |---|---|---|
 | `id` | UUID | PK |
 | `coupon_id` | UUID | FK → coupons.id |
-| `booking_id` | UUID | FK → bookings.id |
+| `booking_id` | UUID | UNIQUE, FK → bookings.id |
 | `user_id` | UUID | FK → users.id |
 | `phone` | VARCHAR(20) | NOT NULL |
 | `used_at` | TIMESTAMPTZ | NOT NULL, default now() |
+
+The confirmation transaction records one usage per booking. The `(coupon_id, phone)` index supports total and per-phone checks. `phone` is the canonical player mobile number at redemption.
 
 ---
 
@@ -394,6 +398,7 @@ The parent transaction record. One booking covers a contiguous time session acro
 | `total_amount` | NUMERIC(10,2) | NOT NULL | Final amount charged |
 | `credits_applied` | NUMERIC(10,2) | NOT NULL, default 0.00 | |
 | `coupon_id` | UUID | FK → coupons.id | |
+| `coupon_rejection_code` | VARCHAR(32) | Nullable, CHECK allows a value only on `expired` bookings | `COUPON_INVALID` or `COUPON_LIMIT_REACHED` |
 | `expires_at` | TIMESTAMPTZ | | For pending_payment; NULL once confirmed |
 | `waiver_accepted` | BOOLEAN | NOT NULL, default false | |
 | `waiver_accepted_at` | TIMESTAMPTZ | | |
@@ -653,7 +658,8 @@ PostgreSQL notification outbox table. Scheduled notification records are created
 | `refunds` | (razorpay_refund_id), (request_key), (receipt) | Unique | Refund recovery and idempotency |
 | `payments`, `refunds`, `razorpay_webhook_events` | (next_attempt_at) | B-tree | Due reconciliation work |
 | `otp_requests` | (phone, created_at) | B-tree | Rate limiting |
-| `coupon_usages` | (coupon_id, phone) | B-tree | Per-phone usage check |
+| `coupon_usages` | (coupon_id, phone) | B-tree | Total and per-phone usage checks |
+| `coupon_usages` | (booking_id) | Unique | One redemption per booking |
 | `venue_user_roles` | (user_id, venue_id) | Unique | One role per user per venue |
 | `wallet_transactions` | (user_id, created_at) | B-tree | User transaction history |
 | `reward_mechanisms` | (venue_id, is_active, trigger_event) | B-tree | Fetch active mechanisms on booking confirmation |

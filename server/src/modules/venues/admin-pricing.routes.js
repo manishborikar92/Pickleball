@@ -1,0 +1,40 @@
+import { Router } from 'express';
+import Joi from 'joi';
+import { authenticate } from '../../middleware/authenticate.middleware.js';
+import { validate } from '../../middleware/validate.middleware.js';
+import { Permissions } from '../../shared/auth-constants.js';
+import { paginationQuerySchema } from '../../validators/common.validator.js';
+import { asyncHandler } from '../../utils/api-error.js';
+import { ApiResponse } from '../../utils/api-response.js';
+import { calendarItemParams, venueAdminParams } from './admin-calendar.validators.js';
+import { couponDefinitionSchema, couponPatchSchema } from './coupons.js';
+import { pricingRuleCreateSchema, pricingRulePatchSchema } from './pricing-rules.js';
+
+const pricingPage = paginationQuerySchema.keys({ page: Joi.number().integer().min(1).max(999999).default(1) })
+  .prefs({ stripUnknown: false });
+
+export const createAdminPricingRouter = ({ service, requireVenuePermission }) => {
+  const router = Router({ mergeParams: true });
+  const auth = authenticate();
+  const permission = requireVenuePermission({
+    permission: Permissions.EDIT_PRICING, venueResolver: (req) => req.validated.params.venueId,
+  });
+  const authorize = (params = venueAdminParams) => [auth, validate(params, 'params'), permission];
+
+  for (const [path, list, save, createSchema, patchSchema] of [
+    ['/coupons', service.listCoupons, service.saveCoupon, couponDefinitionSchema, couponPatchSchema],
+    ['/pricing-rules', service.listRules, service.saveRule, pricingRuleCreateSchema, pricingRulePatchSchema],
+  ]) {
+    const write = (status) => asyncHandler(async (req, res) => {
+      const result = await save({ ...req.validated.params, input: req.validated.body });
+      res.set('Cache-Control', 'no-store').status(status).json(ApiResponse.success(result));
+    });
+    router.get(path, ...authorize(), validate(pricingPage, 'query'), asyncHandler(async (req, res) => {
+      const { rows, pagination } = await list({ ...req.validated.params, query: req.validated.query });
+      res.set('Cache-Control', 'no-store').json(ApiResponse.paginated(rows, pagination));
+    }));
+    router.post(path, ...authorize(), validate(createSchema), write(201));
+    router.patch(`${path}/:id`, ...authorize(calendarItemParams), validate(patchSchema), write(200));
+  }
+  return router;
+};

@@ -1,5 +1,6 @@
 import Joi from 'joi';
 import { calendarDate, localTime, uuid } from '../../validators/common.validator.js';
+import { couponCode } from '../venues/coupons.js';
 
 const id = uuid.required();
 
@@ -12,7 +13,7 @@ export const bookingSelectionFields = {
 export const bookingSelectionSchema = Joi.object({
   venue_id: id,
   ...bookingSelectionFields,
-  coupon_code: Joi.string().trim().uppercase().pattern(/^[A-Z0-9_-]{3,50}$/).optional(),
+  coupon_code: couponCode,
 });
 
 export const bookingParamsSchema = Joi.object({

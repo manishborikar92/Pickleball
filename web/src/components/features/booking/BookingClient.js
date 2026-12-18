@@ -12,6 +12,7 @@ import { OrderSummary } from "./OrderSummary";
 import { SlotGrid } from "./SlotGrid";
 import { VenueHero } from "./VenueHero";
 import { useBookingSelection } from "@/hooks/useBookingSelection";
+import { couponErrorMessage, isCouponError } from "@/lib/couponFeedback";
 import { useCountdown } from "@/hooks/useCountdown";
 import { formatCountdown } from "@/lib/bookingEngine";
 import { openRazorpayCheckout } from "@/lib/services/razorpayCheckout";
@@ -356,6 +357,17 @@ export function BookingClient({
         return;
       }
 
+      if (result.kind === "error" && isCouponError(result.code)) {
+        commitRequest.current = null;
+        persistCommitRequest(venue.id, null);
+        clearPersistedHold(venue.id);
+        setHold(INITIAL_HOLD);
+        setAuth(INITIAL_AUTH);
+        selection.removeCoupon(couponErrorMessage(result.code));
+        selection.refreshAvailability();
+        return;
+      }
+
       // Wallet-only / already-confirmed — go straight to the unified status page.
       if (result.kind === "confirmed") {
         persistCommitRequest(venue.id, null);
@@ -401,7 +413,11 @@ export function BookingClient({
             onFailure: () => setCheckoutError("Payment failed. You can retry in Razorpay or close checkout."),
           });
           if (outcome.kind === "submitted") {
-            await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => {});
+            const verification = await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => null);
+            if (isCouponError(verification?.error?.code)) {
+              clearPersistedHold(venue.id);
+              selection.removeCoupon();
+            }
             window.location.assign(`/booking/${result.bookingId}`);
             return;
           }
@@ -498,11 +514,13 @@ export function BookingClient({
             quote={selection.quote}
             walletBalance={walletBalance}
             couponCode={selection.couponCode}
-            couponMessage={selection.couponMessage}
+            couponFeedback={selection.couponFeedback}
+            quotePending={selection.quotePending}
             quoteError={selection.quoteError || checkoutError}
             canCheckout={selection.canCheckout}
-            onCouponCodeChange={selection.setCouponCode}
+            onCouponCodeChange={selection.changeCouponCode}
             onApplyCoupon={selection.applyCoupon}
+            onRemoveCoupon={selection.removeCoupon}
             onCheckout={handleStartCheckout}
           />
         </aside>

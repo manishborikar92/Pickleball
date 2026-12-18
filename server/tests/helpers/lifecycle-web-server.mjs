@@ -22,6 +22,7 @@ const operationsAdmin = await operations.person('manager');
 const operationsCourt = await operations.court('Browser Operations Court', { withSchedule: false });
 const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.person('super_admin') : null;
 let lifecycleClockOffset = 0;
+let pricing;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
@@ -33,6 +34,30 @@ const fixture = await createAdminLifecycleFixture({
       courtId: operationsCourt.id, courtName: operationsCourt.name, today: operations.today,
       tomorrow: dateOffset(operations.today, 1), playerPhone: operations.newPhone(),
     }));
+    router.get('/__test/pricing', async (_req, res) => {
+      const operationsFixture = await createAdminOperationsFixture({ app: fixture.app, primaryVenue: true });
+      const manager = await operationsFixture.person('manager');
+      const staff = await operationsFixture.person('staff');
+      const customer = await operationsFixture.person(null, 'customer_otp');
+      const court = await operationsFixture.court('Browser Pricing Court');
+      const prefix = `UI-${randomUUID().slice(0, 8).toUpperCase()}`;
+      pricing = { operationsFixture, prefix };
+      return res.json({ manager: { token: manager.token, role: 'manager' }, staff: { token: staff.token, role: 'staff' },
+        customerPhone: customer.user.phone.slice(3), walkInPhone: operationsFixture.newPhone(),
+        venueId: operationsFixture.venue.id, slug: operationsFixture.venue.slug, courtName: court.name,
+        tomorrow: dateOffset(operationsFixture.today, 1), prefix,
+      });
+    });
+    router.post('/__test/pricing/cleanup', async (_req, res) => {
+      if (pricing) {
+        const { operationsFixture: scope, prefix } = pricing;
+        await scope.prisma.pricingRule.deleteMany({ where: { venueId: scope.venue.id, name: { startsWith: prefix } } });
+        await scope.cleanUp();
+        await scope.prisma.coupon.deleteMany({ where: { venueId: scope.venue.id, code: { startsWith: prefix } } });
+        pricing = null;
+      }
+      return res.sendStatus(204);
+    });
     if (auditRoot) {
       const roles = ['manager', 'staff'];
       const auditEmails = Object.fromEntries(roles.map((role) => [role, email(`desktop-audit-${role}`)]));

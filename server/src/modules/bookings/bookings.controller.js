@@ -10,8 +10,10 @@ const requestContext = (req) => ({
 
 export const createBookingsController = ({ bookingsService, paymentsService }) => ({
   pricePreview: asyncHandler(async (req, res) => {
+    if (req.validated.body.coupon_code) res.set('Cache-Control', 'no-store');
     const result = await bookingsService.pricePreview({
       input: req.validated.body,
+      ...(req.auth?.subject ? { userId: req.auth.subject } : {}),
       requestContext: requestContext(req),
     });
     res.json(ApiResponse.success(result, 'Price preview calculated'));

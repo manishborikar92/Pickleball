@@ -2,6 +2,7 @@ import { Card, Button } from "@/components/shared";
 import { ShieldAlert, LogIn, Calendar, Lock, AlertTriangle, ArrowRight } from "lucide-react";
 import { VENUE } from "@/config/venue.config";
 import { getLatestPayment } from "@/lib/bookingEngine";
+import { couponErrorMessage } from "@/lib/couponFeedback";
 
 /**
  * Presentational component for various booking error/exception views.
@@ -64,10 +65,12 @@ export function BookingErrorView({ type, booking, redirectBookingId, message }) 
   if (type === "expired") {
     const payment = getLatestPayment(booking);
     const refunds = payment?.refunds || [];
+    const couponRejected = booking?.couponRejectionCode;
+    const refundLead = couponRejected ? "The payment could not be applied to this booking." : "Your payment arrived after the hold expired.";
     const refundMessage = refunds.some((refund) => ["queued", "pending"].includes(refund.status))
-      ? "Your payment arrived after the hold expired. A refund is being processed."
+      ? `${refundLead} A refund is being processed.`
       : refunds.some((refund) => refund.status === "failed")
-        ? "Your payment arrived after the hold expired. Please contact support about your refund."
+        ? `${refundLead} Please contact support about your refund.`
         : payment?.amountRefunded > 0 ? "A refund has been processed for this payment." : "";
     return (
       <div className="flex items-center justify-center px-4 py-16 sm:py-24 w-full">
@@ -75,9 +78,9 @@ export function BookingErrorView({ type, booking, redirectBookingId, message }) 
           <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-amber-500/10 text-amber-500">
             <Calendar className="h-10 w-10" />
           </div>
-          <h1 className="mb-2 text-2xl font-bold text-foreground">Slot Hold Expired</h1>
+          <h1 className="mb-2 text-2xl font-bold text-foreground">{couponRejected ? "Promo Code Unavailable" : "Slot Hold Expired"}</h1>
           <p className="mb-6 text-muted text-sm leading-relaxed">
-            The 10-minute hold window for these courts has expired. The slots have been released for other players.
+            {couponRejected ? couponErrorMessage(couponRejected) : "The 10-minute hold window for these courts has expired."} The slots have been released for other players.
           </p>
           {refundMessage && <p className="mb-6 text-sm text-muted" role="status">{refundMessage}</p>}
           <Button href={retryUrl} className="w-full justify-center">

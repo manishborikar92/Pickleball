@@ -13,7 +13,7 @@ export const withVenueCalendarLock = async ({ db, venueId, edit = false }, work)
         `;
         if (!venue) throw new NotFoundError('Venue not found');
         return work(tx, venue);
-      });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
       const retryable = error.code === 'P2034' || ['40001', '40P01'].includes(error.meta?.code);
       if (!retryable) throw error;

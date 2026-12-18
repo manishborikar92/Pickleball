@@ -6,6 +6,298 @@
   },
   "item": [
     {
+      "name": "List venue coupons",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/coupons",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "coupons"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create a venue coupon",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/coupons",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "coupons"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"FIRST10\",\n  \"discount_type\": \"percentage\",\n  \"discount_value\": 10,\n  \"max_uses_total\": 100,\n  \"max_uses_per_phone\": 1,\n  \"valid_from\": \"2027-01-01T00:00:00Z\",\n  \"valid_until\": \"2027-06-01T00:00:00Z\",\n  \"is_active\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Edit or change activation of a venue coupon",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/coupons/:id",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "coupons",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{couponId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"FIRST10\",\n  \"discount_type\": \"percentage\",\n  \"discount_value\": 10,\n  \"max_uses_total\": 100,\n  \"max_uses_per_phone\": 1,\n  \"valid_from\": \"2027-01-01T00:00:00Z\",\n  \"valid_until\": \"2027-06-01T00:00:00Z\",\n  \"is_active\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List venue pricing rules",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/pricing-rules",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "pricing-rules"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create a venue pricing rule",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/pricing-rules",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "pricing-rules"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Weekend evenings\",\n  \"court_id\": \"{{courtId}}\",\n  \"rule\": {\n    \"type\": \"time_modifier\",\n    \"days\": [\n      \"Saturday\",\n      \"Sunday\"\n    ],\n    \"start_time\": \"18:00\",\n    \"end_time\": \"22:00\",\n    \"adjustment_type\": \"percentage\",\n    \"value\": 20\n  },\n  \"priority\": 10,\n  \"is_active\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Edit, reorder, or change activation of a pricing rule",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/pricing-rules/:id",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "pricing-rules",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{pricingRuleId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Weekend evenings\",\n  \"court_id\": \"{{courtId}}\",\n  \"rule\": {\n    \"type\": \"time_modifier\",\n    \"days\": [\n      \"Saturday\",\n      \"Sunday\"\n    ],\n    \"start_time\": \"18:00\",\n    \"end_time\": \"22:00\",\n    \"adjustment_type\": \"percentage\",\n    \"value\": 20\n  },\n  \"priority\": 10,\n  \"is_active\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List operating hours",
       "request": {
         "method": "GET",
@@ -517,7 +809,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"court_ids\": [\n    \"{{courtId}}\"\n  ],\n  \"slot_date\": \"{{slotDate}}\",\n  \"slot_start_times\": [\n    \"11:00\"\n  ],\n  \"player_name\": \"Raj Kumar\",\n  \"player_phone\": \"+919876543210\",\n  \"payment_method\": \"cash\",\n  \"amount_paid\": 500,\n  \"notes\": \"Front desk\"\n}",
+          "raw": "{\n  \"court_ids\": [\n    \"{{courtId}}\"\n  ],\n  \"slot_date\": \"{{slotDate}}\",\n  \"slot_start_times\": [\n    \"11:00\"\n  ],\n  \"player_name\": \"Raj Kumar\",\n  \"player_phone\": \"+919876543210\",\n  \"payment_method\": \"cash\",\n  \"amount_paid\": 500\n}",
           "options": {
             "raw": {
               "language": "json"

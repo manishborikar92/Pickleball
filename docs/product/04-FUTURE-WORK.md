@@ -30,8 +30,6 @@
 
 ## Required Future Codebase Updates
 
-- Admin coupon management CRUD API and frontend panel (`/admin/pricing`).
-- Admin dynamic pricing rules CRUD API and frontend panel.
 - Production observability upgrades: structured log sink, uptime checks, error monitoring, audit events, and security alerts.
 - CI/CD workflow that runs Prisma validation, migrations in deploy mode, backend tests, frontend lint/tests/build, Postman generation, and OpenAPI artifact publishing.
 

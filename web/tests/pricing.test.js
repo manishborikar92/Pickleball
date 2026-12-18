@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { couponQuoteFeedback, isCouponError } from "../src/lib/couponFeedback.js";
+import { pricingDateTimeToIso, pricingLocalDateTime } from "../src/lib/pricingDates.js";
+import { adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema } from "../src/lib/schemas/admin-pricing.js";
+import { normalizePricePreviewResponse } from "../src/lib/normalizers.js";
+import { getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
+
+test("coupon feedback requires positive savings and distinguishes provisional and accepted quotes", () => {
+  assert.equal(couponQuoteFeedback("FIRST10", { discountAmount: 0 }).kind, "error");
+  assert.equal(couponQuoteFeedback("FIRST10", { discountAmount: 10, couponCheckPending: true }).kind, "pending");
+  assert.equal(couponQuoteFeedback("FIRST10", { discountAmount: 10 }).message, "FIRST10 applied.");
+  assert.equal(isCouponError("COUPON_LIMIT_REACHED"), true);
+  assert.equal(isCouponError("SLOT_NOT_AVAILABLE"), false);
+  assert.equal(normalizePricePreviewResponse({ coupon_check_pending: true, price_breakdown: { coupon_discount: 30 } }).couponCheckPending, true);
+});
+
+test("venue date editing uses the venue zone and rejects an ambiguous or missing local time", () => {
+  assert.equal(pricingLocalDateTime("2027-01-01T04:15:00Z", "Asia/Kolkata"), "2027-01-01T09:45");
+  assert.equal(pricingDateTimeToIso("2027-01-01T09:45", "Asia/Kolkata"), "2027-01-01T04:15:00.000Z");
+  assert.equal(pricingDateTimeToIso("2027-01-01T09:45", "Asia/Kolkata", "2027-01-01T04:15:23.100Z"), "2027-01-01T04:15:23.100Z");
+  assert.equal(pricingDateTimeToIso("2026-11-01T01:30", "America/New_York"), null);
+  assert.equal(pricingDateTimeToIso("2026-03-08T02:30", "America/New_York"), null);
+});
+
+test("a fully discounted online booking reports that no payment was required", () => {
+  const receipt = getPaymentReceiptDetails({ totalAmount: 0, discountAmount: 500, payments: [{ gateway: "wallet", amount: 0, status: "success" }] });
+  assert.equal(receipt.paymentModeLabel, "No payment required");
+  assert.equal(receipt.displayAmount, 0);
+  assert.equal(receipt.isWalletOnly, false);
+});
+
+test("pricing actions validate definitions and support small activation and priority patches", () => {
+  const coupon = { code: " first10 ", discount_type: "percentage", discount_value: 10, max_uses_total: null,
+    max_uses_per_phone: 1, valid_from: null, valid_until: null, is_active: true };
+  assert.equal(adminCouponCreateSchema.parse(coupon).code, "FIRST10");
+  assert.equal(adminCouponCreateSchema.safeParse({ ...coupon, discount_value: 101 }).success, false);
+  assert.equal(adminCouponPatchSchema.safeParse({ is_active: false }).success, true);
+  assert.equal(adminCouponPatchSchema.safeParse({}).success, false);
+  const rule = { name: "Lunch flash sale", court_id: null, priority: 10, is_active: true, rule: {
+    type: "flash_sale", start_time: "12:00", end_time: "13:00", adjustment_type: "percentage", value: -50,
+  } };
+  assert.equal(adminRuleCreateSchema.safeParse(rule).success, true);
+  assert.equal(adminRuleCreateSchema.safeParse({ ...rule, rule: { ...rule.rule, end_time: "10:00" } }).success, false);
+  assert.equal(adminRulePatchSchema.safeParse({ priority: 32767 }).success, true);
+  assert.equal(adminRulePatchSchema.safeParse({ priority: 32768 }).success, false);
+});

@@ -21,6 +21,7 @@ const selection = {
   slot_date: date,
   slot_start_times: { type: 'array', minItems: 1, maxItems: 12, uniqueItems: true, items: time(), example: ['11:00'] },
 };
+const walkInSelectionExample = { court_ids: ['{{courtId}}'], slot_date: '{{slotDate}}', slot_start_times: ['11:00'] };
 const schedule = {
   day_of_week: { type: 'array', minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 6 }, example: [0, 1, 2, 3, 4, 5, 6] },
   open_time: time('07:00'), close_time: time('23:59'),
@@ -35,19 +36,51 @@ const exception = {
 };
 const walkIn = {
   ...selection,
+  coupon_code: { type: 'string', minLength: 3, maxLength: 50, example: 'FIRST10' },
   player_name: { type: 'string', minLength: 2, maxLength: 100, example: 'Raj Kumar' },
   player_phone: { type: 'string', example: '+919876543210' },
   payment_method: { type: 'string', enum: ['cash'], example: 'cash' },
   amount_paid: { type: 'number', minimum: 0, maximum: 99999999.99, example: 500 },
   notes: { type: 'string', maxLength: 500, example: 'Front desk' },
 };
+const coupon = {
+  code: { type: 'string', minLength: 3, maxLength: 50, pattern: '^[A-Za-z0-9_-]+$', example: 'FIRST10' },
+  discount_type: { type: 'string', enum: ['flat', 'percentage'], example: 'percentage' },
+  discount_value: { type: 'number', minimum: 0.01, maximum: 99999999.99, example: 10 },
+  max_uses_total: { type: 'integer', nullable: true, minimum: 1, maximum: 2147483647, example: 100 },
+  max_uses_per_phone: { type: 'integer', minimum: 1, maximum: 32767, default: 1, example: 1 },
+  valid_from: { type: 'string', format: 'date-time', nullable: true, example: '2027-01-01T00:00:00Z' },
+  valid_until: { type: 'string', format: 'date-time', nullable: true, example: '2027-06-01T00:00:00Z' },
+  is_active: { type: 'boolean', default: true, example: true },
+};
+const modifier = {
+  type: 'object', additionalProperties: false, required: ['type', 'adjustment_type', 'value'],
+  properties: {
+    type: { type: 'string', enum: ['time_modifier', 'court_modifier', 'flash_sale'] },
+    days: { type: 'array', minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'string', enum: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] } },
+    start_time: time('09:00'), end_time: { type: 'string', example: '10:00', description: 'Venue-local HH:mm or 24:00. Supply both times in increasing order.' },
+    environment: { type: 'string', enum: ['indoor', 'outdoor'], description: 'Court modifiers only.' },
+    adjustment_type: { type: 'string', enum: ['flat', 'percentage'] },
+    value: { type: 'number', description: 'Signed, nonzero adjustment. Percentage reductions are limited to 100%.' },
+  },
+  example: { type: 'time_modifier', days: ['Saturday', 'Sunday'], start_time: '18:00', end_time: '22:00', adjustment_type: 'percentage', value: 20 },
+};
+const pricingRule = {
+  name: { type: 'string', maxLength: 255, example: 'Weekend evenings' },
+  court_id: { ...uuid('{{courtId}}'), nullable: true },
+  rule: modifier,
+  priority: { type: 'integer', minimum: -32768, maximum: 32767, default: 0, example: 10 },
+  is_active: { type: 'boolean', default: true, example: true },
+};
+const editPricing = 'edit_pricing';
+const couponErrors = 'Invalid input, COUPON_INVALID, or COUPON_LIMIT_REACHED';
 
 const responses = {
   400: 'Invalid input', 401: 'Authentication required', 403: 'Admin venue permission required',
   404: 'Resource unavailable at the specified venue', 409: 'Calendar, booking, quote, or idempotency conflict',
 };
 
-const operation = ({ summary, permission, parameters = [], properties, required, statuses, detail }) => ({
+const operation = ({ summary, permission, parameters = [], properties, required, statuses, detail, bodyExample }) => ({
   tags: ['Admin Operations'],
   summary,
   description: `Requires an admin password session and the venue permission ${permission}.${detail ? ` ${detail}` : ''}`,
@@ -56,10 +89,13 @@ const operation = ({ summary, permission, parameters = [], properties, required,
   ...(properties ? {
     requestBody: {
       required: true,
-      content: { 'application/json': { schema: {
-        type: 'object', additionalProperties: false, properties,
-        ...(required ? { required } : { minProperties: 1 }),
-      } } },
+      content: { 'application/json': {
+        ...(bodyExample ? { example: bodyExample } : {}),
+        schema: {
+          type: 'object', additionalProperties: false, properties,
+          ...(required ? { required } : { minProperties: 1 }),
+        },
+      } },
     },
   } : {}),
   responses: Object.fromEntries(Object.entries({ ...responses, ...statuses }).map(([status, description]) => [
@@ -72,6 +108,24 @@ const operation = ({ summary, permission, parameters = [], properties, required,
 });
 
 export const adminOperationsPaths = {
+  [`${root}/coupons`]: {
+    get: operation({ summary: 'List venue coupons', permission: editPricing, parameters: pagination.slice(0, 2), statuses: { 200: 'Paginated active and inactive venue-owned coupons' } }),
+    post: operation({ summary: 'Create a venue coupon', permission: editPricing, properties: coupon, required: ['code', 'discount_type', 'discount_value'],
+      statuses: { 201: 'Created coupon', 409: 'DUPLICATE_COUPON' }, detail: 'Codes are normalized to uppercase and unique across venues. Percentage discounts are at most 100%.' }),
+  },
+  [`${root}/coupons/{id}`]: {
+    patch: operation({ summary: 'Edit or change activation of a venue coupon', permission: editPricing, parameters: [item('couponId')], properties: coupon,
+      statuses: { 200: 'Updated coupon', 409: 'DUPLICATE_COUPON' } }),
+  },
+  [`${root}/pricing-rules`]: {
+    get: operation({ summary: 'List venue pricing rules', permission: editPricing, parameters: pagination.slice(0, 2), statuses: { 200: 'Paginated active and inactive rules in descending priority order' } }),
+    post: operation({ summary: 'Create a venue pricing rule', permission: editPricing, properties: pricingRule, required: ['name', 'rule'],
+      statuses: { 201: 'Created pricing rule' }, detail: 'A time modifier requires weekdays or a time window. A flash sale requires a time window and a negative adjustment.' }),
+  },
+  [`${root}/pricing-rules/{id}`]: {
+    patch: operation({ summary: 'Edit, reorder, or change activation of a pricing rule', permission: editPricing, parameters: [item('pricingRuleId')], properties: pricingRule,
+      statuses: { 200: 'Updated rule' }, detail: 'Higher priorities run first. A supplied rule replaces its JSON definition as a whole.' }),
+  },
   [`${root}/schedules`]: {
     get: operation({ summary: 'List operating hours', permission: 'edit_schedule', statuses: { 200: 'Venue calendar metadata and templates' } }),
     post: operation({
@@ -113,14 +167,16 @@ export const adminOperationsPaths = {
   },
   [`${root}/bookings/walk-in/price-preview`]: {
     post: operation({
-      summary: 'Quote a walk-in', permission: 'walk_in_entry', properties: selection,
-      required: Object.keys(selection), statuses: { 200: 'Server quote and currency' },
+      summary: 'Quote a walk-in', permission: 'walk_in_entry', properties: { ...selection, coupon_code: walkIn.coupon_code, player_phone: walkIn.player_phone },
+      required: Object.keys(selection), statuses: { 200: 'Server quote and currency', 400: couponErrors },
+      bodyExample: walkInSelectionExample, detail: 'To quote a coupon, add coupon_code and the player_phone for a per-phone eligibility check.',
     }),
   },
   [`${root}/bookings/walk-in`]: {
     post: operation({
       summary: 'Record a walk-in and cash payment', permission: 'walk_in_entry', parameters: [keyHeader], properties: walkIn,
-      required: Object.keys(walkIn).filter((key) => key !== 'notes'), statuses: { 200: 'Existing matching booking', 201: 'Recorded walk-in' },
+      required: Object.keys(walkIn).filter((key) => !['notes', 'coupon_code'].includes(key)), statuses: { 200: 'Existing matching booking', 201: 'Recorded walk-in', 400: couponErrors },
+      bodyExample: { ...walkInSelectionExample, player_name: 'Raj Kumar', player_phone: '+919876543210', payment_method: 'cash', amount_paid: 500 },
     }),
   },
   [`${root}/bookings/block`]: {

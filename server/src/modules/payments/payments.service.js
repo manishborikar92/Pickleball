@@ -2,6 +2,7 @@ import { AppError, ConflictError, NotFoundError, PermissionDeniedError } from '.
 import { Permissions } from '../../shared/auth-constants.js';
 import logger from '../../utils/logger.js';
 import { RazorpayError, toPaise, verifyCheckoutSignature } from './razorpay.js';
+import { couponError } from '../venues/coupons.js';
 
 const minute = 60000;
 const retryWindow = 6 * 24 * 60 * minute;
@@ -53,6 +54,7 @@ function statusView(payment, booking = payment.booking) {
     payment_id: payment.id, booking_id: booking.id, booking_status: booking.status,
     payment_status: payment.status, last_attempt_failed: payment.status === 'initiated' && Boolean(payment.lastFailureAt),
     amount_minor: toPaise(payment.amount), currency: payment.currency,
+    ...(booking.couponRejectionCode ? { coupon_rejection_code: booking.couponRejectionCode } : {}),
     refunds: refunds.map((refund) => ({ status: refund.status, amount_minor: toPaise(refund.amount) })),
   };
 }
@@ -306,6 +308,7 @@ export const createPaymentsService = ({
   return {
     async initiatePayment({ bookingId, userId, input = {} }) {
       const reserved = await bookingRepository.reservePayment({ bookingId, userId, useWalletCredits: input.use_wallet_credits, clock });
+      if (reserved.kind === 'coupon_rejected') throw couponError(reserved.code);
       if (reserved.kind === 'expired') throw new AppError('Booking hold has expired', 410, { code: 'BOOKING_EXPIRED' });
       let booking = reserved.booking;
       let payment = reserved.payment;
@@ -330,6 +333,7 @@ export const createPaymentsService = ({
       booking = payment.booking;
       const base = { ...statusView(payment), expires_at: booking.expiresAt,
         credits_applied: Number(booking.creditsApplied), total_amount: Number(booking.totalAmount) };
+      if (booking.couponRejectionCode) throw couponError(booking.couponRejectionCode);
       if (['confirmed', 'completed'].includes(booking.status) && payment.appliedAt) return { ...base, type: 'already_confirmed' };
       if (booking.status === 'expired' || booking.expiresAt <= clock()) {
         throw new AppError('Booking hold has expired', 410, { code: 'BOOKING_EXPIRED' });
@@ -349,6 +353,7 @@ export const createPaymentsService = ({
         throw new AppError('Invalid checkout signature', 400, { code: 'INVALID_PAYMENT_SIGNATURE' });
       }
       if (payment.status === 'success' && payment.razorpayPaymentId !== input.razorpay_payment_id) throw mismatch();
+      if (payment.status === 'success' && payment.booking.couponRejectionCode) throw couponError(payment.booking.couponRejectionCode);
       try {
         const observed = await razorpay.fetchPayment(input.razorpay_payment_id);
         if (observed?.id !== input.razorpay_payment_id) throw mismatch();
@@ -357,7 +362,9 @@ export const createPaymentsService = ({
         if (!(error instanceof RazorpayError) || !error.retryable) throw error;
         logIssue('verify_payment', id, error);
       }
-      return statusView(ownPayment(await repository.findOwnedPayment({ id, userId })));
+      const current = ownPayment(await repository.findOwnedPayment({ id, userId }));
+      if (current.booking.couponRejectionCode) throw couponError(current.booking.couponRejectionCode);
+      return statusView(current);
     },
 
     async getPaymentStatus({ id, userId }) {

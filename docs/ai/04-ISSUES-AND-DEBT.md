@@ -53,7 +53,7 @@ Our QA gating requires all tests to pass prior to merging.
 
 ## 3. Planned Refactoring Actions
 
-- **Calendar ownership**: The Venues module owns hours and exceptions. The Bookings module owns customer holds, walk-ins and administrative booking blocks.
+- **Venue ownership**: The Venues module owns hours, exceptions and venue pricing definitions. The Bookings module owns customer holds, walk-ins, administrative booking blocks and coupon redemption at confirmation.
 - **Unified OTP Mock Testing**: The frontend handles OTP prompts in both a booking AuthModal bottom-sheet and a standalone `/login` page. Shared verification components should be tested using unified end-to-end integration tests (Cypress/Playwright) once added to the repository.
 
 ---
@@ -73,6 +73,6 @@ As development progresses, we record architectural compromises to ensure they ar
 - **Remediation Plan**: Multi-instance scaling will require migrating the grace period cache from local in-memory stores to a shared Redis cluster.
 
 ### 4.3 No Release-Hold Endpoint (Holds Only Time Out)
-- **Compromise**: ADR-004 deliberately provides no endpoint to release a booking hold — a `pending_payment` booking only lapses via its 10-minute TTL (sweeper job + lazy on-read expiry). The web checkout is designed around this: nothing is reserved until the final Confirm & Pay click (commit-on-confirm), and an abandoned post-commit payment is offered for resume rather than released.
+- **Compromise**: ADR-004 deliberately provides no customer endpoint to release a booking hold. Abandoned holds expire after the 10-minute TTL. A terminal coupon rejection releases the hold through the payment flow described in ADR-015.
 - **Debt Impact**: A user who commits and then abandons payment keeps the slots locked for other customers until the TTL lapses, and the abandoned hold counts toward the 2-active-holds-per-user velocity cap (`HOLD_LIMIT_EXCEEDED` on a third commit within the window). Both effects are bounded at 10 minutes.
 - **Remediation Plan**: If abandoned-hold contention becomes measurable, add an owner-scoped `POST /bookings/:bookingId/release` (idempotent; only from `pending_payment`, reusing `repository.expireBooking`) and call it from the web client when the user explicitly discards a committed checkout.

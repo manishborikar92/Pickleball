@@ -64,6 +64,7 @@ When a customer attempts to secure a court booking, the system coordinates avail
 2. **Atomic Hold Acquisition**: When slots are requested, the Express backend writes booking slot instances in a single database transaction. Concurrency safety is enforced by a PostgreSQL partial unique index:
    `CREATE UNIQUE INDEX "booking_slots_no_double_book" ON "booking_slots" ("court_id", "slot_date", "slot_start_time") WHERE "status" IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block');`
    The GiST exclusion constraint also rejects different-start overlaps. Reservation writes verify the current calendar under a shared venue lock, while calendar edits take the conflicting lock. See [ADR-014](../adrs/ADR-014-admin-calendar-consistency.md).
+   Coupon redemption uses a separate coupon row lock during confirmation. Usage records, booking state, and related payment and outbox entries commit together. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
    If any slot is already locked in an active state, the transaction fails, and the system reports the conflicting units. If free, a temporary hold is written (status `pending_payment` with a 10-minute TTL).
 3. **Session Verification**: The Next.js proxy checks cookie presence, refreshes an expired access token proactively at the edge, and redirects unauthenticated users; `lib/dal/httpClient.js` additionally refreshes on a 401 for authenticated Server Action calls. If the user is not logged in during checkout, the client opens the bottom-sheet AuthModal.
 

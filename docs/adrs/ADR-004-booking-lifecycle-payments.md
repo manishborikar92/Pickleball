@@ -28,6 +28,8 @@ The API uses the Razorpay REST endpoints and initiates one order per booking fro
 
 A durable webhook event record and a shared capture transaction support repeat delivery and reconciliation. The booking lock protects the transition to confirmed, which also generates the access PIN, issues rewards, and schedules notifications. Expired holds release reserved credits and any later unapplied capture enters the refund ledger.
 
+Coupon eligibility is rechecked before confirmation, and the usage row commits with the booking. A coupon rejection during capture uses the same wallet restoration and refund ledger, with a persisted rejection code on the expired hold. See [ADR-015](ADR-015-venue-pricing-and-coupon-redemption.md).
+
 Options considered were the official Node SDK, direct REST with the existing fetch runtime, and a hosted redirect. Direct REST keeps the documented order and refund operations in a small client. Standard Checkout handles payment entry in the provider UI. See the [payment integration](../integrations/02-PAYMENT-INTEGRATION.md) for API and recovery decisions.
 
 ### 3. Compliance and Waiver Logging

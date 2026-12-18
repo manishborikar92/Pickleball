@@ -10,7 +10,7 @@ The platform needed the Reward Engine: each confirmed booking triggers the venue
 
 Key facts established during analysis:
 
-- No `/admin` route namespace exists anywhere in the backend — "admin" is an authorization concern (permission checks per ADR-007), not a module. ADR-009 already resolved the same tension for reviews by keeping moderation under `/reviews`.
+- At the time of this decision the backend had no `/admin` route namespace. ADR-009 kept reviews moderation under `/reviews`. Later venue-owned admin operations adopted `/admin/venues/:venueId`, while rewards retained the routes below. See [ADR-014](ADR-014-admin-calendar-consistency.md) and [ADR-015](ADR-015-venue-pricing-and-coupon-redemption.md).
 - The booking repository issues rewards within the transactional online capture, wallet settlement, and admin walk-in paths.
 - Product direction (July 2026) narrowed prize fulfillment: **rewards must not touch wallet credits**. Wallet credits remain exclusively for business-initiated cancellations and payment rollbacks. Reward prizes are **external offer vouchers** (e.g., the venue's food & beverage stall) redeemed outside the booking flow.
 

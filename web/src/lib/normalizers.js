@@ -90,6 +90,7 @@ export function normalizePricePreviewResponse(payload = {}) {
     subtotal: Number(breakdown.subtotal || 0),
     courtFee: Number(breakdown.subtotal || 0),
     discountAmount: Number(breakdown.coupon_discount || 0),
+    ...(payload.coupon_check_pending !== undefined ? { couponCheckPending: payload.coupon_check_pending } : {}),
     taxAmount: Number(breakdown.tax || 0),
     totalAmount: Number(breakdown.total || 0),
     units: (breakdown.units || []).map((unit) => ({
@@ -151,6 +152,7 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
     discountAmount: Number(booking.discount_amount ?? 0),
     creditsApplied: Number(booking.credits_applied ?? 0),
     expiresAt: booking.expires_at,
+    ...(booking.coupon_rejection_code ? { couponRejectionCode: booking.coupon_rejection_code } : {}),
     waiverAccepted: Boolean(booking.waiver_accepted),
     waiverAcceptedAt: booking.waiver_accepted_at,
     accessPin: booking.access_pin,

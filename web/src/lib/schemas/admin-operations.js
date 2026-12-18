@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { phoneSchema } from "./phone.js";
 import { nameSchema } from "./name.js";
+import { couponSchema } from "./coupon.js";
 
 export const venueIdSchema = z.uuidv4();
 export const adminDate = z.iso.date();
@@ -41,10 +42,12 @@ const selectionFields = {
   slot_start_times: z.array(time).min(1, "Select a time range.").max(12),
 };
 export const adminSelectionSchema = z.strictObject(selectionFields);
+export const adminWalkInPreviewSchema = adminSelectionSchema.extend({ player_phone: phoneSchema.optional(), coupon_code: couponSchema.optional() });
 export const adminWalkInSchema = z.strictObject({
   ...selectionFields,
   player_name: nameSchema,
   player_phone: phoneSchema,
+  coupon_code: couponSchema.optional(),
   amount_paid: z.number().min(0).max(99999999.99),
   payment_method: z.literal("cash"),
   notes: note.optional(),

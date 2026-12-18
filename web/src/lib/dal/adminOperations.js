@@ -30,6 +30,15 @@ export async function adminVenueRequest(venueId, permission, path, options = {})
 
 export const getOperationsVenue = () => getLiveVenue(VENUE.slug);
 
+export async function getAdminPricingList(venueId, path, page) {
+  try {
+    const payload = await adminVenueRequest(venueId, "edit_pricing", `${path}?page=${page}`);
+    return { rows: payload.data, pagination: payload.meta.pagination };
+  } catch {
+    return { error: "Could not load this list. Please retry." };
+  }
+}
+
 export async function getAdminSchedule(venueId, query) {
   const [schedules, exceptions] = await Promise.all([
     adminVenueRequest(venueId, "edit_schedule", "/schedules"),

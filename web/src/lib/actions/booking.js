@@ -31,6 +31,7 @@ import {
 import { bookingSelectionSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
 import { COOKIE_NAMES } from "@/config/auth.config";
+import { couponErrorMessage, isCouponError } from "@/lib/couponFeedback";
 
 async function readTokens() {
   const store = await cookies();
@@ -98,11 +99,15 @@ export async function previewBookingPriceAction(selection) {
   if (!parsed.success) {
     return fail(null, { code: "bad_request", message: "Complete a valid court and time selection." });
   }
+  const preview = (options = {}) => apiRequest("/api/v1/bookings/price-preview", {
+    method: "POST", body: parsed.data, ...options,
+  });
   try {
-    const { payload } = await apiRequest("/api/v1/bookings/price-preview", {
-      method: "POST",
-      body: parsed.data,
-    });
+    const { payload } = parsed.data.coupon_code
+      ? await preview({ ...await readTokens(), retryOnUnauthorized: true }).catch((error) => {
+        if (error.status === 401) return preview();
+        throw error;
+      }) : await preview();
     return ok(normalizePricePreviewResponse(payload.data));
   } catch (error) {
     // Surface the backend's own 4xx explanation (e.g. "Slot 10:00 is not
@@ -261,7 +266,7 @@ export async function verifyPaymentAction(paymentId, proof) {
     if (uuid.test(bookingId || "")) revalidatePath(`/booking/${bookingId}`);
     return ok({ bookingStatus: payload.data?.booking_status });
   } catch (error) {
-    return fail(error, { message: "Could not verify the payment right now." });
+    return fail(error, { message: isCouponError(error.code) ? couponErrorMessage(error.code) : "Could not verify the payment right now." });
   }
 }
 

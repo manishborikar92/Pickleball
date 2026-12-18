@@ -12,6 +12,7 @@ import {
 import { couponSchema } from "@/lib/schemas";
 import { getAvailabilityAction, previewBookingPriceAction } from "@/lib/actions/booking";
 import { buildBookingSelectionPayload } from "@/lib/normalizers";
+import { couponErrorMessage, couponQuoteFeedback, isCouponError } from "@/lib/couponFeedback";
 
 const EMPTY_QUOTE = {
   subtotal: 0,
@@ -189,9 +190,9 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
       : "";
   });
 
-  const [couponMessage, setCouponMessage] = useState("");
-  const [serverQuote, setServerQuote] = useState(EMPTY_QUOTE);
-  const [quoteRequestError, setQuoteRequestError] = useState("");
+  const [couponNotice, setCouponNotice] = useState("");
+  const [quoteRevision, setQuoteRevision] = useState(0);
+  const [quoteResult, setQuoteResult] = useState(null);
 
   const initialFetchSkippedRef = useRef(false);
   const fetchTokenRef = useRef(0);
@@ -202,8 +203,6 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     prevDateRef.current = selectedDate;
     setCourtSelections(new Map());
     setSelectionNotice(null);
-    setServerQuote(EMPTY_QUOTE);
-    setQuoteRequestError("");
     if (venueId) clearPersistedDraft(venueId);
   }
 
@@ -240,27 +239,6 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     initialFetchSkippedRef.current = true;
     fetchAvailability(selectedDate);
   }, [selectedDate, initialDate, fetchAvailability]);
-
-  // Persist draft updates to sessionStorage
-  useEffect(() => {
-    if (!venueId) return;
-
-    const serializedSelections = Array.from(courtSelections.entries()).map(([courtId, range]) => ({
-      courtId,
-      startTime: range.startTime,
-      endTime: range.endTime,
-    }));
-
-    if (serializedSelections.length > 0 || appliedCouponCode) {
-      persistDraft(venueId, {
-        date: selectedDate,
-        courtSelections: serializedSelections,
-        appliedCouponCode,
-      });
-    } else {
-      clearPersistedDraft(venueId);
-    }
-  }, [venueId, selectedDate, courtSelections, appliedCouponCode]);
 
   const refreshAvailability = useCallback(
     () => fetchAvailability(selectedDate),
@@ -306,11 +284,30 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
   );
 
   const hasSelection = selectedCourtsData.length > 0;
-  const quote = hasSelection && selectionPayload.ok ? serverQuote : EMPTY_QUOTE;
-  const quoteError = !hasSelection
-    ? ""
-    : (!selectionPayload.ok ? selectionPayload.message : quoteRequestError);
-  const canCheckout = hasSelection && selectionPayload.ok && !quoteError;
+  const request = useMemo(() => ({ selectionPayload, quoteRevision }), [selectionPayload, quoteRevision]);
+  const currentResult = quoteResult?.request === request ? quoteResult.result : null;
+  const quotePending = hasSelection && selectionPayload.ok && !currentResult;
+  const responseCoupon = appliedCouponCode && currentResult?.ok ? couponQuoteFeedback(appliedCouponCode, currentResult.data) : null;
+  const couponRejected = isCouponError(currentResult?.error?.code) || responseCoupon?.kind === "error";
+  const couponFeedback = couponNotice ? { kind: "error", message: couponNotice }
+    : couponRejected ? (responseCoupon || { kind: "error", message: couponErrorMessage(currentResult.error.code) })
+    : responseCoupon || (appliedCouponCode && quotePending ? { kind: "pending", message: "Checking promo code…" } : null);
+  const quote = currentResult?.ok && !couponRejected ? currentResult.data : EMPTY_QUOTE;
+  const quoteError = !hasSelection || couponRejected ? "" : (
+    !selectionPayload.ok ? selectionPayload.message : currentResult?.error?.message || ""
+  );
+  const canCheckout = Boolean(currentResult?.ok && !couponRejected);
+  const draftCoupon = couponRejected ? "" : appliedCouponCode;
+
+  useEffect(() => {
+    if (!venueId) return;
+    const serialized = Array.from(courtSelections, ([courtId, range]) => ({ courtId, ...range }));
+    if (serialized.length || draftCoupon) {
+      persistDraft(venueId, { date: selectedDate, courtSelections: serialized, appliedCouponCode: draftCoupon });
+    } else {
+      clearPersistedDraft(venueId);
+    }
+  }, [venueId, selectedDate, courtSelections, draftCoupon]);
 
   useEffect(() => {
     if (!hasSelection || !selectionPayload.ok) {
@@ -320,33 +317,15 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     let active = true;
 
     previewBookingPriceAction(selectionPayload.value)
-      .then((res) => {
-        if (!active) return;
-        if (res.ok) {
-          setServerQuote(res.data);
-          setQuoteRequestError("");
-          if (appliedCouponCode) setCouponMessage(`${appliedCouponCode} applied.`);
-        } else {
-          setServerQuote(EMPTY_QUOTE);
-          setQuoteRequestError(res.error.message || "Could not calculate price.");
-          if (appliedCouponCode) {
-            setCouponMessage(res.error.message || "Promo code could not be applied.");
-          }
-        }
-      })
+      .then((result) => { if (active) setQuoteResult({ request, result }); })
       .catch((error) => {
-        if (!active) return;
-        setServerQuote(EMPTY_QUOTE);
-        setQuoteRequestError(error.message || "Could not calculate price.");
-        if (appliedCouponCode) {
-          setCouponMessage(error.message || "Promo code could not be applied.");
-        }
+        if (active) setQuoteResult({ request, result: { ok: false, error: { message: error.message || "Could not calculate price." } } });
       });
 
     return () => {
       active = false;
     };
-  }, [appliedCouponCode, hasSelection, selectionPayload]);
+  }, [hasSelection, request, selectionPayload]);
 
   const selectSlot = useCallback((courtId, slot) => {
     const { selections, notice } = reduceSlotClick({
@@ -356,18 +335,12 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
       slot,
     });
     setSelectionNotice(notice);
-    if (selections !== courtSelections) {
-      setServerQuote(EMPTY_QUOTE);
-      setQuoteRequestError("");
-      setCourtSelections(selections);
-    }
+    if (selections !== courtSelections) setCourtSelections(selections);
   }, [availabilityData, courtSelections]);
 
   const clearSelections = useCallback(() => {
     setCourtSelections(new Map());
     setSelectionNotice(null);
-    setServerQuote(EMPTY_QUOTE);
-    setQuoteRequestError("");
     if (venueId) clearPersistedDraft(venueId);
   }, [venueId]);
 
@@ -375,22 +348,31 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     const parsed = couponSchema.safeParse(couponCode);
     if (!parsed.success) {
       setAppliedCouponCode("");
-      setCouponMessage(parsed.error.issues[0]?.message || "Enter a valid promo code.");
+      setCouponNotice(parsed.error.issues[0]?.message || "Enter a valid promo code.");
       return;
     }
 
     setAppliedCouponCode(parsed.data);
-    setServerQuote(EMPTY_QUOTE);
-    setQuoteRequestError("");
-    setCouponMessage("Applying promo code...");
+    setCouponNotice("");
+    setQuoteRevision((value) => value + 1);
   }, [couponCode]);
+
+  const removeCoupon = useCallback((message = "") => {
+    setCouponCode("");
+    setAppliedCouponCode("");
+    setCouponNotice(message);
+  }, []);
+
+  const changeCouponCode = useCallback((value) => {
+    setCouponCode(value);
+    setCouponNotice("");
+    if (value.trim().toUpperCase() !== appliedCouponCode) setAppliedCouponCode("");
+  }, [appliedCouponCode]);
 
   const selectDate = useCallback((date) => {
     setAvailabilityError("");
     setCourtSelections(new Map());
     setSelectionNotice(null);
-    setServerQuote(EMPTY_QUOTE);
-    setQuoteRequestError("");
     if (venueId) clearPersistedDraft(venueId);
 
     // Synchronize selected date to URL search param using React 19 startTransition to prevent layout flashes
@@ -420,8 +402,9 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     sharedSlotTimes,
     // Coupon
     couponCode,
-    setCouponCode,
-    couponMessage,
+    changeCouponCode,
+    couponFeedback,
+    quotePending,
     // Quote
     quote,
     quoteError,
@@ -433,5 +416,6 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     clearSelections,
     refreshAvailability,
     applyCoupon,
+    removeCoupon,
   };
 }

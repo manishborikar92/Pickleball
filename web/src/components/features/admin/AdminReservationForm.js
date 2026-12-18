@@ -5,6 +5,7 @@ import { Button, Card, FormAlert } from "@/components/shared";
 import { createAdminReservation, getAdminSlots, previewWalkIn } from "@/lib/actions/adminOperations";
 import { getOperationalRange, getOperationalSlots } from "@/lib/adminSlotSelection";
 import { OperationsField } from "./OperationsFields";
+import { isCouponError } from "@/lib/couponFeedback";
 
 const slotLabel = (slot) => {
   if (slot.status !== "available") return `${slot.start_time} · ${slot.status}`;
@@ -74,6 +75,10 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     event.preventDefault();
     if (!selection) return;
     const form = new FormData(event.currentTarget);
+    const coupon = form.get("coupon_code")?.trim();
+    const walkInSelection = walkIn ? {
+      ...selection, player_phone: form.get("player_phone"), ...(coupon ? { coupon_code: coupon } : {}),
+    } : null;
     const amountPaid = Number(form.get("amount_paid"));
     if (walkIn && quote && amountPaid !== Number(quote.price_breakdown.total)) {
       const message = "Cash received must match the amount due.";
@@ -82,14 +87,14 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     }
     execute(async () => {
       if (walkIn && !quote) {
-        const result = await previewWalkIn(venueId, selection);
+        const result = await previewWalkIn(venueId, walkInSelection);
         if (result.ok) setQuote(result.data);
         else setError(result.error);
         return;
       }
       const notes = form.get("notes")?.trim();
       const data = walkIn ? {
-        ...selection, player_name: form.get("player_name"), player_phone: form.get("player_phone"),
+        ...walkInSelection, player_name: form.get("player_name"),
         payment_method: "cash", amount_paid: amountPaid,
         ...(notes ? { notes } : {}),
       } : { ...selection, reason: form.get("reason") };
@@ -99,11 +104,11 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
       if (result.ok) {
         onSuccess(walkIn ? "Walk-in and cash payment recorded." : "Court slots blocked.");
       } else if (result.error.code === "CASH_QUOTE_CHANGED") {
-        setQuote((current) => ({
-          ...current, price_breakdown: { ...current.price_breakdown, total: result.error.expectedAmount },
-        }));
-        setError({ ...result.error, message: "The price changed. Review the new total and confirm the cash received." });
+        const refreshed = await previewWalkIn(venueId, walkInSelection);
+        setQuote(refreshed.ok ? refreshed.data : null);
+        setError(refreshed.ok ? { ...result.error, message: "The price changed. Review the new total and confirm the cash received." } : refreshed.error);
       } else {
+        if (isCouponError(result.error.code)) setQuote(null);
         if (["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST"].includes(result.error.code)) {
           await loadSlots();
         }
@@ -165,12 +170,14 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
             <>
               <div className="grid gap-4 sm:grid-cols-2">
                 <OperationsField label="Player name" name="player_name" autoComplete="off" required maxLength={100} error={fieldError("player_name")} />
-                <OperationsField label="Player mobile number" name="player_phone" type="tel" autoComplete="off" required maxLength={20} error={fieldError("player_phone")} />
+                <OperationsField label="Player mobile number" name="player_phone" type="tel" autoComplete="off" required maxLength={20} error={fieldError("player_phone")} onChange={() => { setQuote(null); setError(null); }} />
               </div>
+              <OperationsField label="Promo code" name="coupon_code" autoComplete="off" maxLength={50} error={fieldError("coupon_code")} onChange={() => { setQuote(null); setError(null); }} />
               <OperationsField as="textarea" label="Booking notes" name="notes" maxLength={500} rows={2} error={fieldError("notes")} />
               {quote && (
                 <div className="grid gap-2">
                   <p role="status" className="font-semibold">Cash due {currency(quote.price_breakdown.total)}</p>
+                  {quote.price_breakdown.coupon_discount > 0 && <p className="text-sm text-muted">Promo discount {currency(quote.price_breakdown.coupon_discount)}</p>}
                   <OperationsField label="Cash received" name="amount_paid" type="number" min="0" max="99999999.99" step="0.01" required error={fieldError("amount_paid")} />
                 </div>
               )}

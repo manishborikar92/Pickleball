@@ -619,7 +619,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `POST /bookings/price-preview`
 
-*Public (session-based).* Returns a full price breakdown for a given selection without creating any database record or lock. Called by the frontend as the user adjusts court and slot selections to show live pricing.
+*Public with optional bearer authentication when supplying a coupon.* Returns a full price breakdown without creating a record or lock. With a valid customer session, the API checks the account’s per-phone limit. A guest coupon quote returns `coupon_check_pending: true` with positive provisional savings. Both modes check coupon validity and total capacity. A failed check returns `400 COUPON_INVALID` or `400 COUPON_LIMIT_REACHED`.
 
 **Body:**
 ```json
@@ -828,7 +828,7 @@ Clients may send UUID `Idempotency-Key` to replay an identical customer hold req
 
 - **200** returns `type` of `wallet_only`, `already_confirmed`, or `razorpay`. Razorpay responses include `payment_id` (local UUID), `booking_id`, `razorpay_order_id`, `key_id`, `amount_minor` (paise), `currency`, and `expires_at`.
 - **202** returns `order_pending` or `payment_pending` with the booking and payment references so the customer can recover the attempt.
-- **404** booking unavailable to the caller. **409** incompatible state. **410** hold expired. **422** waiver or minimum amount invalid. **503** checkout creation unavailable.
+- **400** `COUPON_INVALID` or `COUPON_LIMIT_REACHED`. **404** booking unavailable to the caller. **409** incompatible state. **410** hold expired. **422** waiver or minimum amount invalid. **503** checkout creation unavailable.
 
 ---
 
@@ -836,7 +836,7 @@ Clients may send UUID `Idempotency-Key` to replay an identical customer hold req
 
 ### `POST /payments/:paymentId/verify`
 
-*Protected, onboarded payment owner.* Accepts `razorpay_order_id`, `razorpay_payment_id`, and `razorpay_signature`. Verifies the signature and applies the authoritative capture if available. Returns 200 for a recorded capture, 202 while pending, 400 for an invalid signature, and 404 for an unknown or non-owned reference.
+*Protected, onboarded payment owner.* Accepts `razorpay_order_id`, `razorpay_payment_id`, and `razorpay_signature`. Verifies the signature and applies the authoritative capture if available. Returns 200 for a recorded capture, 202 while pending, 400 for an invalid signature or terminal coupon rejection, and 404 for an unknown or non-owned reference. A capture rejected for coupon eligibility enters refund processing. The owner’s booking and payment status responses include `coupon_rejection_code` when applicable.
 
 ### `GET /payments/:paymentId`
 
@@ -1053,12 +1053,18 @@ Writes that newly displace a customer booking or unexpired hold return `409 CALE
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/venues/:id/pricing-rules` | `edit_pricing` | List all rules |
-| `POST` | `/admin/venues/:id/pricing-rules` | `edit_pricing` | Create a new rule |
-| `PATCH` | `/admin/pricing-rules/:id` | `edit_pricing` | Update or deactivate a rule |
-| `GET` | `/admin/venues/:id/coupons` | `edit_pricing` | List all coupons |
-| `POST` | `/admin/venues/:id/coupons` | `edit_pricing` | Create a coupon |
-| `PATCH` | `/admin/coupons/:id` | `edit_pricing` | Activate/deactivate a coupon |
+| `GET` | `/admin/venues/:venueId/pricing-rules` | `edit_pricing` | List active and inactive rules in evaluation order |
+| `POST` | `/admin/venues/:venueId/pricing-rules` | `edit_pricing` | Create a rule and return `201` |
+| `PATCH` | `/admin/venues/:venueId/pricing-rules/:id` | `edit_pricing` | Edit, activate, deactivate, or reorder a rule and return `200` |
+| `GET` | `/admin/venues/:venueId/coupons` | `edit_pricing` | List active and inactive venue-owned coupons |
+| `POST` | `/admin/venues/:venueId/coupons` | `edit_pricing` | Create a venue coupon and return `201` |
+| `PATCH` | `/admin/venues/:venueId/coupons/:id` | `edit_pricing` | Edit, activate, or deactivate a coupon and return `200` |
+
+All six operations require an admin-password session with the permission at the path venue. Lists use `page` and `limit`. A missing item or an item from a different venue returns `404` at an authorized venue. The scoped item paths replace the earlier flat PATCH paths.
+
+Coupon writes accept `code`, `discount_type`, `discount_value`, `max_uses_total`, `max_uses_per_phone`, `valid_from`, `valid_until`, and `is_active`. Create requires code, type and amount. Codes are normalized to uppercase and are globally unique (`409 DUPLICATE_COUPON`). The total cap and dates allow `null`. The per-phone cap defaults to one. PATCH validates the resulting definition, and activation checks the stored definition. Venue scope is fixed on creation. Platform-wide coupons are provisioned with `npm run promo:create`.
+
+Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_active`. Create requires `name` and `rule`. A supplied `rule` replaces its JSON definition. Priorities are signed small integers, with higher values evaluated first and ties ordered by creation time then ID. The [database specification](01-DATABASE-SCHEMA.md#pricing_rules) documents each payload type.
 
 ### Booking Management
 
@@ -1066,8 +1072,8 @@ Writes that newly displace a customer booking or unexpired hold return `409 CALE
 |---|---|---|---|
 | `GET` | `/admin/venues/:venueId/bookings` | `manage_bookings` | List bookings with `from`, `to`, `status`, `court_id`, `page`, and `limit` |
 | `GET` | `/admin/venues/:venueId/bookings/availability` | `walk_in_entry` or `manage_bookings` | List slots for `date` and `kind=walk_in\|admin_block` |
-| `POST` | `/admin/venues/:venueId/bookings/walk-in/price-preview` | `walk_in_entry` | Quote selected slots using venue pricing and tax |
-| `POST` | `/admin/venues/:venueId/bookings/walk-in` | `walk_in_entry` | Record a walk-in booking and its cash payment |
+| `POST` | `/admin/venues/:venueId/bookings/walk-in/price-preview` | `walk_in_entry` | Quote selected slots using venue pricing, optional `coupon_code` and `player_phone`, and tax |
+| `POST` | `/admin/venues/:venueId/bookings/walk-in` | `walk_in_entry` | Record a walk-in, its cash payment, and optional `coupon_code` redemption |
 | `POST` | `/admin/venues/:venueId/bookings/block` | `manage_bookings` | Block slots with zero price |
 | `POST` | `/admin/bookings/:id/cancel` | `manage_bookings` | Planned force cancellation and wallet credit issuance |
 
@@ -1460,8 +1466,9 @@ All errors follow a consistent structure:
 | `OTP_RATE_LIMITED` | 429 | Too many OTP requests |
 | `ONBOARDING_INCOMPLETE` | 403 | JWT is valid but `users.name` is NULL; user must complete `/auth/onboarding` before accessing this resource |
 | `INVALID_NAME` | 400 | Name failed validation (too short, empty, or too long) |
-| `COUPON_INVALID` | 400 | Code not found, inactive, or wrong venue |
-| `COUPON_LIMIT_REACHED` | 400 | Max uses exceeded globally or per phone |
+| `COUPON_INVALID` | 400 | Malformed, unknown, inactive, deleted, expired, future-dated, wrong-venue, or yields no discount for the selection |
+| `COUPON_LIMIT_REACHED` | 400 | Total or per-phone redemption limit reached |
+| `PRICE_OUT_OF_RANGE` | 409 | The calculated booking price exceeds the supported money range |
 | `BOOKING_EXPIRED` | 410 | 10-minute hold expired before payment |
 | `WAIVER_REQUIRED` | 422 | Payment attempted without waiver acceptance |
 | `DUPLICATE_REVIEW` | 409 | A review already exists for this booking |
