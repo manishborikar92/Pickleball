@@ -185,12 +185,13 @@ One outstanding challenge per customer (`user_id` primary key) with a unique cha
 
 ### `otp_requests`
 
-Tracks OTP sends and verification attempts for rate-limiting and audit.
+Tracks OTP sends and verification attempts for rate-limiting and audit. Verification reads the latest customer-login record, including its verification state, so older codes remain superseded. Issuance and verification are serialized by phone using transaction-scoped advisory locks.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `phone` | VARCHAR(20) | NOT NULL | |
+| `purpose` | OtpPurpose | NOT NULL, default 'customer_login' | Customer login challenge |
 | `otp_hash` | TEXT | NOT NULL | Hashed OTP (never stored in plain text) |
 | `expires_at` | TIMESTAMPTZ | NOT NULL | |
 | `verified_at` | TIMESTAMPTZ | | Null until verified |

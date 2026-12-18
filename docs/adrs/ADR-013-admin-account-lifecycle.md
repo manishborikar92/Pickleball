@@ -13,6 +13,7 @@ The Express auth module already owns password login and shared JWT sessions. Cus
 - Use `POST /auth/admin/invitations` for initial invitations and controlled resend. Require `super_admin` at the requested venue. Keep credential mutation and token confirmation in the auth module.
 - Preserve `pending_activation` as the stored invited state. Activation and reset return the user to sign-in. Authenticated password change creates a replacement session and redirects to `/admin`.
 - Record session authentication method in PostgreSQL. Derive privilege and forced-change state from the current session, credential, and venue assignments. Revoke legacy admin-associated sessions during rollout because their method cannot be recovered.
+- Customer OTP verification always creates a `customer_otp` session, returns the effective customer role and chooses the next step from onboarding state. Linked admin assignments require a separate `admin_password` session for administrative access.
 - Store purpose-bound digests and process token consumption, credential update, and revocation in one transaction. Serialize session writes for the same user with a database row lock.
 - Reuse the PostgreSQL-backed scheduler pattern for transactional email. Encrypt pending payloads with a dedicated secret. Defer recovery account lookup until after enqueue to give known and unknown addresses the same response path. Use leased claims and Resend idempotency for bounded retries.
 

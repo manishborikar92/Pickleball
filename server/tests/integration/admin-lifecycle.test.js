@@ -171,6 +171,8 @@ test('a linked customer OTP session cannot exercise the identity’s venue roles
   const verified = await client.post(`${api}/auth/otp/verify`).send({ phone, otp: '123456' });
   assert.equal(verified.status, 200, JSON.stringify(verified.body));
   assert.equal(verified.body.data.user.role, 'customer');
+  assert.deepEqual(verified.body.data.user.permissions, ['view_own_bookings']);
+  assert.equal(verified.body.data.next_step, 'resume_booking');
   const bearer = { type: 'bearer' };
   const me = await client.get(`${api}/users/me`).auth(accessOf(verified), bearer);
   assert.equal(me.body.data.role, 'customer');

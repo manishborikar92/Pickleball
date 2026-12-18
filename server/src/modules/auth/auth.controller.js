@@ -9,6 +9,7 @@ import {
 const serializeOtpSend = (result) => ({
   phone: result.phone,
   expires_in_seconds: result.expiresInSeconds,
+  resend_after_seconds: result.resendAfterSeconds,
   ...(result.sandboxOtp ? { sandbox_otp: result.sandboxOtp } : {}),
 });
 

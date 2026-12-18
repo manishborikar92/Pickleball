@@ -18,11 +18,17 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const otpLimiter = rateLimit({
+export const createOtpLimiter = () => rateLimit({
   windowMs: 60000, // 1 minute
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
+  handler: (req, res) => {
+    const retryAfter = Math.max(1, Math.ceil((req.rateLimit.resetTime.getTime() - Date.now()) / 1000));
+    res.status(429).json(ApiResponse.error('Too many OTP requests. Please try again later.', {
+      code: 'OTP_RATE_LIMITED', retry_after_seconds: retryAfter,
+    }));
+  },
 });
 
 const adminLimiter = (max, windowMs = 15 * 60000) => rateLimit({
@@ -32,7 +38,10 @@ const adminLimiter = (max, windowMs = 15 * 60000) => rateLimit({
 
 export const createAdminLoginLimiter = () => adminLimiter(10, 60000);
 
-export const createAuthRouter = ({ authService, adminLifecycle, userService, adminLoginLimiter = createAdminLoginLimiter() } = {}) => {
+export const createAuthRouter = ({
+  authService, adminLifecycle, userService,
+  adminLoginLimiter = createAdminLoginLimiter(), otpLimiter = createOtpLimiter(),
+} = {}) => {
   if (!authService) {
     throw new Error('authService is required');
   }

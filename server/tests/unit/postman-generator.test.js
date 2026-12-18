@@ -65,3 +65,13 @@ test('booking examples let callers opt into a coupon and show the required hold 
   const phone = admin.item.find(({ request }) => request.url.raw.endsWith('/users/:id/phone')).request;
   assert.equal(JSON.parse(phone.body.raw).phone, '{{replacementPhone}}');
 });
+
+test('generated customer OTP requests validate cooldown and customer session contracts', () => {
+  const auth = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Auth');
+  const send = auth.item.find(({ request }) => request.url.raw.endsWith('/otp/send'));
+  const verify = auth.item.find(({ request }) => request.url.raw.endsWith('/otp/verify'));
+  assert.match(send.event[0].script.exec.join('\n'), /resend_after_seconds/);
+  assert.match(verify.event[0].script.exec.join('\n'), /complete_onboarding.*resume_booking/);
+  assert.match(verify.event[0].script.exec.join('\n'), /view_own_bookings/);
+  assert.ok(verify.event[0].script.exec.some((line) => line.includes('set("accessToken"')));
+});

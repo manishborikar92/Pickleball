@@ -156,16 +156,16 @@ Valid JWT in storage?
 
 **Content:**
 - Heading: "Enter Code"
-- Subheading: "Sent to +91 XXXXX XXXXX" (last 5 digits visible).
+- Subheading: "Sent to +91 XXXXX 43210" (example; only the last 5 national digits are visible).
 - 6-box OTP input; auto-focuses first box; numeric keyboard on mobile.
-- "↺ Resend Code" link with countdown timer (appears after 30 seconds).
+- "Resend Code" control with a visible 30-second countdown. It is disabled during the countdown and in-flight verification or resend. A resend calls `POST /auth/otp/send`, displays success or error feedback, and resets or synchronizes the countdown using the API's cooldown metadata.
 - CTA: "Verify OTP"
 
 **On success:**
 - Backend returns `next_step`.
 - `complete_onboarding` → advance to Step 3 (name collection).
 - `resume_booking` → close auth gate; proceed to slot hold.
-- `admin_dashboard` → navigate to `/admin` (no booking flow continues).
+- Customer OTP creates a customer-scoped session, including for users with admin assignments. Admin sign-in uses email/password as described in Section 6.
 
 ---
 
@@ -235,8 +235,6 @@ The `next` query param carries the destination the user should be sent to after 
 - Platform logo and "Welcome back" heading at the top.
 - Minimal background — dark theme consistent with design system.
 - The same step flow as the modal (Phone → OTP → Name if new user), but rendered as a centred card on desktop and a full-screen view on mobile.
-- Progress indicator (Step 1 of 2 / Step 2 of 2) — visible because there is no modal context to orient the user.
-- Back-arrow on the OTP step to return to phone entry.
 
 **Step 1 — Phone Entry:**
 - Same `PhoneInput` component as the modal.
@@ -256,7 +254,6 @@ The `next` query param carries the destination the user should be sent to after 
 |---|---|
 | `complete_onboarding` | Redirect to `/onboarding?next=[original next]` |
 | `resume_booking` | Redirect to `next` (or `/dashboard/overview` if absent) |
-| `admin_dashboard` | Redirect to `/admin` |
 
 **Route guards on `/login`:**
 - If already authenticated (`name IS NOT NULL`): redirect to `next` (or `/dashboard/overview`) immediately.
@@ -275,7 +272,6 @@ The `next` query param carries the destination the user should be sent to after 
 - If `name IS NOT NULL` (already onboarded) → redirect to `next` or `/dashboard/overview`.
 
 **Layout:**
-- Progress indicator: "Step 2 of 2 — Almost done!"
 - Heading: "What should we call you?"
 - Subheading: "Your name helps us personalise your booking experience."
 - Full-name input (same `NameInput` component as the modal).
@@ -299,7 +295,7 @@ Protected routes are guarded in two layers: an optimistic edge pass in the proxy
 | `/venues/[slug]/book` | Public (auth triggered mid-flow via modal) | — |
 | `/dashboard/bookings`, `/dashboard/wallet`, `/dashboard/rewards` | JWT + onboarding complete | `/login?next=[current path]` |
 | `/review/[id]` | JWT + booking owner | In-page sign-in gate linking to `/login?next=[current path]` |
-| `/admin/*` | JWT + non-customer role | `/admin/login?next=[current path]` |
+| `/admin/*` | Eligible admin-password session + authorized venue permissions | `/admin/login?next=[current path]` |
 | `/admin/login` | Unauthenticated (or non-admin JWT) | `next` (or `/admin/overview`) if already authenticated as an admin |
 
 **The optimistic proxy (`web/src/proxy.js`) handles:**
@@ -350,7 +346,7 @@ Protected routes are guarded in two layers: an optimistic edge pass in the proxy
 
 ## 2A. Frontend Authentication Architecture
 
-The implemented web application keeps authentication at the server boundary. `web/src/lib/actions/auth.js` owns login and onboarding mutations and writes secure HTTP-only cookies; the checkout gate calls those actions directly. `web/src/lib/dal/session.js` verifies a cookie session with the backend for server-rendered access decisions, and `web/src/proxy.js` performs only optimistic cookie-presence routing and refreshes an expiring access cookie.
+The implemented web application keeps authentication at the server boundary. `web/src/lib/actions/auth.js` owns login and onboarding mutations and writes secure HTTP-only cookies; the dedicated login and checkout gate coordinate requests through the shared `useCustomerOtp()` hook. `web/src/lib/dal/session.js` verifies a cookie session with the backend for server-rendered access decisions, and `web/src/proxy.js` performs only optimistic cookie-presence routing and refreshes an expiring access cookie.
 
 There is no client `AuthProvider`, `AuthContext`, `useAuth`, `useOnboarding`, `useAdminAuth`, or browser `localStorage` token store. The detailed hook-and-client-state proposal in Sections 2A.1–2A.8 below is retained as a historical design record and is not an implementation contract.
 
@@ -413,7 +409,6 @@ AuthModal (bottom-sheet, for booking context):
 
 LoginPage (/login, for all other contexts):
   <PageLayout>
-    <ProgressIndicator step={auth.step} />
     <PhoneStep  />  or  <OtpStep  />  or  <NameStep  />
   </PageLayout>
 
@@ -429,12 +424,10 @@ LoginPage (/login, for all other contexts):
 Modal mode (onSuccess):
   nextStep === 'complete_onboarding' → transition modal to NameStep
   nextStep === 'resume_booking'      → close modal → proceed to booking hold
-  nextStep === 'admin_dashboard'     → full page navigate to /admin
 
 Page mode (onSuccess):
   nextStep === 'complete_onboarding' → router.push('/onboarding?next=...')
   nextStep === 'resume_booking'      → router.push(next || '/dashboard/overview')
-  nextStep === 'admin_dashboard'     → router.push('/admin')
 ```
 
 ### 2A.5 The `useOnboarding` Hook

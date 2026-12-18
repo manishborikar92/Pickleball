@@ -5,7 +5,7 @@ import request from 'supertest';
 
 import createApp from '../../src/app.js';
 import { createAuthRouter } from '../../src/modules/auth/auth.routes.js';
-import { UnauthorizedError } from '../../src/utils/api-error.js';
+import { BadRequestError, UnauthorizedError } from '../../src/utils/api-error.js';
 
 const refreshCookie = 'pb_refresh_token=refresh-1; Path=/api/v1/auth; HttpOnly';
 
@@ -15,6 +15,7 @@ function createTestApp(serviceOverrides = {}, configOverrides = {}) {
       return {
         phone: '+919876543210',
         expiresInSeconds: 300,
+        resendAfterSeconds: 30,
         sandboxOtp: '123456',
       };
     },
@@ -86,7 +87,33 @@ test('POST /auth/otp/send returns normalized OTP send metadata', async () => {
   assert.equal(response.body.success, true);
   assert.equal(response.body.data.phone, '+919876543210');
   assert.equal(response.body.data.expires_in_seconds, 300);
+  assert.equal(response.body.data.resend_after_seconds, 30);
   assert.equal(response.body.data.sandbox_otp, '123456');
+});
+
+test('OTP cooldown and shared send/verify IP quota expose structured retry errors', async () => {
+  let sends = 0;
+  const app = createTestApp({
+    async sendCustomerOtp() {
+      sends++;
+      throw new BadRequestError('Please wait 17 seconds before requesting a new OTP.', {
+        code: 'OTP_COOLDOWN', retry_after_seconds: 17,
+      });
+    },
+  });
+  const client = request(app);
+  const phone = '+919876543210';
+  const cooldown = await client.post('/api/v1/auth/otp/send').send({ phone });
+  assert.equal(cooldown.status, 400);
+  assert.deepEqual(cooldown.body.data, { code: 'OTP_COOLDOWN', retry_after_seconds: 17 });
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await client.post('/api/v1/auth/otp/verify').send({ phone, otp: '123456' })).status, 200);
+  }
+  const limited = await client.post('/api/v1/auth/otp/send').send({ phone });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.body.data.code, 'OTP_RATE_LIMITED');
+  assert.ok(limited.body.data.retry_after_seconds > 0 && limited.body.data.retry_after_seconds <= 60);
+  assert.equal(sends, 1);
 });
 
 test('POST /auth/otp/verify sets refresh cookie and returns access token', async () => {

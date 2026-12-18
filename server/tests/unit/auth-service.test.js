@@ -40,8 +40,8 @@ function createMemoryRepository(clock = () => fixedNow) {
       otps.push(saved);
       return saved;
     },
-    async findLatestActiveOtp({ phone }) {
-      return [...otps].reverse().find((otp) => otp.phone === phone && !otp.verifiedAt) || null;
+    async findLatestCustomerOtp({ phone }) {
+      return [...otps].reverse().find((otp) => otp.phone === phone && otp.purpose === 'customer_login') || null;
     },
     async markOtpAttempt({ id, verifiedAt = null }) {
       const otp = otps.find((item) => item.id === id);
@@ -179,6 +179,7 @@ test('sendCustomerOtp stores a hashed sandbox OTP and dispatches provider send',
 
   assert.equal(result.phone, '+919876543210');
   assert.equal(result.expiresInSeconds, 300);
+  assert.equal(result.resendAfterSeconds, 30);
   assert.equal(result.sandboxOtp, '123456');
   assert.equal(sent[0].phone, '+919876543210');
   assert.equal(sent[0].code, '123456');
@@ -344,12 +345,13 @@ test('refreshSession preserves the admin role and permissions', async () => {
   assert.deepEqual(refreshed.user.permissions, permissions);
 });
 
-test('sendCustomerOtp enforces 60-second cooldown', async () => {
+test('sendCustomerOtp enforces the 30-second cooldown before dispatching another code', async () => {
   let mockTime = new Date('2026-06-02T00:00:00.000Z');
   const repository = createMemoryRepository(() => mockTime);
+  const sent = [];
   const service = createAuthService({
     repository,
-    otpProvider: { sendOtp: async () => {} },
+    otpProvider: { sendOtp: async (payload) => sent.push(payload) },
     config: baseConfig,
     clock: () => mockTime,
   });
@@ -360,20 +362,76 @@ test('sendCustomerOtp enforces 60-second cooldown', async () => {
   // Second request immediately after should fail
   await assert.rejects(
     () => service.sendCustomerOtp({ phone: '+919876543210' }),
-    /Please wait 60 seconds before requesting a new OTP/
+    (error) => error.statusCode === 400 && error.details.code === 'OTP_COOLDOWN'
+      && error.details.retry_after_seconds === 30,
   );
 
-  // Advance time by 30 seconds - should still fail
-  mockTime = new Date(mockTime.getTime() + 30 * 1000);
+  // One millisecond before expiry must still fail.
+  mockTime = new Date(mockTime.getTime() + 29999);
   await assert.rejects(
     () => service.sendCustomerOtp({ phone: '+919876543210' }),
-    /Please wait 30 seconds before requesting a new OTP/
+    (error) => error.details.retry_after_seconds === 1,
   );
 
-  // Advance time by another 31 seconds (total 61s) - should succeed
-  mockTime = new Date(mockTime.getTime() + 31 * 1000);
+  assert.equal(sent.length, 1);
+  mockTime = new Date(mockTime.getTime() + 1);
   const result = await service.sendCustomerOtp({ phone: '+919876543210' });
   assert.equal(result.phone, '+919876543210');
+  assert.equal(result.resendAfterSeconds, 30);
+  assert.equal(sent.length, 2);
+});
+
+test('only the newest OTP is eligible and a consumed resend cannot expose an older code', async () => {
+  let now = new Date(fixedNow);
+  const repository = createMemoryRepository(() => now);
+  const config = { ...baseConfig, otp: { ...baseConfig.otp, mode: 'test', maxAttempts: 5 } };
+  const service = createAuthService({ repository, config, clock: () => now, otpProvider: { sendOtp: async () => {} } });
+  const phone = '+919876543210';
+
+  await service.sendCustomerOtp({ phone });
+  now = new Date(now.getTime() + 30000);
+  config.otp.testCode = '654321';
+  await service.sendCustomerOtp({ phone });
+  await assert.rejects(service.verifyCustomerOtp({ phone, otp: '123456' }), (error) => error.details.code === 'OTP_INVALID');
+  await service.verifyCustomerOtp({ phone, otp: '654321' });
+  for (const otp of ['123456', '654321']) {
+    await assert.rejects(service.verifyCustomerOtp({ phone, otp }), (error) => error.details.code === 'OTP_EXPIRED');
+  }
+  assert.equal(repository.data.sessions.size, 1);
+  assert.equal(repository.data.otps[0].attemptCount, 0);
+  assert.equal(repository.data.otps[1].attemptCount, 2);
+});
+
+test('OTP expiration is enforced at its exact deadline', async () => {
+  let now = new Date(fixedNow);
+  const repository = createMemoryRepository(() => now);
+  const service = createAuthService({
+    repository, config: baseConfig, clock: () => now, otpProvider: { sendOtp: async () => {} },
+  });
+  const phone = '+919876543210';
+  await service.sendCustomerOtp({ phone });
+  now = new Date(now.getTime() + baseConfig.otp.ttlSeconds * 1000);
+  await assert.rejects(service.verifyCustomerOtp({ phone, otp: '123456' }), (error) => error.details.code === 'OTP_EXPIRED');
+  assert.equal(repository.data.sessions.size, 0);
+  assert.equal(repository.data.otps[0].attemptCount, 0);
+});
+
+test('delivery failure retains cooldown and permits recovery with a fresh code after it expires', async () => {
+  let now = new Date(fixedNow);
+  const repository = createMemoryRepository(() => now);
+  let calls = 0;
+  const service = createAuthService({
+    repository, config: baseConfig, clock: () => now,
+    otpProvider: { async sendOtp() { if (++calls === 1) throw new Error('delivery failed'); } },
+  });
+  const phone = '+919876543210';
+  await assert.rejects(service.sendCustomerOtp({ phone }), /delivery failed/);
+  await assert.rejects(service.sendCustomerOtp({ phone }), (error) => error.details.code === 'OTP_COOLDOWN');
+  assert.equal(calls, 1);
+  now = new Date(now.getTime() + 30000);
+  await service.sendCustomerOtp({ phone });
+  assert.equal(calls, 2);
+  assert.equal(repository.data.otps.length, 2);
 });
 
 test('loginAdmin fails closed when the credential has no non-customer role assignment', async () => {
@@ -451,7 +509,7 @@ test('verifyCustomerOtp blocks verification after maxAttempts limit is reached',
   // Attempt 4: Should be blocked by attempt count check
   await assert.rejects(
     () => service.verifyCustomerOtp({ phone: '+919876543210', otp: '123456' }),
-    /Too many failed attempts/
+    (error) => error.statusCode === 400 && error.details.code === 'OTP_ATTEMPTS_EXCEEDED'
   );
 });
 

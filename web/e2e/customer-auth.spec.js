@@ -1,0 +1,149 @@
+import { expect, test } from "@playwright/test";
+
+const fixtureApi = "http://127.0.0.1:5501/api/v1/__test/customer-auth";
+test.use({ actionTimeout: 10000, trace: "retain-on-failure" });
+
+async function createFixture(request) {
+  const response = await request.get(fixtureApi);
+  expect(response.ok()).toBe(true);
+  return response.json();
+}
+
+async function otpCount(request, fixture, index) {
+  const response = await request.get(`${fixtureApi}/${fixture.id}/otp-count/${index}`);
+  return (await response.json()).count;
+}
+
+async function finishCooldown(page, request, fixture, index) {
+  expect((await request.post(`${fixtureApi}/${fixture.id}/age/${index}`)).ok()).toBe(true);
+  await page.clock.fastForward(61000);
+  await expect(page.getByRole("button", { name: "Resend Code", exact: true })).toBeEnabled();
+}
+
+async function expectOtpStep(page, phone) {
+  await expect(page.getByText(`Sent to +91 XXXXX ${phone.slice(-5)}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Resend Code in/ })).toBeDisabled();
+  await expect(page.getByLabel("Verification code")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Back(?: to phone entry)?$/i })).toHaveCount(0);
+  await expect(page.getByText("Back", { exact: true })).toHaveCount(0);
+  await expectNoProgressLabels(page);
+}
+
+async function expectNoProgressLabels(page) {
+  for (const label of ["Step 1 of 2", "Step 2 of 2", "Step 2 of 2 — Almost done!"]) {
+    await expect(page.getByText(label, { exact: true })).toHaveCount(0);
+  }
+}
+
+test("dedicated login resends, recovers from errors and onboards without removed controls", async ({ page, request }) => {
+  const fixture = await createFixture(request);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install();
+    await page.goto("/login?next=/dashboard/bookings");
+    await expect(page.getByLabel("Phone number")).toBeVisible();
+    await expectNoProgressLabels(page);
+    await expect(page.getByRole("button", { name: /Continue to code/ })).toHaveCount(0);
+    await page.getByLabel("Phone number").fill(fixture.phones[0]);
+    await page.getByRole("button", { name: /Send OTP/ }).click();
+    await expectOtpStep(page, fixture.phones[0]);
+    await expect(page.getByLabel("Phone number")).toHaveCount(0);
+    expect(await otpCount(request, fixture, 0)).toBe(1);
+
+    // Advance browser time alone. The backend must still enforce its own clock.
+    await page.clock.fastForward(31000);
+    await page.getByRole("button", { name: "Resend Code", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Please wait" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Resend Code in/ })).toBeDisabled();
+    expect(await otpCount(request, fixture, 0)).toBe(1);
+
+    await finishCooldown(page, request, fixture, 0);
+    const login = /\/login(?:\?|$)/;
+    const abortAction = async (route) => {
+      if (route.request().method() === "POST") await route.abort();
+      else await route.continue();
+    };
+    await page.route(login, abortAction);
+    await page.getByRole("button", { name: "Resend Code", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Unable to send" })).toBeVisible();
+    await page.unroute(login, abortAction);
+    expect(await otpCount(request, fixture, 0)).toBe(1);
+
+    await page.getByLabel("Verification code").fill("111111");
+    const resend = page.getByRole("button", { name: "Resend Code", exact: true });
+    await resend.evaluate((button) => { button.click(); button.click(); });
+    await expect(page.getByRole("status")).toContainText("Verification code resent.");
+    await expect(page.getByLabel("Verification code")).toHaveValue("");
+    await expect(page.getByRole("button", { name: /Resend Code in/ })).toBeDisabled();
+    expect(await otpCount(request, fixture, 0)).toBe(2);
+
+    await page.getByLabel("Verification code").fill("111111");
+    await page.getByRole("button", { name: "Verify OTP" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Invalid OTP" })).toBeVisible();
+    await expectOtpStep(page, fixture.phones[0]);
+    await expect(page.getByLabel("Phone number")).toHaveCount(0);
+    await page.getByLabel("Verification code").fill("123456");
+    await page.getByRole("button", { name: "Verify OTP" }).click();
+    await expect(page).toHaveURL(/\/onboarding\?next=/);
+    await expect(page.getByLabel("Full Name")).toBeVisible();
+    await expectNoProgressLabels(page);
+    await page.getByPlaceholder("Enter your full name").fill("Customer Auth Tester");
+    await page.getByRole("button", { name: /Complete Onboarding/ }).click();
+    await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+    await page.goto("/admin/overview");
+    await expect(page).toHaveURL(/\/admin\/login/);
+  } finally {
+    expect((await request.post(`${fixtureApi}/${fixture.id}/cleanup`)).ok()).toBe(true);
+  }
+});
+
+test("checkout resends and ignores completion of an in-flight resend when dismissed", async ({ page, request }) => {
+  const fixture = await createFixture(request);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.install();
+    await page.goto(`/venues/${fixture.slug}/book?date=${fixture.date}`);
+    const court = page.getByRole("region", { name: new RegExp(fixture.court) });
+    await court.getByRole("button", { name: /^11:00 AM/i }).click();
+    await page.getByRole("button", { name: "Proceed to Pay" }).click();
+    const dialog = page.getByRole("dialog", { name: "Booking checkout" });
+    await dialog.getByLabel("Phone number").fill(fixture.phones[1]);
+    await dialog.getByRole("button", { name: /Send OTP/ }).click();
+    await expectOtpStep(dialog, fixture.phones[1]);
+    await finishCooldown(page, request, fixture, 1);
+    await dialog.getByRole("button", { name: "Resend Code", exact: true }).click();
+    await expect(dialog.getByRole("status")).toContainText("Verification code resent.");
+    expect(await otpCount(request, fixture, 1)).toBe(2);
+
+    await finishCooldown(page, request, fixture, 1);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const delayAction = async (route) => {
+      if (route.request().method() === "POST" && route.request().headers()["next-action"]) await held;
+      await route.continue();
+    };
+    const bookingPath = /\/venues\/[^/]+\/book/;
+    await page.route(bookingPath, delayAction);
+    await dialog.getByRole("button", { name: "Resend Code", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Sending code…" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Verify OTP" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Close checkout" }).first().click();
+    await expect(dialog).toHaveCount(0);
+    release();
+    await expect.poll(() => otpCount(request, fixture, 1)).toBe(3);
+    await page.unroute(bookingPath, delayAction);
+    await expect(dialog).toHaveCount(0);
+
+    // The original slot selection survives dismissal and opening checkout again.
+    await page.getByRole("button", { name: "Proceed to Pay" }).click();
+    await dialog.getByLabel("Phone number").fill(fixture.phones[1]);
+    await dialog.getByRole("button", { name: /Send OTP/ }).click();
+    await expectOtpStep(dialog, fixture.phones[1]);
+    await dialog.getByLabel("Verification code").fill("123456");
+    await dialog.getByRole("button", { name: "Verify OTP" }).click();
+    await expect(dialog.getByRole("heading", { name: "Confirm Booking" })).toBeVisible();
+    await expect(dialog).toContainText("11:00 AM");
+  } finally {
+    expect((await request.post(`${fixtureApi}/${fixture.id}/cleanup`)).ok()).toBe(true);
+  }
+});

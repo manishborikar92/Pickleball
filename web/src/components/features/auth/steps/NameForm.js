@@ -48,7 +48,11 @@ export function NameForm({
       </div>
 
       <FormField label="Full Name" error={error}>
-        <Input
+        {(id, errorId) => <Input
+          id={id}
+          aria-invalid={!!error}
+          aria-describedby={errorId}
+          autoComplete="name"
           value={name}
           onChange={handleChange}
           placeholder="Enter your full name"
@@ -56,7 +60,7 @@ export function NameForm({
           disabled={loading}
           error={!!error}
           className="py-3.5 text-base"
-        />
+        />}
       </FormField>
 
       <Button

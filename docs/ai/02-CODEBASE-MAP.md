@@ -52,7 +52,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
         │   ├── services/          #   Multi-step domain logic (checkout, bookingStatus, reviewStatus)
         │   ├── actions/           #   Server Actions (auth, booking, review, rewards, rewardsAdmin, notificationsAdmin) + shared result contract (result.js)
         │   ├── schemas/           #   Shared Zod validation schemas (client + server)
-        │   └── …                  #   normalizers, bookingEngine, rbac, auth, cookies, csp, safeNext
+        │   └── …                  #   normalizers, bookingEngine, rbac, auth, customerOtp, cookies, csp, safeNext
         ├── config/                # Application configuration (venue, metadata, map)
         ├── hooks/                 # Client-side hooks (useOverlay, useTable, useBookingSelection, useBookingStatusPoll, useCountdown)
         └── proxy.js               # Optimistic proxy: cookie-presence redirects + proactive token refresh
@@ -65,6 +65,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
 ### 2.1 Backend Modules (`server/src/modules/`)
 - **Database Client Layer (`server/src/lib/prisma.js`)**: Configures the connection pool, handles transaction logging, and logs query metrics. *Owner: Database Architect*.
 - **Authentication Module (`server/src/modules/auth/`)**: Handles WhatsApp OTP, admin credential lifecycle, persisted session method, and JWT session cookies. `admin-lifecycle.service.js` owns invitation, recovery, password changes, and the Resend outbox worker. *Owner: Security Engineer*.
+- **Customer OTP UI (`web/src/components/features/auth/`, `web/src/hooks/useCustomerOtp.js`, `web/src/lib/customerOtp.js`)**: Shared send/resend/verify request state, server-authoritative cooldown, masked phone display, dedicated login routing and onboarding name collection. Uses `lib/actions/auth.js` and the existing `useCountdown` hook.
 - **User Profile & Wallet Module (`server/src/modules/users/`)**: Manages user onboard states, user profile fields, wallet ledger, and venue-scoped customer lookup, booking/reward history, credit issuance and verified phone changes (`admin-users.routes.js`, `admin-users.service.js`). *Owner: Core Developer*.
 - **Reviews Module (`server/src/modules/reviews/`)**: Owns all `/reviews` routes — submission for completed bookings, public venue listings with rating summaries, the owner's own-review lookup, and permission-gated moderation. Reviews depend one-way on bookings (eligibility gate) and never the reverse. *Owner: Core Developer*.
 - **Rewards Module (`server/src/modules/rewards/`)**: Owns all `/rewards` routes — customer instance listing and atomic reveal, voucher redemption, mechanism management (`edit_pricing`), and moderation (`manage_bookings`). Its issuance service is injected into the bookings repository so instances are created inside the booking-confirmation transaction (ADR-010). *Owner: Core Developer*.

@@ -28,11 +28,11 @@ All endpoints are served under `/api/v1`. The backend is the single authority on
 
 ### Permission Guards
 
-All protected routes use a `requirePermission('capability_key')` middleware that resolves the requesting user's role at the current venue via `venue_user_roles`, then checks `role_permissions` for the required capability.
+Protected routes validate the persisted authentication session. Administrative venue-permission guards require an eligible admin-password session and resolve the requesting user's role at the current venue via `venue_user_roles`, then check `role_permissions` for the required capability.
 
 ### Authenticated User Role Contract
 
-Every session-creating response (`POST /auth/otp/verify`, `POST /auth/admin/login`, and `POST /auth/refresh`) returns one effective `user.role` string plus a separate `user.permissions` array. The canonical customer role is `customer`; `customer_auth` is not a role in the domain model. The `/users/me` profile and onboarding response also expose the effective `role`, while `venue_roles` retains the user's venue-scoped assignments. The top-level role is a response/UI summary; server authorization continues to resolve the requested venue's permissions from the database.
+Every session-creating response (`POST /auth/otp/verify`, `POST /auth/admin/login`, and `POST /auth/refresh`) returns one effective `user.role` string plus a separate `user.permissions` array. The canonical customer role is `customer`; `customer_auth` is not a role in the domain model. The `/users/me` profile and onboarding response also expose the effective `role`. Admin-password profiles expose venue-scoped assignments in `venue_roles`, while customer OTP profiles have an empty `venue_roles` array. The top-level role is a response/UI summary; server authorization continues to resolve the requested venue's permissions from the database.
 
 ### Permission Errors
 
@@ -47,7 +47,7 @@ Every session-creating response (`POST /auth/otp/verify`, `POST /auth/admin/logi
 
 ### `POST /auth/otp/send`
 
-Sends an OTP to the provided phone number via WhatsApp. Rate-limited per phone.
+Sends an OTP to the provided phone number via WhatsApp. The same number has a 30-second resend cooldown. Send and verify share an IP-based quota of five requests per minute.
 
 **Body:**
 ```json
@@ -62,19 +62,20 @@ Sends an OTP to the provided phone number via WhatsApp. Rate-limited per phone.
   "data": {
     "phone": "+919876543210",
     "expires_in_seconds": 300,
+    "resend_after_seconds": 30,
     "sandbox_otp": "123456"
   }
 }
 ```
-*Note: `sandbox_otp` is only returned in sandbox/development mode.*
+*Note: `sandbox_otp` is only returned when `OTP_MODE=sandbox`.*
 
-**Errors:** `429 Too Many Requests` if rate limit exceeded.
+**Errors:** `400` for invalid phone or active per-phone cooldown, `429` for the OTP IP quota. Cooldown errors include `data.code = "OTP_COOLDOWN"` and `data.retry_after_seconds`. OTP IP-quota errors include `data.code = "OTP_RATE_LIMITED"` and `data.retry_after_seconds`. The web countdown uses these fields for recovery.
 
 ---
 
 ### `POST /auth/otp/verify`
 
-Verifies the OTP, creates an auth session, sets the refresh-token cookie, and returns an access token. Creates the `users` record if this phone has never been verified before. Returns a `next_step` field that tells the frontend exactly where to navigate — the frontend should not compute this routing logic independently.
+Verifies the latest issued, unused customer-login OTP, creates a customer-scoped auth session, sets the refresh-token cookie, and returns an access token. Creates the `users` record if this phone has never been verified before. Returns a `next_step` field that tells the frontend exactly where to navigate — the frontend should not compute this routing logic independently. A resend supersedes earlier codes, which remain ineligible after the newest code has been consumed.
 
 **Body:**
 ```json
@@ -88,7 +89,7 @@ Verifies the OTP, creates an auth session, sets the refresh-token cookie, and re
   "message": "OTP verified",
   "data": {
     "access_token": "<jwt>",
-    "expires_in": 3600,
+    "expires_in": 900,
     "user": {
       "id": "<uuid>",
       "phone": "+919876543210",
@@ -109,13 +110,12 @@ Verifies the OTP, creates an auth session, sets the refresh-token cookie, and re
 
 | Value | Meaning | Frontend action |
 |---|---|---|
-| `complete_onboarding` | New user; `name` is null | Show name collection screen |
-| `resume_booking` | Returning user; name is set | Proceed to `POST /bookings/hold` |
-| `admin_dashboard` | User has a non-customer role | Redirect to `/admin` |
+| `complete_onboarding` | Onboarding completion timestamp is absent | Show name collection screen |
+| `resume_booking` | Onboarding completion timestamp is present | Continue checkout or the validated login destination |
 
-> `admin_dashboard` takes priority over `complete_onboarding`. If an admin account somehow has no name set, `next_step` is `complete_onboarding` — name collection is required before admin dashboard access.
+The session records `auth_method = 'customer_otp'` and exposes `role: "customer"` and `permissions: ["view_own_bookings"]` for every identity. Administrative access requires email/password authentication and current venue permissions (ADR-013).
 
-**Errors:** `400` invalid OTP, `410` OTP expired, `429` too many attempts.
+**Errors:** `400 OTP_INVALID` for incorrect codes, `400 OTP_EXPIRED` for missing, expired or consumed challenges, `400 OTP_ATTEMPTS_EXCEEDED` for the per-code attempt limit, and `429 OTP_RATE_LIMITED` for the shared IP quota.
 
 ---
 
@@ -1473,8 +1473,10 @@ All errors follow a consistent structure:
 | `INVALID_CURRENT_PASSWORD` | 400 | Current password failed verification |
 | `EMAIL_ALREADY_EXISTS` | 409 | Admin provision: email already in use |
 | `OTP_INVALID` | 400 | Wrong OTP entered |
-| `OTP_EXPIRED` | 410 | OTP TTL has passed |
-| `OTP_RATE_LIMITED` | 429 | Too many OTP requests |
+| `OTP_EXPIRED` | 400 | Latest OTP is missing, expired or already consumed |
+| `OTP_ATTEMPTS_EXCEEDED` | 400 | Latest OTP has reached its verification attempt limit |
+| `OTP_COOLDOWN` | 400 | Phone resend cooldown active; includes `retry_after_seconds` |
+| `OTP_RATE_LIMITED` | 429 | Shared OTP send/verify IP quota exceeded; includes `retry_after_seconds` |
 | `ONBOARDING_INCOMPLETE` | 403 | JWT is valid but `users.name` is NULL; user must complete `/auth/onboarding` before accessing this resource |
 | `INVALID_NAME` | 400 | Name failed validation (too short, empty, or too long) |
 | `COUPON_INVALID` | 400 | Malformed, unknown, inactive, deleted, expired, future-dated, wrong-venue, or yields no discount for the selection |

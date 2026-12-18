@@ -110,7 +110,9 @@ test("desktop administration checks the permission matrix and live workflows", a
   }
   await openPage(page, "courts");
   await page.getByRole("button", { name: "Name", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "Court 1" })).toBeVisible();
+  await expect(page.getByRole("row").filter({
+    has: page.getByRole("cell", { name: "Court 1", exact: true }),
+  })).toBeVisible();
 
   const tabs = {};
   for (const role of ["manager", "staff"]) {

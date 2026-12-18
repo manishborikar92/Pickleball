@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Input, FormField } from "@/components/shared";
 import { phoneSchema } from "@/lib/schemas";
+import { nationalPhone } from "@/lib/customerOtp";
 import { Smartphone } from "lucide-react";
 
 /**
@@ -16,7 +17,7 @@ export function PhoneForm({
   title = "Welcome Back",
   subtitle = "Enter your phone number to receive a 6-digit WhatsApp OTP.",
 }) {
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState(() => nationalPhone(initialPhone) || initialPhone || "");
   const [error, setError] = useState("");
 
   function handleChange(e) {
@@ -48,7 +49,12 @@ export function PhoneForm({
       </div>
 
       <FormField error={error}>
-        <Input
+        {(id, errorId) => <Input
+          id={id}
+          aria-label="Phone number"
+          aria-invalid={!!error}
+          aria-describedby={errorId}
+          autoComplete="tel-national"
           prefix="IN +91"
           value={phone}
           onChange={handleChange}
@@ -58,7 +64,7 @@ export function PhoneForm({
           autoFocus
           disabled={loading}
           error={!!error}
-        />
+        />}
       </FormField>
 
       <Button

@@ -38,7 +38,22 @@
             }
           }
         }
-      }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    pm.test(\"OTP resend cooldown is 30 seconds\", function () {",
+              "        pm.expect(pm.response.json().data.resend_after_seconds).to.eql(30);",
+              "    });",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
     },
     {
       "name": "Verify customer OTP and create session",
@@ -79,6 +94,14 @@
           "listen": "test",
           "script": {
             "exec": [
+              "if (pm.response.code === 200) {",
+              "    pm.test(\"OTP creates a customer-scoped session\", function () {",
+              "        var data = pm.response.json().data;",
+              "        pm.expect(data.user.role).to.eql(\"customer\");",
+              "        pm.expect(data.user.permissions).to.deep.eql([\"view_own_bookings\"]);",
+              "        pm.expect(data.next_step).to.be.oneOf([\"complete_onboarding\", \"resume_booking\"]);",
+              "    });",
+              "}",
               "if (pm.response.code === 200) {",
               "    var jsonData = pm.response.json();",
               "    if (jsonData.success && jsonData.data && jsonData.data.access_token) {",

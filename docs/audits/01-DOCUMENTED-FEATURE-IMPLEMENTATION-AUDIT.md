@@ -12,9 +12,10 @@
 | Classification | Count | Scope Notes |
 |---|---:|---|
 | **Total Documented Requirements Reviewed** | **74** | Explicit requirements across all reviewed `.md`/`.txt` specifications, ADRs, integration docs, plans, and prior audit baselines |
-| **Fully Implemented (Excluded from Active Gap Count)** | **40** | Includes completed Gaps 1.1–1.3 and 5.1–5.3, recorded below for traceability |
-| **Remaining Implementation Gaps (Active Scope)** | **17** | **5 Missing**, **11 Partially Implemented**, **1 Unclear** (conflicting specification rule) |
+| **Fully Implemented (Excluded from Active Gap Count)** | **42** | Includes completed Gaps 1.1–1.3, 2.1, 2.3 and 5.1–5.3, recorded below for traceability |
+| **Remaining Implementation Gaps (Active Scope)** | **14** | **5 Missing**, **9 Partially Implemented** |
 | **Explicitly Deferred / Planned / External Ops** | **17** | Documented as intentionally deferred, planned follow-up, or external Meta/Resend/Razorpay/infra setup |
+| **Withdrawn from Product Scope** | **1** | Gap 2.2 was withdrawn by product decision. |
 
 ---
 
@@ -38,7 +39,7 @@ The following items carried in earlier audit documents were verified as complete
 * **Promotions and pricing status:** Gaps 5.1–5.3 are implemented. Venue managers can manage coupons and pricing rules, and checkout records coupon usage with both redemption limits enforced. See Section 3.5.
 * **Admin Overview implementation details:** Previously cited a deleted mock helper in `lib/api.js`; updated to reflect [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js#L34-L63), which now reads real `activeCourts` via `getVenue()` and returns `null` (rendered as `"—"` in [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js#L8-L14)) for missing backend analytics metrics (Gap 4.1).
 * **Admin force-cancellation endpoint path:** Updated stale `POST /bookings/:id/cancel` reference to the documented `POST /admin/bookings/:id/cancel` contract in [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L1072) (Gap 4.2).
-* **Playwright E2E scope:** [`web/e2e/`](../../web/e2e) now includes five specs, including `admin-pricing`, alongside the `node:test` suites (Section 4, Item 16).
+* **Playwright E2E scope:** [`web/e2e/`](../../web/e2e) now includes six specs, including `customer-auth` and `admin-pricing`, alongside the `node:test` suites (Section 4, Item 16).
 
 ---
 
@@ -77,32 +78,27 @@ The following items carried in earlier audit documents were verified as complete
 
 ### 3.2 Customer Authentication UI and Spec Alignment
 
-#### Gap 2.1: OTP Resend Action Wiring, 30-Second Countdown, and Masked Phone Display
+#### Gap 2.1: OTP Resend Action Wiring, 30-Second Countdown, and Masked Phone Display — Complete
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L155-L162) (§2.3 Step 2 *OTP Entry*), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L247-L249) (§2.7 *Dedicated Login Page*).
-* **Documented requirement:** The OTP screen must display the masked phone number (`"Sent to +91 XXXXX XXXXX"`, last 5 digits visible) and a `"Resend Code"` control governed by a 30-second countdown timer that actually triggers a new OTP send (`POST /auth/otp/send`).
-* **Current implementation status:** **Partially implemented**.
-* **Existing implementation:** [`OtpForm.js`](../../web/src/components/features/auth/steps/OtpForm.js#L39-L77) accepts an optional `onResend` callback, displays unmasked `Sent to {phone}.`, has no 30-second countdown state, and sets local error copy `"Verification code has been resent."` when clicked. Neither [`CustomerLoginForm.js`](../../web/src/components/features/auth/CustomerLoginForm.js#L79-L85) nor [`CustomerCheckoutAuthGate.js`](../../web/src/components/features/auth/CustomerCheckoutAuthGate.js#L109-L116) passes `onResend` to `<OtpForm>`. (Backend cooldown enforcement in [`auth.service.js`](../../server/src/modules/auth/auth.service.js#L130-L136) works on `/otp/send`).
-* **Remaining gap:** Wire `onResend` in both `CustomerLoginForm` and `CustomerCheckoutAuthGate` to call `sendCustomerOtpAction(phone)`, implement the 30-second cooldown countdown before enabling resend, and mask the first 5 digits of the phone display.
+* **Documented requirement:** The OTP screen must display a masked phone number (example `"Sent to +91 XXXXX 43210"`, last 5 national digits visible) and a `"Resend Code"` control governed by a 30-second countdown that actually triggers `POST /auth/otp/send`.
+* **Current implementation status:** **Complete**.
+* **Existing implementation:** [`OtpForm.js`](../../web/src/components/features/auth/steps/OtpForm.js) masks the phone and renders the countdown and resend state. Both flows use [`useCustomerOtp.js`](../../web/src/hooks/useCustomerOtp.js) to send OTPs through Server Actions, guard competing requests and synchronize server retry metadata. [`auth.service.js`](../../server/src/modules/auth/auth.service.js) enforces the approved 30-second cooldown and verifies only the newest unused code under a phone lock. The [Chromium customer auth suite](../../web/e2e/customer-auth.spec.js) and [PostgreSQL OTP test](../../server/tests/integration/customer-otp.test.js) cover resend, failure recovery, checkout dismissal and database concurrency.
+* **Remaining gap:** None for local implementation. Live WhatsApp delivery requires the configured provider.
 * **Dependencies / relevant areas:** [`OtpForm.js`](../../web/src/components/features/auth/steps/OtpForm.js), [`CustomerLoginForm.js`](../../web/src/components/features/auth/CustomerLoginForm.js), [`CustomerCheckoutAuthGate.js`](../../web/src/components/features/auth/CustomerCheckoutAuthGate.js).
-* **Priority / severity:** **Medium** — Directly affects end users needing an OTP resend during login or checkout.
+* **Priority / severity:** **Resolved** — Both customer authentication flows support actual resend with synchronized cooldown.
 
-#### Gap 2.2: Dedicated Login and Onboarding Step Progress Indicators and OTP Back Arrow
-* **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L237-L240) (§2.7 `/login`), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L278-L280) (§2.8 `/onboarding`).
-* **Documented requirement:** `/login` requires a step progress indicator (`Step 1 of 2` / `Step 2 of 2`) and a back-arrow on the OTP step to return to phone entry; `/onboarding` requires `"Step 2 of 2 — Almost done!"`.
-* **Current implementation status:** **Partially implemented**.
-* **Existing implementation:** [`CustomerLoginForm.js`](../../web/src/components/features/auth/CustomerLoginForm.js#L69-L88) switches cleanly between `PhoneForm` and `OtpForm`, and [`NameForm.js`](../../web/src/components/features/auth/steps/NameForm.js#L46-L47) renders `"Almost there!"`, but neither renders a step progress indicator or a back button to edit the phone number on the OTP step.
-* **Remaining gap:** Step counter labels and an OTP-to-phone back action button in `CustomerLoginForm` / `OtpForm` / `NameForm`.
-* **Dependencies / relevant areas:** [`CustomerLoginForm.js`](../../web/src/components/features/auth/CustomerLoginForm.js), [`OtpForm.js`](../../web/src/components/features/auth/steps/OtpForm.js), [`NameForm.js`](../../web/src/components/features/auth/steps/NameForm.js).
-* **Priority / severity:** **Low** — Usability polish on `/login` and `/onboarding`.
+#### Gap 2.2: Dedicated Authentication Progress and OTP Return Controls — Withdrawn from Product Scope
+* **Scope decision:** Dedicated login and onboarding progress displays and OTP-to-phone navigation were deliberately removed from the UI and product specification (§2.7 and §2.8). The authentication and onboarding workflows are covered by the remaining requirements.
+* **Current implementation status:** **Withdrawn from scope** (excluded from both implemented and active gap counts).
 
-#### Gap 2.3: `POST /auth/otp/verify` `admin_dashboard` Precedence Rule Conflict
-* **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L101-L104) (§2.2 step 4) and [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L114-L116) (§2) vs. [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L300-L302) (§2.8) and [`ADR-013`](../adrs/ADR-013-admin-account-lifecycle.md#L9-L15).
-* **Documented requirement:** Conflicting statements in the project documentation: `02-BUSINESS-LOGIC.md` §2.2 step 4 and `02-API-SPECIFICATION.md` §2 state that on `POST /auth/otp/verify`, if a non-customer role exists, `next_step = "admin_dashboard"` (taking priority over `complete_onboarding`). Conversely, `02-BUSINESS-LOGIC.md` §2.8 (`Customer who later becomes an admin user`) and `ADR-013` state that OTP sessions remain strictly customer-scoped and admin console access requires email/password login (`auth_method = 'admin_password'`).
-* **Current implementation status:** **Unclear** *(conflicting documentation statements; code implements strict separation per ADR-013)*.
-* **Existing implementation:** [`auth.service.js`](../../server/src/modules/auth/auth.service.js#L203-L207) serializes every OTP login as `customer` (`permissions: ['view_own_bookings']`) and returns only `'resume_booking'` or `'complete_onboarding'`, never `'admin_dashboard'`. [`CustomerLoginForm.js`](../../web/src/components/features/auth/CustomerLoginForm.js#L52-L57) only branches on `complete_onboarding` vs default redirect.
-* **Remaining gap:** Either reconcile [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L101-L104) §2.2 and [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L114-L116) to remove the obsolete `admin_dashboard` OTP branch, or confirm whether any legacy behavior was intended.
+#### Gap 2.3: `POST /auth/otp/verify` `admin_dashboard` Precedence Rule Conflict — Complete
+* **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L95-L107) (§2.2) and [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L110-L118) (§2), [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L308) (§2.8) and [`ADR-013`](../adrs/ADR-013-admin-account-lifecycle.md#L11).
+* **Documented requirement:** The approved ADR-013 decision requires customer-scoped OTP sessions and admin-password authentication for administrative access, including when the identity has linked admin assignments.
+* **Current implementation status:** **Complete**.
+* **Existing implementation:** [`auth.service.js`](../../server/src/modules/auth/auth.service.js) creates a `customer_otp` session with the customer role and onboarding-dependent `next_step`. The verification Server Action validates the customer response before writing cookies. Business logic, API and UI specifications remove the obsolete OTP admin-dashboard branch. OpenAPI and generated Postman contracts describe the customer-specific response, and [`admin-lifecycle.test.js`](../../server/tests/integration/admin-lifecycle.test.js) verifies linked-identity isolation.
+* **Remaining gap:** None.
 * **Dependencies / relevant areas:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md), [`auth.service.js`](../../server/src/modules/auth/auth.service.js).
-* **Priority / severity:** **Low** — Code enforces the safer security design (`ADR-013`), leaving only stale documentation inconsistency.
+* **Priority / severity:** **Resolved** — Specifications and implementation agree on password-scoped administrative access.
 
 ---
 
@@ -301,7 +297,7 @@ Per strict audit constraints, these **17** items are documented as **Deferred**,
 | 13 | **Multi-Tenancy** | Multi-Venue Operational Layer, Admin Venue Switcher, and Slug-Keyed Static Venue Fallbacks | Explicitly Deferred | [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) §1–2 & §4.2, [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) Domain B, [`03-issues-register.md`](../plans/web-modernization/03-issues-register.md) `ME-9` | Single venue resolved via [`venue.config.js`](../../web/src/config/venue.config.js) + `enrichVenueConfiguration()` in [`normalizers.js`](../../web/src/lib/normalizers.js) |
 | 14 | **Booking Lifecycle** | Owner-Scoped Hold Release Endpoint (`POST /bookings/:bookingId/release`) | Explicitly Deferred / Remediation Debt | [`04-ISSUES-AND-DEBT.md`](../ai/04-ISSUES-AND-DEBT.md) §4.3 | Pending holds expire via 10-min TTL only (`expire-pending-holds`) |
 | 15 | **Pricing** | Stackable Coupons (`coupons.is_stackable`) | Explicitly Deferred | [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#L352) Domain C note | Schema/service apply one coupon per booking after unit modifiers |
-| 16 | **Web DX and Testing** | Web Modernization Tooling and Testing Expansion (Prettier, Husky, lint-staged, `checkJs`/`tsc --noEmit`, Vitest/RTL, Customer OTP/RBAC-Staff E2E, `useReportWebVitals`/`@next/bundle-analyzer`, `.github/workflows` CI) | Intentionally Deferred (`Phases 6–7`) / Partial | [`web-modernization/README.md`](../plans/web-modernization/README.md), [`06-implementation-plan.md`](../plans/web-modernization/06-implementation-plan.md) Phases 3.8 & 6–7 | ESLint with the `@/app/*` boundary rule, `node:test`, and five Playwright specs exist. The pricing workflow exercises customer OTP checkout and staff pricing denial. `.github/` does not exist, `jsconfig.json` lacks `checkJs`, and `web/package.json` lacks `format` and `tsc` scripts. |
+| 16 | **Web DX and Testing** | Web Modernization Tooling and Testing Expansion (Prettier, Husky, lint-staged, `checkJs`/`tsc --noEmit`, Vitest/RTL, Customer OTP/RBAC-Staff E2E, `useReportWebVitals`/`@next/bundle-analyzer`, `.github/workflows` CI) | Intentionally Deferred (`Phases 6–7`) / Partial | [`web-modernization/README.md`](../plans/web-modernization/README.md), [`06-implementation-plan.md`](../plans/web-modernization/06-implementation-plan.md) Phases 3.8 & 6–7 | ESLint with the `@/app/*` boundary rule, `node:test`, and six Playwright specs exist. The dedicated customer-auth spec covers login, resend, onboarding and checkout; pricing covers staff pricing denial. `.github/` does not exist, `jsconfig.json` lacks `checkJs`, and `web/package.json` lacks `format` and `tsc` scripts. |
 | 17 | **Production Ops** | Production Deployment, Structured Log Sink, Uptime/Error Monitoring, Audit Events, and CI/CD Pipeline | Planned Pre-Launch Ops | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md) §2–3, [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md) | Not yet provisioned in repository or CI |
 
 ---
@@ -318,6 +314,10 @@ Per strict audit constraints, these **17** items are documented as **Deferred**,
 * **Promotions follow-up verification:** Server `npm test` passed 262 tests on disposable PostgreSQL 18, including clean migration, populated upgrade, coupon contention, and Razorpay capture and refund reconciliation with provider fixtures. Web `npm test` passed 106 tests, and the Next.js production build succeeded. The complete Chromium suite with `ADMIN_DESKTOP_AUDIT=1` passed all seven workflows. OpenAPI tests passed and the Postman collections were regenerated.
 
 * **Admin authentication and user management verification (2026-12-18):** The complete server `npm test` suite passed 265 tests on disposable PostgreSQL 16, including populated migration, account and invitation transitions, cross-venue authorization, credit idempotency and rollback, notification dispatch, and verified phone changes. Web `npm test` passed 109 tests; lint and production build passed. Chromium with `ADMIN_DESKTOP_AUDIT=1` passed all eight workflows, including the new management flow at mobile and desktop sizes, existing auth and recovery, and the desktop permission and notification audits. The new migration, migration status and manual cleanup script succeeded. Live email and WhatsApp use external provider configuration and remain separate operational smoke tests.
+
+* **Customer authentication verification (2026-12-18):** The complete server `npm test` suite passed 271 tests on fresh disposable PostgreSQL 16, including concurrent OTP send/verify, superseded and expired codes, provider failure recovery, and linked admin identity isolation. Web `npm test` passed 112 tests, lint and production build passed, and all 10 Chromium workflows passed with `ADMIN_DESKTOP_AUDIT=1`. The customer-auth browser tests verified actual resend records, early cooldown rejection, failure recovery, duplicate-click protection, dedicated onboarding, checkout dismissal and resumed selection. All 14 existing migrations and the seed succeeded, and the Auth Postman collection was regenerated. Live WhatsApp delivery remains an operational check.
+
+* **Dedicated authentication UI scope adjustment (2026-12-18):** All 112 frontend unit tests, 33 focused backend authentication tests, four focused PostgreSQL authentication integration tests, and all 10 Chromium workflows passed. Frontend lint, the affected server test-fixture lint and the production build passed. Browser assertions verify the absence of the withdrawn controls on login and onboarding, with masked phone display, resend, invalid-code recovery, successful OTP verification, onboarding submission and checkout preserved.
 
 ---
 

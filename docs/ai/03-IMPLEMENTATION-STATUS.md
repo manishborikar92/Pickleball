@@ -14,7 +14,7 @@ We classify codebase features using the following lifecycle states:
 
 | Feature Module | Status | Target Specification | Mapped Directory |
 |---|---|---|---|
-| Customer Auth (OTP) | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` |
+| Customer Auth (OTP) | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/components/features/auth` |
 | Optimistic Proxy + Proactive Refresh | **Built** | `docs/product/03-UI-UX-SPECIFICATION.md` | `web/proxy.js` |
 | Data Access Layer + Authz Boundary | **Built** | `docs/plans/web-modernization/` | `web/src/lib/dal` |
 | Server Actions (mutations, route-independent) | **Built** | `docs/plans/web-modernization/` | `web/src/lib/actions` |
@@ -36,7 +36,12 @@ We classify codebase features using the following lifecycle states:
 
 ### 2.1 Customer Authentication & Onboarding (Built)
 - [x] **OTP Dispatch Service**: Dispatches random 6-digit verification codes using Meta Business API calls. Configured inside `server/src/modules/auth/otp.provider.js`.
-- [x] **Rate Limit Cooldowns**: Blocks subsequent OTP requests for 60 seconds. OTP holds expire after 10 minutes.
+- [x] **Rate Limit Cooldowns**: Blocks subsequent OTP requests per phone for 30 seconds and shares a five-request-per-IP minute quota between send and verify. The default OTP TTL is five minutes (`OTP_TTL_SECONDS`).
+- [x] **OTP Resend UI**: Both authentication flows call the actual OTP send API on resend, show the masked number and a wall-clock countdown, synchronize structured retry metadata, and provide loading, success and error feedback.
+- [x] **OTP Supersession**: The latest customer OTP is the only eligible challenge. Phone advisory locks serialize issuance and consumption; a consumed latest code never reactivates an earlier code.
+- [x] **Customer Session Contract**: OTP verification exposes only the customer role and `complete_onboarding` or `resume_booking`; the Server Action validates the response before issuing browser cookies. Admin access remains password-scoped (ADR-013).
+- [x] **Customer Authentication Verification**: 271 backend tests (including PostgreSQL OTP concurrency and linked admin identity isolation), 112 frontend unit tests, lint, production build, and all 10 Chromium workflows with the desktop audit enabled passed on disposable PostgreSQL 16 (2026-12-18). Live WhatsApp delivery requires configured production provider verification.
+- **Authentication UI scope adjustment verification** (2026-12-18): Following the withdrawal of Gap 2.2, all 112 frontend unit tests, 37 focused backend authentication tests and 10 Chromium workflows passed. Lint and the production build passed. The browser regression checks assert the absence of the withdrawn controls and verify continued authentication and onboarding.
 - [x] **Profile Creation**: Customer entries are auto-generated upon verifying OTP.
 - [x] **In-Context Authentication**: Login modal holds consecutive slot parameter state variables.
 - [x] **Onboarding Redirects**: Forces redirect to `/onboarding` if profile properties are missing.

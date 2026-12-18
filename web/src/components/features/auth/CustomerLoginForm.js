@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, FormAlert } from "@/components/shared";
-import { sendCustomerOtpAction, verifyCustomerOtpAction } from "@/lib/actions/auth";
+import { useCustomerOtp } from "@/hooks/useCustomerOtp";
 import { safeNext } from "@/lib/safeNext";
 import { PhoneForm } from "./steps/PhoneForm";
 import { OtpForm } from "./steps/OtpForm";
@@ -16,38 +15,13 @@ export function CustomerLoginForm({ onSuccess, showAdminLink = false, inline = f
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [step, setStep] = useState("phone"); // "phone" | "otp"
-  const [phone, setPhone] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const auth = useCustomerOtp();
+  const { step, phone, pending, countdown } = auth;
 
-  async function handlePhoneSubmit(verifiedPhone) {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await sendCustomerOtpAction(verifiedPhone);
-      if (!res.ok) throw new Error(res.error.message);
-      setPhone(verifiedPhone);
-      setStep("otp");
-    } catch (err) {
-      setError("Failed to send OTP. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleOtpSubmit(otpCode) {
-    setLoading(true);
-    setError("");
-
-    try {
-      const res = await verifyCustomerOtpAction(phone, otpCode);
-      if (!res.ok) throw new Error(res.error.message);
-
-      const nextStep = res.data?.next_step;
-
+  function handleOtpSubmit(otpCode) {
+    return auth.verify(otpCode, ({ next_step: nextStep }, verifiedPhone) => {
       if (onSuccess) {
-        onSuccess({ phone, isNew: nextStep === "complete_onboarding" });
+        onSuccess({ phone: verifiedPhone, isNew: nextStep === "complete_onboarding" });
       } else {
         const next = safeNext(searchParams.get("next"), "/dashboard/overview");
         if (nextStep === "complete_onboarding") {
@@ -57,22 +31,15 @@ export function CustomerLoginForm({ onSuccess, showAdminLink = false, inline = f
         }
         router.refresh();
       }
-    } catch (err) {
-      setError("Failed to verify OTP. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    });
   }
-
-  const errorBanner = <FormAlert type="error" message={error} />;
 
   const content = (
     <div className="space-y-6">
       {step === "phone" && (
         <PhoneForm
-          initialPhone={phone}
-          onSubmit={handlePhoneSubmit}
-          loading={loading}
+          onSubmit={auth.send}
+          loading={Boolean(pending)}
         />
       )}
 
@@ -80,11 +47,14 @@ export function CustomerLoginForm({ onSuccess, showAdminLink = false, inline = f
         <OtpForm
           phone={phone}
           onSubmit={handleOtpSubmit}
-          loading={loading}
+          onResend={auth.resend}
+          pending={pending}
+          countdown={countdown}
         />
       )}
 
-      {errorBanner}
+      <FormAlert type="error" message={auth.error} />
+      <FormAlert type="success" message={auth.success} />
 
       {showAdminLink && (
         <div className="mt-4 border-t border-line/40 pt-4 text-center">

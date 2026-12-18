@@ -15,11 +15,11 @@ export const createAuthRepository = ({ prisma } = {}) => {
     });
   },
 
-  async findLatestActiveOtp({ phone }) {
+  async findLatestCustomerOtp({ phone }) {
     return db().otpRequest.findFirst({
       where: {
         phone,
-        verifiedAt: null,
+        purpose: 'customer_login',
       },
       orderBy: { createdAt: 'desc' },
     });

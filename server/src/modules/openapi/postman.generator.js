@@ -64,25 +64,46 @@ const buildRequest = ({ path, method, operation, apiPrefix = '' }) => {
     .map(({ name, schema }) => ({ key: name, value: schema?.example ?? '', type: 'text' })) || [];
   
   // Automatic extraction of JWT access token upon successful auth callback
-  const isAuthCallback = 
-    (path.endsWith('/auth/otp/verify') && method.toLowerCase() === 'post') ||
+  const isOtpSend = path.endsWith('/auth/otp/send') && method.toLowerCase() === 'post';
+  const isOtpVerify = path.endsWith('/auth/otp/verify') && method.toLowerCase() === 'post';
+  const isAuthCallback =
+    isOtpVerify ||
     (path.endsWith('/auth/admin/login') && method.toLowerCase() === 'post') ||
     (path.endsWith('/auth/admin/change-password') && method.toLowerCase() === 'post') ||
     (path.endsWith('/auth/refresh') && method.toLowerCase() === 'post');
 
-  const testEvent = isAuthCallback ? [
+  const tests = [];
+  if (isOtpSend) tests.push(
+    'if (pm.response.code === 200) {',
+    '    pm.test("OTP resend cooldown is 30 seconds", function () {',
+    '        pm.expect(pm.response.json().data.resend_after_seconds).to.eql(30);',
+    '    });',
+    '}',
+  );
+  if (isOtpVerify) tests.push(
+    'if (pm.response.code === 200) {',
+    '    pm.test("OTP creates a customer-scoped session", function () {',
+    '        var data = pm.response.json().data;',
+    '        pm.expect(data.user.role).to.eql("customer");',
+    '        pm.expect(data.user.permissions).to.deep.eql(["view_own_bookings"]);',
+    '        pm.expect(data.next_step).to.be.oneOf(["complete_onboarding", "resume_booking"]);',
+    '    });',
+    '}',
+  );
+  if (isAuthCallback) tests.push(
+    'if (pm.response.code === 200) {',
+    '    var jsonData = pm.response.json();',
+    '    if (jsonData.success && jsonData.data && jsonData.data.access_token) {',
+    '        pm.environment.set("accessToken", jsonData.data.access_token);',
+    '        console.log("Automatically saved new access_token to accessToken env variable");',
+    '    }',
+    '}',
+  );
+  const testEvent = tests.length ? [
     {
       listen: 'test',
       script: {
-        exec: [
-          'if (pm.response.code === 200) {',
-          '    var jsonData = pm.response.json();',
-          '    if (jsonData.success && jsonData.data && jsonData.data.access_token) {',
-          '        pm.environment.set("accessToken", jsonData.data.access_token);',
-          '        console.log("Automatically saved new access_token to accessToken env variable");',
-          '    }',
-          '}'
-        ],
+        exec: tests,
         type: 'text/javascript'
       }
     }

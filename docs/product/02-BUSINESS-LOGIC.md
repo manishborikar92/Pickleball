@@ -95,14 +95,15 @@ PATH C — Already authenticated (valid session cookie):
 ### 2.2 OTP Verification — User Record Lifecycle
 
 On `POST /auth/otp/verify`:
-1. Verify OTP hash and expiry in `otp_requests`.
+1. Verify the latest issued customer-login OTP against its hash, expiry, verification state, and attempt limit in `otp_requests`. A newer OTP supersedes every earlier code for the phone.
 2. **Find or create** `users` record by phone (upsert on `phone`).
 3. Set `is_phone_verified = true`.
-4. Resolve `venue_user_roles` for this user to determine `next_step`:
-   - Non-customer role exists → `next_step = "admin_dashboard"`
+4. Resolve `next_step` from the onboarding completion timestamp:
    - Onboarding completion timestamp is not set → `next_step = "complete_onboarding"`
    - Onboarding completion timestamp is set → `next_step = "resume_booking"`
-5. Create an `auth_sessions` row, issue a short-lived access token, and set the initial rotating refresh token cookie.
+5. Create an `auth_sessions` row with `auth_method = 'customer_otp'`, issue a short-lived access token, and set the initial rotating refresh token cookie. The effective role is `customer` with `view_own_bookings`, including when the identity has venue admin assignments (ADR-013).
+
+OTP issuance uses a 30-second per-phone cooldown enforced under a PostgreSQL phone lock. Send and verify share a limit of five requests per IP per minute. The default OTP lifetime is five minutes, configurable through `OTP_TTL_SECONDS`.
 
 ### 2.3 Name Collection — `POST /auth/onboarding`
 
@@ -242,14 +243,15 @@ requireAuth:
   1. Extract Bearer token from Authorization header
   2. Verify JWT signature (same secret for both auth paths)
   3. Check exp > NOW()
-  4. Load users record by `sub` and attach it to `req.user`
-  5. Proceed
+  4. Load the persisted session by `sid`, validate its state and user, and attach the session method to `req.auth`
+  5. For admin-password sessions, verify credential eligibility and enforce forced password change
 
 requirePermission('edit_pricing'):
   1. requireAuth (above)
-  2. Load venue_user_roles for req.user.id at the target venue
-  3. Load role_permissions for that role
-  4. Check 'edit_pricing' permission exists → proceed or 403
+  2. Require auth_method = 'admin_password'
+  3. Load venue_user_roles for req.auth.subject at the target venue
+  4. Load role_permissions for that role
+  5. Check 'edit_pricing' permission exists → proceed or 403
 
 requireOnboarding:
   1. requireAuth

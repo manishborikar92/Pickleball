@@ -29,3 +29,5 @@ Expose an OTP provider interface with `sendOtp({ phone, code, purpose })`. Selec
 ## Consequences
 
 Production WhatsApp work can be added or replaced without changing OTP validation, user upsert, session issuance, or frontend flows.
+
+The customer login service owns the 30-second resend cooldown and latest-code selection under the phone lock. The provider receives a new send only after the service accepts issuance. Sandbox and test providers exercise the same service and resend workflow; a live delivery check is an operational requirement.

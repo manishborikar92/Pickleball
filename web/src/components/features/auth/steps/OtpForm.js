@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Button, Input, FormField } from "@/components/shared";
 import { otpSchema } from "@/lib/schemas";
+import { maskCustomerPhone } from "@/lib/customerOtp";
+import { formatCountdown } from "@/lib/bookingEngine";
 
 /**
  * OtpForm - Step 2: Verification of the 6-digit OTP code.
@@ -12,11 +14,13 @@ export function OtpForm({
   phone,
   onSubmit,
   onResend,
-  loading,
+  pending,
+  countdown = 0,
   title = "Enter Code",
 }) {
   const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
+  const loading = Boolean(pending);
 
   function handleChange(e) {
     setOtp(e.target.value);
@@ -36,12 +40,10 @@ export function OtpForm({
     onSubmit(parsed.data);
   }
 
-  function handleResendCode() {
-    setOtp("");
-    setError("Verification code has been resent.");
-    if (onResend) {
-      onResend();
-    }
+  async function handleResendCode() {
+    if (loading || countdown > 0 || !onResend) return;
+    setError("");
+    if (await onResend()) setOtp("");
   }
 
   return (
@@ -49,12 +51,17 @@ export function OtpForm({
       <div className="text-center">
         <h2 className="text-2xl font-black sm:text-3xl">{title}</h2>
         <p className="mt-2 text-sm text-muted font-medium">
-          Sent to {phone}.
+          Sent to {maskCustomerPhone(phone)}
         </p>
       </div>
 
       <FormField error={error}>
-        <Input
+        {(id, errorId) => <Input
+          id={id}
+          aria-label="Verification code"
+          aria-invalid={!!error}
+          aria-describedby={errorId}
+          autoComplete="one-time-code"
           value={otp}
           onChange={handleChange}
           placeholder="123456"
@@ -64,16 +71,18 @@ export function OtpForm({
           disabled={loading}
           error={!!error}
           className="py-4 text-center text-3xl md:text-3xl font-black tracking-[0.35em] rounded-xl"
-        />
+        />}
       </FormField>
 
       <button
         type="button"
         onClick={handleResendCode}
-        disabled={loading}
-        className="mx-auto block p-2 text-sm font-bold text-accent hover:underline active:opacity-70 disabled:opacity-50"
+        disabled={loading || countdown > 0 || !onResend}
+        className="mx-auto block rounded-md p-2 text-sm font-bold text-accent hover:underline active:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
       >
-        Resend Code
+        {pending === "resend" ? "Sending code…" : countdown > 0
+          ? `Resend Code in ${formatCountdown(countdown).padStart(5, "0")}`
+          : "Resend Code"}
       </button>
 
       <Button
@@ -81,7 +90,7 @@ export function OtpForm({
         type="submit"
         disabled={loading}
       >
-        {loading ? "Verifying..." : "Verify OTP"}
+        {pending === "verify" ? "Verifying..." : "Verify OTP"}
       </Button>
     </form>
   );

@@ -21,6 +21,16 @@ import { adminDestination, ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-naviga
 import { adminLockoutMessage } from "@/lib/admin-lockout";
 import { phoneSchema, otpSchema, nameSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
+import { isCustomerOtpResponse } from "@/lib/customerOtp";
+
+function otpFailure(error) {
+  const result = fail(error);
+  const retryAfter = error?.details?.retry_after_seconds;
+  if (Number.isInteger(retryAfter) && retryAfter > 0) {
+    result.error.retryAfterSeconds = retryAfter;
+  }
+  return result;
+}
 
 export async function sendCustomerOtpAction(phone) {
   const parsed = phoneSchema.safeParse(phone);
@@ -34,7 +44,7 @@ export async function sendCustomerOtpAction(phone) {
     });
     return ok(payload.data);
   } catch (error) {
-    return fail(error);
+    return otpFailure(error);
   }
 }
 
@@ -56,21 +66,20 @@ export async function verifyCustomerOtpAction(phone, otp) {
       body: { phone: parsedPhone.data, otp: parsedOtp.data },
     });
 
-    const role = resolveRole(payload.data.user);
-    if (!role) {
-      throw new Error("Authentication response did not include a role.");
+    if (!isCustomerOtpResponse(payload.data)) {
+      throw new Error("Invalid customer authentication response.");
     }
 
     await setSessionCookies({
       accessToken: payload.data.access_token,
       refreshToken: extractCookieValue(setCookie, COOKIE_NAMES.REFRESH_TOKEN),
       user: payload.data.user,
-      role,
+      role: CUSTOMER_ROLE,
     });
 
-    return ok(payload.data);
+    return ok({ user: payload.data.user, next_step: payload.data.next_step });
   } catch (error) {
-    return fail(error);
+    return otpFailure(error);
   }
 }
 

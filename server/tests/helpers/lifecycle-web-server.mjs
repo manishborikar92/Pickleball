@@ -24,16 +24,50 @@ const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.per
 let lifecycleClockOffset = 0;
 let pricing;
 let managementCustomer;
+const customerAuthFixtures = new Map();
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
-  configureRoutes(router, { root, email, prisma, deliveries, lifecycle, venue, loginLimiter }) {
+  configureRoutes(router, { root, email, prisma, deliveries, lifecycle, venue, loginLimiter, otpLimiter }) {
     const browserEmails = Object.fromEntries(['staff', 'manager', 'super_admin'].map((role) => [role, email(`browser-${role}`)]));
     router.get('/__test/fixture', (_req, res) => res.json({ root, browserEmails }));
     // Independent scenarios share the loopback IP. Reset only the fixture's
     // real login limiter between them, so each exercises the normal quota.
     router.post('/__test/reset-login-limit', (req, res) => {
       loginLimiter.resetKey(req.ip);
+      res.sendStatus(204);
+    });
+    router.get('/__test/customer-auth', async (req, res) => {
+      otpLimiter.resetKey(req.ip);
+      const scope = await createAdminOperationsFixture({ app: fixture.app });
+      const court = await scope.court('Customer authentication test court');
+      const returning = await scope.person(null, 'customer_otp');
+      const phones = [scope.newPhone(), returning.user.phone];
+      const id = randomUUID();
+      customerAuthFixtures.set(id, { scope, phones });
+      res.json({
+        id, phones: phones.map((phone) => phone.slice(3)), slug: scope.venue.slug,
+        date: dateOffset(scope.today, 1), court: court.name,
+      });
+    });
+    router.get('/__test/customer-auth/:id/otp-count/:index', async (req, res) => {
+      const phone = customerAuthFixtures.get(req.params.id)?.phones[Number(req.params.index)];
+      if (!phone) return res.sendStatus(404);
+      res.json({ count: await prisma.otpRequest.count({ where: { phone } }) });
+    });
+    router.post('/__test/customer-auth/:id/age/:index', async (req, res) => {
+      const phone = customerAuthFixtures.get(req.params.id)?.phones[Number(req.params.index)];
+      if (!phone) return res.sendStatus(404);
+      const latest = await prisma.otpRequest.findFirst({ where: { phone }, orderBy: { createdAt: 'desc' } });
+      if (!latest) return res.sendStatus(404);
+      await prisma.otpRequest.update({ where: { id: latest.id }, data: { createdAt: new Date(Date.now() - 31000) } });
+      res.sendStatus(204);
+    });
+    router.post('/__test/customer-auth/:id/cleanup', async (req, res) => {
+      const entry = customerAuthFixtures.get(req.params.id);
+      if (!entry) return res.sendStatus(404);
+      await entry.scope.cleanUp();
+      customerAuthFixtures.delete(req.params.id);
       res.sendStatus(204);
     });
     router.get('/__test/management', async (_req, res) => {

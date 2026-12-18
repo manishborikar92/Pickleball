@@ -83,10 +83,11 @@ export const createOpenApiSpec = ({ config } = {}) => {
         },
         OtpSendResponse: {
           type: 'object',
-          required: ['phone', 'expires_in_seconds'],
+          required: ['phone', 'expires_in_seconds', 'resend_after_seconds'],
           properties: {
             phone: { type: 'string', example: '+919876543210' },
             expires_in_seconds: { type: 'integer', example: 300 },
+            resend_after_seconds: { type: 'integer', minimum: 1, example: 30 },
             sandbox_otp: { type: 'string', example: '123456' },
           },
         },
@@ -116,6 +117,48 @@ export const createOpenApiSpec = ({ config } = {}) => {
             },
             next_step: { type: 'string', example: 'admin_dashboard' },
           },
+        },
+        CustomerOtpResponse: {
+          type: 'object',
+          required: ['access_token', 'expires_in', 'user', 'next_step'],
+          properties: {
+            access_token: { type: 'string', example: 'eyJhbGciOiJIUzI1NiIsIn...' },
+            expires_in: { type: 'integer', example: 900 },
+            user: {
+              type: 'object',
+              required: ['id', 'phone', 'name', 'role', 'permissions', 'onboarding_complete', 'is_new_user'],
+              properties: {
+                id: { type: 'string', example: 'user-1' },
+                phone: { type: 'string', example: '+919876543210' },
+                name: { type: 'string', nullable: true, example: 'Asha Mehta' },
+                role: { type: 'string', enum: ['customer'], example: 'customer' },
+                permissions: {
+                  type: 'array', minItems: 1, maxItems: 1,
+                  items: { type: 'string', enum: ['view_own_bookings'] },
+                },
+                onboarding_complete: { type: 'boolean', example: true },
+                is_new_user: { type: 'boolean', example: false },
+              },
+            },
+            next_step: { type: 'string', enum: ['complete_onboarding', 'resume_booking'], example: 'resume_booking' },
+          },
+        },
+        OtpRateLimitError: {
+          allOf: [
+            { $ref: '#/components/schemas/ApiError' },
+            {
+              type: 'object',
+              properties: {
+                data: {
+                  type: 'object',
+                  properties: {
+                    code: { type: 'string', enum: ['OTP_COOLDOWN', 'OTP_RATE_LIMITED'] },
+                    retry_after_seconds: { type: 'integer', minimum: 1, example: 18 },
+                  },
+                },
+              },
+            },
+          ],
         },
         UserProfile: {
           type: 'object',
@@ -314,6 +357,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
         post: {
           tags: ['Auth'],
           summary: 'Send customer OTP',
+          description: 'Sends a new customer login OTP. Requests for the same phone are subject to a 30-second cooldown.',
           requestBody: {
             required: true,
             content: {
@@ -346,12 +390,24 @@ export const createOpenApiSpec = ({ config } = {}) => {
               },
             },
             400: {
-              description: 'Invalid phone or bad request',
+              description: 'Invalid phone or active per-phone cooldown (OTP_COOLDOWN with retry_after_seconds)',
               content: {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/ApiError' },
+                  examples: {
+                    cooldown: {
+                      value: {
+                        success: false, message: 'Please wait 18 seconds before requesting a new OTP.',
+                        data: { code: 'OTP_COOLDOWN', retry_after_seconds: 18 },
+                      },
+                    },
+                  },
                 },
               },
+            },
+            429: {
+              description: 'OTP request rate limit exceeded',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/OtpRateLimitError' } } },
             },
           },
         },
@@ -360,6 +416,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
         post: {
           tags: ['Auth'],
           summary: 'Verify customer OTP and create session',
+          description: 'Verifies only the latest unused customer login OTP and creates a customer-scoped session, including for identities with venue admin assignments.',
           requestBody: {
             required: true,
             content: {
@@ -386,7 +443,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
                       {
                         type: 'object',
                         properties: {
-                          data: { $ref: '#/components/schemas/AuthResponse' },
+                          data: { $ref: '#/components/schemas/CustomerOtpResponse' },
                         },
                       },
                     ],
@@ -395,12 +452,16 @@ export const createOpenApiSpec = ({ config } = {}) => {
               },
             },
             400: {
-              description: 'Invalid OTP or parameters',
+              description: 'Invalid, expired, already consumed OTP, failed attempt limit, or invalid parameters',
               content: {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/ApiError' },
                 },
               },
+            },
+            429: {
+              description: 'OTP request rate limit exceeded',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/OtpRateLimitError' } } },
             },
           },
         },

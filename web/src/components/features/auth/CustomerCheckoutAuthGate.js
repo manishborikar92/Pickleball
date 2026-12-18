@@ -1,13 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { Card, FormAlert } from "@/components/shared";
-import {
-  sendCustomerOtpAction,
-  verifyCustomerOtpAction,
-  completeOnboardingAction,
-} from "@/lib/actions/auth";
+import { useCustomerOtp } from "@/hooks/useCustomerOtp";
 import { PhoneForm } from "./steps/PhoneForm";
 import { OtpForm } from "./steps/OtpForm";
 import { NameForm } from "./steps/NameForm";
@@ -24,83 +19,43 @@ export function CustomerCheckoutAuthGate({
   initialPhone = "",
   initialStep = "phone",
 }) {
-  const [step, setStep] = useState(initialStep);
-  const [phone, setPhone] = useState(initialPhone);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const auth = useCustomerOtp({ initialPhone, initialStep });
+  const { step, phone, pending, countdown } = auth;
 
-  async function handlePhoneSubmit(verifiedPhone) {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await sendCustomerOtpAction(verifiedPhone);
-      if (!res.ok) throw new Error(res.error.message);
-      setPhone(verifiedPhone);
-      setStep("otp");
-    } catch (err) {
-      setError(err.message || "Failed to send OTP.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleOtpSubmit(otpCode) {
-    setLoading(true);
-    setError("");
-
-    try {
-      const res = await verifyCustomerOtpAction(phone, otpCode);
-      if (!res.ok) throw new Error(res.error.message);
-
+  function handleOtpSubmit(otpCode) {
+    return auth.verify(otpCode, (data, verifiedPhone) => {
       // The verify response already carries the user + next_step, so there is no
       // need for a second /users/me round-trip via getSessionAction (ME-17).
-      const nextStep = res.data?.next_step;
-      const existingName = res.data?.user?.name || "";
+      const nextStep = data.next_step;
+      const existingName = data.user?.name || "";
 
       if (nextStep !== "complete_onboarding" && existingName) {
         if (onSuccess) {
-          onSuccess({ name: existingName, phone, isNew: false });
+          onSuccess({ name: existingName, phone: verifiedPhone, isNew: false });
         }
       } else {
         if (collectName) {
-          setStep("name");
+          auth.setStep("name");
         } else if (onSuccess) {
-          onSuccess({ name: "", phone, isNew: true });
+          onSuccess({ name: "", phone: verifiedPhone, isNew: true });
         }
       }
-    } catch (err) {
-      setError(err.message || "Failed to verify code and initialize session.");
-    } finally {
-      setLoading(false);
-    }
+    });
   }
 
-  async function handleNameSubmit(fullName) {
-    setLoading(true);
-    setError("");
-
-    try {
-      const res = await completeOnboardingAction(fullName);
-      if (!res.ok) throw new Error(res.error.message);
-      if (onSuccess) {
-        onSuccess({ name: fullName, phone, isNew: true });
-      }
-    } catch (err) {
-      setError(err.message || "Failed to save profile name.");
-    } finally {
-      setLoading(false);
-    }
+  function handleNameSubmit(fullName) {
+    return auth.completeName(fullName, (name, verifiedPhone) => {
+      onSuccess?.({ name, phone: verifiedPhone, isNew: true });
+    });
   }
-
-  const errorBanner = <FormAlert type="error" message={error} />;
 
   const innerForm = (
     <div className="space-y-6">
       {step === "phone" && (
         <PhoneForm
           initialPhone={phone}
-          onSubmit={handlePhoneSubmit}
-          loading={loading}
+          onSubmit={auth.send}
+          loading={Boolean(pending)}
           title="Verify to Continue"
           subtitle="Enter your phone to receive a 6-digit WhatsApp OTP."
         />
@@ -110,7 +65,9 @@ export function CustomerCheckoutAuthGate({
         <OtpForm
           phone={phone}
           onSubmit={handleOtpSubmit}
-          loading={loading}
+          onResend={auth.resend}
+          pending={pending}
+          countdown={countdown}
           title="Enter Code"
         />
       )}
@@ -118,13 +75,14 @@ export function CustomerCheckoutAuthGate({
       {step === "name" && (
         <NameForm
           onSubmit={handleNameSubmit}
-          loading={loading}
+          loading={Boolean(pending)}
           title="Almost there!"
           subtitle="Tell us your name to finish your onboarding profile."
         />
       )}
 
-      {errorBanner}
+      <FormAlert type="error" message={auth.error} />
+      <FormAlert type="success" message={auth.success} />
 
       {showAdminLoginLink && (
         <div className="mt-4 text-center border-t border-line/40 pt-4">

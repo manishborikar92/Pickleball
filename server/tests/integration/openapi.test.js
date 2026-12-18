@@ -13,6 +13,16 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.equal(response.body.openapi, '3.0.3');
   assert.ok(response.body.paths['/auth/otp/send']);
   assert.ok(response.body.paths['/auth/otp/verify']);
+  const otpSend = response.body.paths['/auth/otp/send'].post;
+  const otpVerify = response.body.paths['/auth/otp/verify'].post;
+  assert.ok(otpSend.responses['429']);
+  assert.ok(otpVerify.responses['429']);
+  assert.ok(response.body.components.schemas.OtpSendResponse.required.includes('resend_after_seconds'));
+  assert.equal(otpVerify.responses['200'].content['application/json'].schema.allOf[1].properties.data.$ref,
+    '#/components/schemas/CustomerOtpResponse');
+  const customerAuth = response.body.components.schemas.CustomerOtpResponse;
+  assert.deepEqual(customerAuth.properties.next_step.enum, ['complete_onboarding', 'resume_booking']);
+  assert.deepEqual(customerAuth.properties.user.properties.role.enum, ['customer']);
   assert.ok(response.body.paths['/auth/admin/login']);
   assert.ok(response.body.paths['/auth/refresh']);
   assert.ok(response.body.paths['/auth/onboarding']);
