@@ -590,8 +590,8 @@ When the **business** must cancel (flood, power outage, court damage), the Admin
    - Calculates credit amount = `payments.amount` (or `total_amount` if walk-in).
    - Inserts a `wallet_transactions` record of type `credit_issued`.
    - Increments `users.wallet_credits` by the credit amount.
-5. Sends a WhatsApp message informing the user of the cancellation and the credit added.
-6. Credits are automatically applied as a discount on the user's next booking during the pricing calculation step.
+5. Voids scheduled notifications for the cancelled booking. The automatic WhatsApp cancellation and credit notice is deferred; operators can inform the customer through existing support channels.
+6. Credits are available for the user's next booking. The customer wallet-credit toggle remains in the current scope; existing checkout automatically applies available credits.
 
 ### 7.3 Completed Bookings Terminal Lock
 
@@ -609,14 +609,11 @@ The background lifecycle sweeper script (`cleanup-expired-records.mjs`) is the s
 
 All notifications are delivered via the **Meta WhatsApp Cloud API (direct integration)**. All outbound messages use pre-approved Meta templates. See `docs/integrations/01-WHATSAPP-INTEGRATION.md` for template category definitions, cost structure, and setup details.
 
-**Built at launch:**
+**Implemented; live activation of the existing Meta integration is pending:**
 
 | Trigger | Recipient | WhatsApp Template Category | Charged? | Notes |
 |---|---|---|---|---|
-| OTP Request | User | **Authentication** | Yes, ~₹0.115–0.145 | Live via `otp.provider.js` |
-| Booking Confirmed (T=0) | User | **Utility** | Free if within CSW; else ~₹0.16 | Sent on confirmation |
-| Force Majeure Cancellation | User | **Utility** | Free if within CSW; else ~₹0.16 | Account status update |
-| Phantom Booking Apology | User | **Utility** | Free if within CSW; else ~₹0.16 | Account status update |
+| OTP Request | User | **Authentication** | Yes, ~₹0.115–0.145 | Provider implemented in `otp.provider.js`; production delivery pending |
 | Wallet Credit Issued | User | **Utility** | Free if within CSW; else ~₹0.16 | Account balance update; manual credit outbox built, live template setup pending |
 | Reminder (T−24 hours) | User | **Utility** | Free if within CSW; else ~₹0.16 | Scheduled in PostgreSQL outbox at confirm; dispatched by core scheduler (ADR-011) |
 | Reminder (T−2 hours) | User | **Utility** | Free if within CSW; else ~₹0.16 | Scheduled in PostgreSQL outbox at confirm; dispatched by core scheduler (ADR-011) |
@@ -628,12 +625,15 @@ All notifications are delivered via the **Meta WhatsApp Cloud API (direct integr
 
 | Trigger | Status | Notes |
 |---|---|---|
+| Booking Confirmed (T=0) | **Deferred** | Additional utility receipt notification; web booking confirmation remains available |
+| Force Majeure Cancellation | **Deferred** | Additional automatic cancellation and credit notice; the cancellation transaction remains current-scope work |
+| Phantom Booking Apology | **Deferred** | Additional late-capture refund notice; payment reconciliation and refund handling remain available |
 | Inbound support messages | **Deferred** | Not built at launch (no inbound WhatsApp webhook route or support inbox UI exists in codebase) |
 | Flash Sale / Loyalty Promo | **Deferred** | Marketing campaign template dispatcher deferred |
 
 > **Scheduled Notifications Architecture (ADR-011):** The scheduling infrastructure, PostgreSQL outbox table (`notifications`), per-venue toggle configuration (`notification_settings`), and in-process outbox dispatcher sweeper (`dispatch-due-notifications` in `core/scheduler.js`) are fully built. In `dry_run` mode (default), the dispatcher logs messages and marks them sent. Delivery activates automatically when `NOTIFICATIONS_TRANSPORT_MODE=live` is configured with approved Meta templates.
 
-> **Future Enhancement — Inbound Support:** When support volume justifies a structured inbox, the WhatsApp inbound webhook handler is activated and routed to an admin notification channel. The webhook route already exists in the architecture and only needs to be enabled in the Meta dashboard.
+> **Future Enhancement — Inbound Support:** When support volume justifies a structured inbox, implement the inbound webhook handler and admin notification channel before enabling the Meta webhook configuration.
 
 ---
 
@@ -697,9 +697,9 @@ The review screen allows:
 - Free-text comment, optional.
 - Court selfie photo upload, **deferred** — the `photo_url` column exists in the schema; the upload feature and Cloudflare R2 integration for reviews is added post-launch.
 
-One review is permitted per booking. Admin can suppress a review from public display (`is_published = false`) but cannot edit the content.
+One review is permitted per booking. The existing protected moderation API allows authorized staff to suppress a review from public display (`is_published = false`) without editing its content. The admin moderation UI and database-backed public landing review publication are deferred together.
 
-> **Note on review triggers:** At launch, review links are sent manually or surfaced in the My Bookings screen after a session ends. Automated WhatsApp review request messages are deferred along with the scheduled notification system.
+> **Note on review triggers:** Review links can be surfaced in My Bookings after a session ends. Automated WhatsApp review requests have a built PostgreSQL outbox and dispatcher; actual delivery is pending Meta utility-template setup and live activation.
 
 ### 11.3 Review Page Lifecycle
 

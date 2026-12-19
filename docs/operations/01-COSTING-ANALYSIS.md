@@ -50,14 +50,14 @@
 | Automated Backups (+20%) | €0.80/month ≈ **₹90/month** |
 | **Total Hosting** | **~₹537/month** |
 
-> Backend (Node.js) and PostgreSQL database run on the **same VM** via Dokploy. No separate database cost.
+> The scenario assumes the existing VM can run the API, PostgreSQL and separate Next.js Node.js application via Dokploy. Confirm build/runtime capacity before deployment. These figures are planning estimates and may change if the existing capacity is insufficient.
 
 **All other infrastructure services are free:**
 
 | Service | Provider | Cost |
 |---|---|---|
-| Frontend Hosting | Cloudflare Pages (free, served from Indian edge) | ₹0 |
-| File & Image Storage | Cloudflare R2 (free: 10 GB / 10M reads) | ₹0 |
+| Frontend Hosting | Existing Node.js-capable VM capacity (to be verified) | ₹0 incremental in this scenario |
+| File & Image Storage | Existing static assets; Cloudflare R2 deferred | ₹0 incremental |
 | DNS + CDN + DDoS Protection | Cloudflare (free tier) | ₹0 |
 
 | Deployment & Server Management | Dokploy (free, self-hosted) | ₹0 |
@@ -66,14 +66,14 @@
 
 ## Part B — WhatsApp API Costs (Meta Cloud API)
 
-All rates include **18% GST**. Estimates based on **900 bookings/month (maximum capacity)**.
+All rates include **18% GST**. The 900-booking/month maximum-capacity scenario models illustrative message volumes. Actual utility volumes will depend on the enabled reminders, review requests and wallet-credit notifications. Additional immediate confirmation, cancellation and late-payment templates are deferred.
 
 ### B1. Per-Message Rates
 
 | Message Type | Rate (incl. GST) | Pre-GST Rate | Used For |
 |---|---|---|---|
 | Authentication | ₹0.1357 / msg | ₹0.1150 | OTP / login verification |
-| Utility | ₹0.1357 / msg | ₹0.1150 | Booking confirmations, reminders |
+| Utility | ₹0.1357 / msg | ₹0.1150 | Reminders, review requests, manual wallet credits |
 | Marketing / Promotional | ₹1.0185 / msg | ₹0.8631 | Offers, broadcasts, re-engagement |
 | Service (Inbound) | **Free** | — | User-initiated replies |
 
@@ -86,7 +86,7 @@ All rates include **18% GST**. Estimates based on **900 bookings/month (maximum 
 | Message Type | Volume / Month | Rate | Cost |
 |---|---|---|---|
 | Authentication (OTP) | ~1,350 | ₹0.1357 | ~₹183 |
-| Utility (Confirmations) | ~900 | ₹0.1357 | ~₹122 |
+| Utility (illustrative volume) | ~900 | ₹0.1357 | ~₹122 |
 | **Monthly Base Total** | **2,250 messages** | | **~₹305/month** |
 
 ---
@@ -188,12 +188,12 @@ Assuming a **booking price of ₹400 per session**. The modeled costs and break-
 | Max bookings per month | 900 |
 | Booking price (for ROI projections) | ₹400 per session |
 | OTP messages per booking | ~1.5 (includes re-sends) |
-| Confirmation messages per booking | 1 |
+| Utility messages per booking (illustrative scenario) | 1 |
 | Server | Hetzner CX23 — 2 vCPU, 4 GB RAM, 40 GB SSD |
 | Hosting cost | €3.99/month (post April 2026 pricing) |
 | EUR to INR rate | ₹112 per €1 (May 2026) |
 | Backups | Hetzner automated backups (+20% = ~₹90/month) |
 | Backend + Database | Hosted on the same VM via Dokploy |
-| Frontend | Cloudflare Pages — free, Indian edge delivery |
+| Frontend | Full Next.js runtime on existing VM, subject to capacity verification |
 | Payment gateway fee | Use the Razorpay merchant agreement and dashboard |
 | Domain renewal (Year 2+) | ~₹1,061/year |

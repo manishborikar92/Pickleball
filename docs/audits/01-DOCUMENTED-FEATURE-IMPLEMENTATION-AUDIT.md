@@ -13,8 +13,8 @@
 |---|---:|---|
 | **Total Documented Requirements Reviewed** | **74** | Explicit requirements across all reviewed `.md`/`.txt` specifications, ADRs, integration docs, plans, and prior audit baselines |
 | **Fully Implemented (Excluded from Active Gap Count)** | **42** | Includes completed Gaps 1.1–1.3, 2.1, 2.3 and 5.1–5.3, recorded below for traceability |
-| **Remaining Implementation Gaps (Active Scope)** | **14** | **5 Missing**, **9 Partially Implemented** |
-| **Explicitly Deferred / Planned / External Ops** | **17** | Documented as intentionally deferred, planned follow-up, or external Meta/Resend/Razorpay/infra setup |
+| **Remaining Implementation Gaps (Active Scope)** | **8** | **3 Missing**, **5 Partially Implemented** |
+| **Explicitly Deferred / Planned / External Ops** | **23** | Original 17 follow-up and operational items plus six gaps deferred by the approved Phase 2 scope reconciliation |
 | **Withdrawn from Product Scope** | **1** | Gap 2.2 was withdrawn by product decision. |
 
 ---
@@ -43,7 +43,9 @@ The following items carried in earlier audit documents were verified as complete
 
 ---
 
-## 3. Active Implementation Gaps
+## 3. Feature Implementation Register
+
+The approved current scope retains Gaps 3.1, 3.2 (court metadata and operational status), 4.1, 4.2, 4.3, 6.1, 6.2 and 6.4 (server-backed pagination). Six existing gaps are deferred in Section 4. The current batch reconciles scope, developer setup and domain references; implementation of the eight retained gaps is tracked separately. Existing functionality stays available throughout.
 
 ### 3.1 Admin Authentication and User Management
 
@@ -113,19 +115,19 @@ The following items carried in earlier audit documents were verified as complete
 * **Dependencies / relevant areas:** [`ScheduleManager.js`](../../web/src/components/features/admin/ScheduleManager.js), [`admin/schedule/page.js`](../../web/src/app/(admin)/admin/schedule/page.js), [`admin-operations.js`](../../web/src/lib/schemas/admin-operations.js).
 * **Priority / severity:** **Low** — API works; UI usability enhancement for multi-court venues.
 
-#### Gap 3.2: Admin Court Details, Surface, Cover Image, and Status Management API and UI
+#### Gap 3.2: Admin Court Details, Surface, and Status Management API and UI
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L675) (§7 *Courts*), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#L30-L44) (Domain A `courts`).
-* **Documented requirement:** Authorized admins (`manage_courts` — `super_admin`) must be able to edit court details (name, surface type, cover images) and operational status (`active`, `maintenance`, `offline`) via REST API and `/admin/courts`.
+* **Documented requirement:** Authorized admins (`manage_courts` — `super_admin`) must be able to edit court details (name and surface type) and operational status (`active`, `maintenance`, `offline`) via REST API and `/admin/courts`. Image upload and replacement are deferred under Gap 9.1; static court images remain in use.
 * **Current implementation status:** **Missing** *(read-only court display exists)*.
 * **Existing implementation:** [`venues.routes.js`](../../server/src/modules/venues/venues.routes.js#L20-L22) exposes only `GET` routes. [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js#L4-L21) renders a read-only table of courts. `courts` table in [`schema.prisma`](../../server/prisma/schema.prisma) contains `name`, `surfaceType`, `coverImageUrl`, and `status` (`active|maintenance|offline`).
 * **Remaining gap:** Backend court mutation endpoint(s) gated by `manage_courts` (handling conflict checks with existing bookings when marking offline/maintenance), Server Actions/DAL handlers, and interactive edit UI on `/admin/courts`.
 * **Dependencies / relevant areas:** `server/src/modules/venues/`, [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js), `web/src/app/(admin)/admin/courts/`.
 * **Priority / severity:** **High** — Documented Launch admin screen; admins currently cannot toggle a court to `maintenance`/`offline` or update court metadata via the UI.
 
-#### Gap 3.3: Admin Venue Settings API and UI (`PATCH /venues/:id` — Rollover, Advance Window, Tax Rate, Contact Info)
+#### Gap 3.3: Admin Venue Settings API and UI (`PATCH /venues/:id` — Rollover, Advance Window, Tax Rate, Contact Info) — Deferred
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L335-L380) (§3.3, §4.2), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L678) (§7 *Settings*), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#L9-L26) (Domain A `venues`).
 * **Documented requirement:** Authorized admins (`manage_venues` — `super_admin`) can update venue-level operational settings including `rollover_time`, `advance_booking_days`, `tax_rate`, and facility contact information via REST API (`PATCH /venues/:id`) and `/admin/settings`.
-* **Current implementation status:** **Partially implemented** *(`/admin/settings` exists for WhatsApp notification toggles only; venue configuration fields cannot be edited via API or UI)*.
+* **Current implementation status:** **Partially implemented** *(`/admin/settings` exists for WhatsApp notification toggles only; venue configuration fields cannot be edited via API or UI)*. Operator-editable venue configuration is deferred for the single-venue launch.
 * **Existing implementation:** [`SettingsView.js`](../../web/src/components/features/admin/SettingsView.js) and [`notifications.routes.js`](../../server/src/modules/notifications/notifications.routes.js#L33-L53) implement `GET/PATCH /notifications/settings` and notification logs. `venues` schema holds `rolloverTime`, `advanceBookingDays`, `phone`, `secondaryPhone`, `email`, while tax rate is read strictly from `BOOKING_TAX_RATE` in [`env.js`](../../server/src/config/env.js#L237). [`venues.routes.js`](../../server/src/modules/venues/venues.routes.js) has no `PATCH` route.
 * **Remaining gap:** Backend `PATCH /venues/:id` endpoint (and tax rate persistence if configurable per venue beyond `BOOKING_TAX_RATE` env), cache tag invalidation (`venue:<slug>`), and venue configuration form section on `/admin/settings`.
 * **Dependencies / relevant areas:** `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma), [`SettingsView.js`](../../web/src/components/features/admin/SettingsView.js).
@@ -149,7 +151,7 @@ The following items carried in earlier audit documents were verified as complete
 * **Documented requirement:** Admins with `manage_bookings` (and/or `issue_credits` per RBAC table) can force-cancel an upcoming confirmed/walk-in booking strictly before its local session start time, transitioning `bookings.status` and child `booking_slots.status` to `cancelled`, atomically crediting `users.wallet_credits` and inserting a `wallet_transactions` row (`credit_issued`), rejecting `completed` bookings cleanly, and notifying the user via WhatsApp.
 * **Current implementation status:** **Missing** *(wallet schema and expiry-rollback helpers exist; admin cancellation route, business validation, and UI action do not exist)*.
 * **Existing implementation:** [`admin-bookings.routes.js`](../../server/src/modules/bookings/admin-bookings.routes.js#L32-L52) mounts list, availability, walk-in preview/create, and block create only. [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js) displays bookings with no row actions.
-* **Remaining gap:** Venue-scoped `POST /admin/bookings/:id/cancel` (or `/admin/venues/:venueId/bookings/:id/cancel`) enforcing pre-start check and completed terminal lock, transactional status + wallet ledger update (and voiding scheduled notifications, plus triggering force-majeure notification — see Gap 8.1), and cancel modal/button on `/admin/bookings`.
+* **Remaining gap:** Venue-scoped `POST /admin/bookings/:id/cancel` (or `/admin/venues/:venueId/bookings/:id/cancel`) enforcing pre-start check and completed terminal lock, transactional status and wallet ledger update, voiding scheduled notifications, and cancel modal/button on `/admin/bookings`. Automated force-majeure and cancellation-related credit notices are deferred under Gap 8.1.
 * **Dependencies / relevant areas:** `server/src/modules/bookings/`, `server/src/modules/users/`, `server/src/modules/notifications/`, [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js).
 * **Priority / severity:** **High** — Essential operational workflow for weather/maintenance closures at an outdoor facility.
 
@@ -204,10 +206,10 @@ The following items carried in earlier audit documents were verified as complete
 * **Dependencies / relevant areas:** [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js), [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js).
 * **Priority / severity:** **Low–Medium** — AM/PM confirmation safety & legal UX compliance with §6.3 / §2.4.
 
-#### Gap 6.3: Booking Summary Collapsible Per-Unit Breakdown, Calendar Picker Icon, and Court Toggle Cards
+#### Gap 6.3: Booking Summary Collapsible Per-Unit Breakdown, Calendar Picker Icon, and Court Toggle Cards — Deferred
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L80-L106) (§2.2 Sections 2–5), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L202) (§2.4).
 * **Documented requirement:** Booking page specifies (a) a calendar icon opening a full-date picker on the date strip (§2.2 #2), (b) court selection cards with checkboxes/toggles above the slot grid (§2.2 #3), and (c) a collapsible per-unit price breakdown in Summary & Checkout (§2.2 #5, §2.4).
-* **Current implementation status:** **Partially implemented**.
+* **Current implementation status:** **Partially implemented**. The approved scope retains the existing functional booking selection and summary; the additional presentation enhancements are deferred.
 * **Existing implementation:** [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js#L27-L31) defines a `CalendarButton` gated on `onCalendarOpen`, which [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js#L469-L473) never passes. [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js#L15) notes `"All courts are always visible — no court toggle or filter needed."` [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js#L113-L145) and [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js#L198-L221) display per-court subtotals, whereas `units` returned by `normalizePricePreviewResponse` in [`normalizers.js`](../../web/src/lib/normalizers.js#L95-L100) are not rendered in a collapsible per-slot list.
 * **Remaining gap:** Add collapsible per-slot unit price breakdown in summary/checkout; decide/implement calendar popup trigger and court toggle cards if still desired by product spec.
 * **Dependencies / relevant areas:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js), [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js), [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js), [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js), [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js).
@@ -215,10 +217,10 @@ The following items carried in earlier audit documents were verified as complete
 
 #### Gap 6.4: My Bookings Upcoming / Past / Cancelled Grouping and Full Pagination
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L488-L495) (§3.1 *My Bookings*), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L445-L473) (§4 `GET /users/me/bookings`).
-* **Documented requirement:** My Bookings lists bookings for the customer **grouped by Upcoming, Past, and Cancelled**, backed by `status`, `page`, and `limit` pagination query params on `GET /users/me/bookings`.
+* **Documented requirement:** My Bookings provides access to the customer's booking history through server-backed `status`, `page`, and `limit` query params on `GET /users/me/bookings`. Separate Upcoming, Past and Cancelled grouping is deferred as a presentation enhancement.
 * **Current implementation status:** **Partially implemented**.
 * **Existing implementation:** Backend `GET /users/me/bookings` implements `status`, `page`, and `limit` pagination. Frontend [`getUserBookings`](../../web/src/lib/dal/bookings.js#L34-L47) requests `/api/v1/users/me/bookings` without `status`/`page`/`limit` params, and [`BookingsView`](../../web/src/components/features/dashboard/DashboardViews.js#L178-L202) renders a single flat `DataTable` with a status dropdown (`confirmed`, `walk_in`, `completed`, `cancelled`), noting `"ready for future pagination from the API"`.
-* **Remaining gap:** Tabbed or grouped Upcoming / Past / Cancelled sections and server-backed pagination beyond the default first page (`limit=20`).
+* **Remaining gap:** Server-backed pagination beyond the default first page (`limit=20`), preserving the existing status filter.
 * **Dependencies / relevant areas:** [`web/src/lib/dal/bookings.js`](../../web/src/lib/dal/bookings.js), [`DashboardViews.js`](../../web/src/components/features/dashboard/DashboardViews.js), [`dashboard/bookings/page.js`](../../web/src/app/(dashboard)/dashboard/bookings/page.js).
 * **Priority / severity:** **Low–Medium** — Customers with >20 bookings will only see the first page until server pagination is wired.
 
@@ -226,19 +228,19 @@ The following items carried in earlier audit documents were verified as complete
 
 ### 3.7 Reviews and Landing Page
 
-#### Gap 7.1: Landing Page Player Reviews Sourced from Database (`reviews` Table)
+#### Gap 7.1: Landing Page Player Reviews Sourced from Database (`reviews` Table) — Deferred
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L58) (§2.1 #5 *Player Reviews*).
 * **Documented requirement:** The landing page's Player Reviews section must display star ratings and quoted review cards **sourced from the `reviews` table (`is_published = true`)**.
-* **Current implementation status:** **Missing** *(hardcoded static mock data; backend endpoint and frontend DAL reader exist unused)*.
+* **Current implementation status:** **Missing** *(hardcoded static mock data; backend endpoint and frontend DAL reader exist unused)*. Dynamic public review publication is deferred together with Gap 7.2. Verify any static testimonials before public launch.
 * **Existing implementation:** [`reviews.routes.js`](../../server/src/modules/reviews/reviews.routes.js#L75-L79) exposes `GET /api/v1/reviews?venue_id=` returning published reviews and aggregate rating summary. [`web/src/lib/dal/reviews.js`](../../web/src/lib/dal/reviews.js#L32-L42) implements cached `getVenueReviews(venueId)`, which is unused anywhere in `web/src/`. [`ReviewsSection.js`](../../web/src/components/features/landing/ReviewsSection.js#L3-L52) hardcodes 6 static placeholder testimonials.
 * **Remaining gap:** Fetch published venue reviews via `getVenueReviews(VENUE.id)` (or `getVenue`) on the landing page with graceful empty/fallback handling and pass them to `ReviewsSection`.
 * **Dependencies / relevant areas:** [`ReviewsSection.js`](../../web/src/components/features/landing/ReviewsSection.js), [`(marketing)/page.js`](../../web/src/app/(marketing)/page.js), [`web/src/lib/dal/reviews.js`](../../web/src/lib/dal/reviews.js), `server/src/modules/reviews/`.
 * **Priority / severity:** **Medium** — User-submitted reviews currently never surface on the public marketing landing page.
 
-#### Gap 7.2: Admin Review Moderation UI (`GET /reviews/moderation`, `PATCH /reviews/:reviewId`)
+#### Gap 7.2: Admin Review Moderation UI (`GET /reviews/moderation`, `PATCH /reviews/:reviewId`) — Deferred
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L684) (§11.2), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#L959-L1023) (§9), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md#L82-L83).
 * **Documented requirement:** Authorized staff (`manage_bookings`) can view all published/unpublished reviews and suppress/publish reviews (`is_published`).
-* **Current implementation status:** **Partially implemented** *(backend moderation APIs are complete; no frontend admin UI exists)*.
+* **Current implementation status:** **Partially implemented** *(backend moderation APIs are complete; no frontend admin UI exists)*. The UI is deferred together with dynamic public review publication; the existing protected APIs remain available.
 * **Existing implementation:** [`reviews.routes.js`](../../server/src/modules/reviews/reviews.routes.js#L52-L72) and [`reviews.service.js`](../../server/src/modules/reviews/reviews.service.js#L106-L150) implement `GET /reviews/moderation` and `PATCH /reviews/:reviewId`. `web/src/components/features/admin/` and `web/src/app/(admin)/` contain zero review moderation pages or panels (`AdminShell.js:8-17` links only to overview, bookings, schedule, pricing, rewards, courts, users, settings).
 * **Remaining gap:** Frontend DAL/actions and an admin review moderation view (e.g., tab or panel under `/admin/`) calling `GET /reviews/moderation` and `PATCH /reviews/:reviewId`.
 * **Dependencies / relevant areas:** `server/src/modules/reviews/`, `web/src/app/(admin)/`, `web/src/components/features/admin/`.
@@ -248,16 +250,12 @@ The following items carried in earlier audit documents were verified as complete
 
 ### 3.8 Transactional Notifications (WhatsApp Outbound Types)
 
-#### Gap 8.1: Immediate and Event-Driven Utility WhatsApp Notifications (`Booking Confirmed T=0`, `Force Majeure Cancellation`, `Phantom Booking Apology`, `Wallet Credit Issued`)
+#### Gap 8.1: Additional Immediate and Event-Driven Utility WhatsApp Notifications — Deferred
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L581) (§7.2 step 5), [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L598-L609) (§8 *Automated Notification Matrix*), [`01-WHATSAPP-INTEGRATION.md`](../integrations/01-WHATSAPP-INTEGRATION.md#L112-L121) (§4.1), vs. [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L491) (§5.2 line 491), [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#L536) (§6.1 line 536), and [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#L222) (§2.5).
-* **Documented requirement:** The Notification Matrix (`02-BUSINESS-LOGIC.md` §8) and WhatsApp template reference (`01-WHATSAPP-INTEGRATION.md` §4.1) list four transactional Utility WhatsApp notifications under **"Built at launch"**:
-  1. `Booking Confirmed (T=0)` + receipt (note: later notes in `02-BUSINESS-LOGIC.md` §5.2 line 491 and `03-UI-UX-SPECIFICATION.md` §2.5 line 222 reclassify this as *"planned"*).
-  2. `Force Majeure Cancellation` + credit notice (§7.2 step 5, §8, `01-WHATSAPP` §4.1).
-  3. `Phantom Booking Apology` + refund notice (§8, `01-WHATSAPP` §4.1; though §6.1 line 536 now notes late-capture WhatsApp messages are *"outside this flow"*).
-  4. `Wallet Credit Issued` account balance update (§8, `01-WHATSAPP` §4.1).
-* **Current implementation status:** **Partially implemented** *(manual credit event is built; the other immediate notifications remain planned)*.
+* **Deferred scope:** Additional utility messages for booking confirmation (T=0), force-majeure cancellation, late-capture refunds and cancellation-related wallet credits. Existing manual wallet-credit notifications, scheduled reminders, review requests and OTP delivery are retained for live setup.
+* **Current implementation status:** **Partially implemented** *(manual credit event is built; the additional event types are deferred)*.
 * **Existing implementation:** [`notifications.constants.js`](../../server/src/modules/notifications/notifications.constants.js) includes `wallet_credit_issued`. Manual credit issuance writes its unique outbox row atomically with the balance, ledger and audit event; the dispatcher uses the verified phone and utility template.
-* **Remaining gap:** Outbox types/handlers and WhatsApp template configurations for booking confirmation (`T=0`), force-majeure cancellation (paired with Gap 4.2), late-capture apology and cancellation-related wallet credit notifications (or explicit spec reconciliation if intentionally omitted beyond `T=0`/phantom notes).
+* **Remaining gap (deferred):** Add outbox types/handlers and approved WhatsApp templates for the additional events after current-scope activation. Gap 4.2 cancellation and credit handling remain active independently.
 * **Dependencies / relevant areas:** `server/src/modules/notifications/`, `server/src/modules/bookings/`, `server/src/modules/payments/`, [`schema.prisma`](../../server/prisma/schema.prisma) (`NotificationType` enum).
 * **Priority / severity:** **Medium** — Scheduled reminders & review requests exist, but instant WhatsApp receipts and cancellation/refund notices do not.
 
@@ -265,10 +263,10 @@ The following items carried in earlier audit documents were verified as complete
 
 ### 3.9 Media Storage
 
-#### Gap 9.1: Cloudflare R2 Object Storage and Upload APIs for Court Cover Images
+#### Gap 9.1: Cloudflare R2 Object Storage and Upload APIs for Court Cover Images — Deferred
 * **Source documentation references:** [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md#L53) (§3 Stack, §4.4 Integration Points), [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md#L28), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md#L134-L140), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#L40) (Domain A `courts.cover_image_url`).
 * **Documented requirement:** Cloudflare R2 integration (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT`) for storing and serving court cover images (`courts.cover_image_url`). *(Review photo upload `reviews.photo_url` is separately documented as explicitly Deferred.)*
-* **Current implementation status:** **Missing** *(database column `coverImageUrl` exists; no R2 client, env validation, or upload endpoints exist; court images currently live as static files in `web/public/court-*.png`)*.
+* **Current implementation status:** **Missing** *(database column `coverImageUrl` exists; no R2 client, env validation, or upload endpoints exist; court images currently live as static files in `web/public/court-*.png`)*. The approved scope defers storage integration and dynamic uploads.
 * **Existing implementation:** `courts.coverImageUrl` exists in [`schema.prisma`](../../server/prisma/schema.prisma) and is mapped in [`normalizers.js`](../../web/src/lib/normalizers.js#L49). [`env.js`](../../server/src/config/env.js) does not read `R2_*` variables and `server/src/` has no R2 storage helper or upload routes.
 * **Remaining gap:** R2 storage client, presigned URL or upload APIs for admin court cover image updates (paired with Gap 3.2), and R2 configuration/secrets.
 * **Dependencies / relevant areas:** [`env.js`](../../server/src/config/env.js), `server/src/modules/venues/`, [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js).
@@ -278,12 +276,12 @@ The following items carried in earlier audit documents were verified as complete
 
 ## 4. Explicitly Deferred, Planned Follow-Up, and External Setup
 
-Per strict audit constraints, these **17** items are documented as **Deferred**, **Planned Follow-Up**, or **Pending External Setup** rather than current implementation defects:
+These **23** items are documented as **Deferred**, **Planned Follow-Up**, or **Pending External Setup**. The six scope deferrals are retained in Section 3 for traceability and counted here.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Codebase Reality |
 |---|---|---|---|---|---|
-| 1 | **Notifications** | Live Meta WhatsApp Delivery and Approved Utility Templates (`reminder_t24`, `reminder_t2h`, `review_request`) | Pending Meta Setup (~30 days) | [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) §2, [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md) §2, [`ADR-011`](../adrs/ADR-011-notifications-module.md), [`01-WHATSAPP-INTEGRATION.md`](../integrations/01-WHATSAPP-INTEGRATION.md) §2/§5.4 | Scheduler, outbox, transport, and `/admin/settings` toggles built; runs in `dry_run` until `NOTIFICATIONS_TRANSPORT_MODE=live` + credentials + approved templates are set |
-| 2 | **Admin Auth** | Verified Resend Sender Domain and Authorized Live Delivery Check (`ADMIN_AUTH_EMAIL_MODE=resend`) | Pending External Setup | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md) §2, [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md) §2.2, [`ADR-013`](../adrs/ADR-013-admin-account-lifecycle.md) | `admin-lifecycle.service.js` outbox/worker complete and E2E-tested with simulated email; live Resend sender & smoke test pending |
+| 1 | **Notifications / OTP** | Live Meta WhatsApp Delivery and Approved Templates (authentication, `reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`) | Pending Activation of Existing Integration | [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) §2, [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md), [`ADR-011`](../adrs/ADR-011-notifications-module.md), [`01-WHATSAPP-INTEGRATION.md`](../integrations/01-WHATSAPP-INTEGRATION.md) | OTP provider and replacement-phone verification built; scheduler, outbox, transport and settings built. Authorize live test recipients, configure credentials and approved templates, enable OTP production mode and notification live mode individually, then verify delivery. |
+| 2 | **Admin Auth** | Verified Resend Sender Domain and Authorized Live Delivery Check (`ADMIN_AUTH_EMAIL_MODE=resend`) | Pending Verification of Existing Integration | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md) §2.2, [`ADR-013`](../adrs/ADR-013-admin-account-lifecycle.md) | Outbox/worker complete and E2E-tested with simulated email. Resend is configured locally; live sender and delivery verification remain pending. |
 | 3 | **Payments** | Live Razorpay Production Keys, Live UPI Device Verification, and Provider `refund.failed` Verification | Pending External Setup / Live Verification | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md) §2, [`02-PAYMENT-INTEGRATION.md`](../integrations/02-PAYMENT-INTEGRATION.md), [`04-RAZORPAY-TEST-SETUP.md`](../integrations/04-RAZORPAY-TEST-SETUP.md), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md) §2.4 | Core checkout, webhook queue, reconciliation & auto-refund verified in Razorpay Test Mode (capture, dismissal, failure/retry, webhook recovery, PIN, reward reveal, automatic late-capture refund); live production credentials/deploy, physical-device live UPI behavior & provider-generated `refund.failed` unverified |
 | 4 | **Notifications** | WhatsApp Webhook Verification Handshake (`GET /webhooks/whatsapp`), Inbound Support Webhook, and Support Inbox | Explicitly Deferred | [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) §2, [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) §8, [`01-WHATSAPP-INTEGRATION.md`](../integrations/01-WHATSAPP-INTEGRATION.md) §2.4 #6 & §5.3 | No `/webhooks/whatsapp` route in [`routes/index.js`](../../server/src/routes/index.js) |
 | 5 | **Notifications / Compliance** | WhatsApp Marketing Messages (Flash Sales, Loyalty Reward Notification) and DPDP Marketing Opt-In/Opt-Out Tracking | Explicitly Deferred | [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) §8, [`01-WHATSAPP-INTEGRATION.md`](../integrations/01-WHATSAPP-INTEGRATION.md) §4.1 & §6.1–6.2, [`ADR-010`](../adrs/ADR-010-rewards-module.md), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md) §2.7 | No marketing dispatcher or marketing opt-in schema/controls |
@@ -298,7 +296,13 @@ Per strict audit constraints, these **17** items are documented as **Deferred**,
 | 14 | **Booking Lifecycle** | Owner-Scoped Hold Release Endpoint (`POST /bookings/:bookingId/release`) | Explicitly Deferred / Remediation Debt | [`04-ISSUES-AND-DEBT.md`](../ai/04-ISSUES-AND-DEBT.md) §4.3 | Pending holds expire via 10-min TTL only (`expire-pending-holds`) |
 | 15 | **Pricing** | Stackable Coupons (`coupons.is_stackable`) | Explicitly Deferred | [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#L352) Domain C note | Schema/service apply one coupon per booking after unit modifiers |
 | 16 | **Web DX and Testing** | Web Modernization Tooling and Testing Expansion (Prettier, Husky, lint-staged, `checkJs`/`tsc --noEmit`, Vitest/RTL, Customer OTP/RBAC-Staff E2E, `useReportWebVitals`/`@next/bundle-analyzer`, `.github/workflows` CI) | Intentionally Deferred (`Phases 6–7`) / Partial | [`web-modernization/README.md`](../plans/web-modernization/README.md), [`06-implementation-plan.md`](../plans/web-modernization/06-implementation-plan.md) Phases 3.8 & 6–7 | ESLint with the `@/app/*` boundary rule, `node:test`, and six Playwright specs exist. The dedicated customer-auth spec covers login, resend, onboarding and checkout; pricing covers staff pricing denial. `.github/` does not exist, `jsconfig.json` lacks `checkJs`, and `web/package.json` lacks `format` and `tsc` scripts. |
-| 17 | **Production Ops** | Production Deployment, Structured Log Sink, Uptime/Error Monitoring, Audit Events, and CI/CD Pipeline | Planned Pre-Launch Ops | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md) §2–3, [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md) | Not yet provisioned in repository or CI |
+| 17 | **Production Ops** | Deployment, health, HTTPS, backup/restore, monitoring and CI/CD | Essential launch verification; advanced tooling deferred | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md#production-readiness-and-future-tooling), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md) | Application health, logging and administrative audit events exist. Confirm compatible Next.js runtime and capacity, ingress and backup/restore. New monitoring integrations, structured log sinks and CI/CD remain future work. |
+| 18 | **Venue Management** | Operator-editable venue settings | Deferred (Gap 3.3) | [Gap 3.3](#gap-33-admin-venue-settings-api-and-ui-patch-venuesid--rollover-advance-window-tax-rate-contact-info--deferred) | Existing controlled venue and environment configuration is sufficient for the current single-venue scope. |
+| 19 | **Booking UI** | Collapsible per-unit summary, additional date picker and court toggle cards | Deferred (Gap 6.3) | UI/UX specification §§2.2–2.4 | Existing slot/date selection, pricing and summary remain available. |
+| 20 | **Reviews** | Database-backed landing page reviews | Deferred (Gap 7.1) | UI/UX specification §2.1 | Existing public review API and DAL are built. Verify the static testimonials before public launch. |
+| 21 | **Reviews** | Admin review moderation UI | Deferred (Gap 7.2) | API specification §9 | Existing permission-gated moderation APIs are built. |
+| 22 | **Notifications** | Additional immediate booking, cancellation and refund notices | Deferred (Gap 8.1) | Business logic §8; WhatsApp integration §4.1 | Outbox types and additional templates remain future work. Existing manual credits and scheduled notifications remain available. |
+| 23 | **Media** | R2 integration and dynamic court image uploads | Deferred (Gap 9.1) | Product overview §2; database schema `courts` | Existing static images and reserved schema fields remain; review photos are already tracked in Item 10. |
 
 ---
 
@@ -324,14 +328,14 @@ Per strict audit constraints, these **17** items are documented as **Deferred**,
 ## 6. Mandatory Post-Implementation Finalization Phases
 
 > **Mandatory Execution Sequencing:**  
-> Both finalization phases below are mandatory post-implementation requirements and **must be executed only after all outstanding feature implementation requirements in Section 3 are complete**. They are excluded from the current gap counts in Section 1 and must not be investigated, executed, or used to trigger cleanup, database resets, or finalization testing prior to feature completion.
+> The finalization phases below apply after all approved current-scope implementation requirements in Section 3 are complete. Deferred requirements remain in the future-work register. Routine regression testing for each change can proceed independently.
 
-### 6.1 Phase 1: Complete Legacy Cleanup & Database Reset
-* **Prerequisite Gate:** All outstanding Section 3 implementation requirements are complete.
+### 6.1 Phase 1: Complete Legacy Cleanup & Database Verification
+* **Prerequisite Gate:** All active, approved Section 3 implementation requirements are complete.
 * **Codebase Cleanup:** Completely remove obsolete and unnecessary legacy code, replaced implementations, backward-compatibility layers, aliases, duplicate functionality, unused dependencies, outdated configurations, and development artifacts. Because the project is still under development and is not live, do not retain unnecessary legacy implementations or backward compatibility.
-* **Database Reset & Verification:** Clean up obsolete database structures and development data, reset and reinitialize the development database using the appropriate migration and seed scripts, and verify that the final database schema and seeded state reflect the completed application.
+* **Database Verification:** Apply the migration and seed scripts to a fresh disposable database and verify the final schema and seed state. Reset or destructive cleanup of an existing development or production database requires separate authorization.
 
 ### 6.2 Phase 2: Comprehensive End-to-End Testing
-* **Prerequisite Gate:** Phase 1 (Section 6.1) legacy cleanup and database reset are complete.
+* **Prerequisite Gate:** Phase 1 (Section 6.1) legacy cleanup and database verification are complete.
 * **Full Verification Scope:** Exercise every implemented feature, applicable user role, complete user workflow, scenario, condition, and relevant edge case across backend, frontend, API, database, permissions, validations, success and failure scenarios, responsive layouts, and supported browsers using unit tests, integration tests, Playwright automation, and live browser interactions.
 * **Issue Resolution & Exit Criteria:** Resolve all discovered issues and repeat testing until all critical workflows pass, documenting any remaining limitations explicitly.

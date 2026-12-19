@@ -56,7 +56,7 @@ function createTestApp(serviceOverrides = {}, configOverrides = {}) {
         refreshToken: { raw: 'admin-refresh-1' },
         user: {
           id: 'admin-user-1',
-          email: 'manager@besanagpur.com',
+          email: 'manager@baselinearena.in',
           name: 'Ravi Kumar',
           role: 'manager',
           permissions: ['manage_bookings'],
@@ -215,7 +215,7 @@ test('POST /auth/admin/login sets refresh cookie and returns admin next step', a
 
   const response = await request(app)
     .post('/api/v1/auth/admin/login')
-    .send({ email: 'manager@besanagpur.com', password: 'SecurePass123!' });
+    .send({ email: 'manager@baselinearena.in', password: 'SecurePass123!' });
 
   assert.equal(response.status, 200);
   assert.equal(response.body.data.access_token, 'admin-access-token');

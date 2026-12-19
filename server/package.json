@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
+    "lint": "eslint src tests scripts --ignore-pattern src/generated/**",
     "test": "node --env-file=.env.test --test \"tests/**/*.test.js\"",
     "test:unit": "node --env-file=.env.test --test \"tests/unit/**/*.test.js\"",
     "test:integration": "node --env-file=.env.test --test \"tests/integration/**/*.test.js\"",
@@ -18,7 +19,7 @@
     "promo:create": "node scripts/create-promo-code.mjs"
   },
   "engines": {
-    "node": ">=20.11.0"
+    "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.8.0",

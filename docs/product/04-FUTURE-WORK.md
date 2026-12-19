@@ -3,7 +3,7 @@
 ## Completed in This Platform Slice
 
 - PostgreSQL/Prisma architecture decision and migrations (`schema.prisma`, `20260727104633_notifications`).
-- Complete application domain modules: `auth`, `venues`, `bookings`, `payments`, `users` (wallet), `reviews`, `rewards`, `notifications`.
+- Existing application domain modules: `auth`, `venues`, `bookings`, `payments`, `users` (wallet), `reviews`, `rewards`, `notifications`. Pending features within those modules are tracked below.
 - Customer OTP authentication with environment-selected OTP providers.
 - Access tokens, refresh tokens, refresh-token rotation, current-device logout, all-device logout, and session revocation.
 - Admin password authentication, venue-scoped invitations, activation, email recovery, and forced password change. Live Resend delivery requires configuration and an approved smoke test.
@@ -20,19 +20,43 @@
 - Cookie-based frontend auth integration for customer login, onboarding, and route-guard session hydration.
 - Unit, integration, OpenAPI, Postman-generator, frontend lint, frontend unit, and frontend build validation.
 
-## Pending External Setup
+## Retained Current-Scope Implementation Work
 
-- WhatsApp Business API production credentials, approved utility templates (`reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`), phone-number ID, and setting `NOTIFICATIONS_TRANSPORT_MODE=live` (~30 days out).
+These eight items remain pending and are tracked in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#3-feature-implementation-register).
+
+- 3.1 — Court filtering for daily schedule exceptions.
+- 3.2 — Court metadata and maintenance/offline status management, using existing static images.
+- 4.1 — Venue overview metrics.
+- 4.2 — Facility-initiated cancellation with transactional wallet credit.
+- 4.3 — Release of administrative court blocks.
+- 6.1 — Customer choice to apply wallet credits at checkout.
+- 6.2 — Independent booking-time and waiver-policy acknowledgement controls.
+- 6.4 — Server-backed booking history pagination.
+
+## Pending Activation of Existing Integrations
+
+- WhatsApp Business API production credentials, phone-number ID and approved authentication template for customer and replacement-phone OTP. The current local setup uses sandbox OTP. Authorize a live delivery check before enabling production OTP delivery.
+- Approve the four existing utility templates (`reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`), configure `NOTIFICATIONS_TRANSPORT_MODE=live`, and verify delivery. The existing dispatcher operates in dry-run mode until activation.
 - Production OTP delivery monitoring and alerting.
-- Verified Resend sender, secrets, scheduler, and an approved live delivery check for admin invitation and recovery email.
-- Razorpay production credentials and live merchant endpoint deployment.
-- Cloudflare R2 credentials and storage provider implementation for court/review images.
+- Resend sender and credentials are configured locally. Record authorized live invitation and recovery delivery evidence before marking verification complete.
+- Razorpay core Test Mode workflows have been verified. Production credentials, merchant endpoint deployment and live-device verification remain operational checks.
 - Production deployment environment, secrets, domains, HTTPS, and backup/restore procedures.
 
-## Required Future Codebase Updates
+## Deferred Feature Work
 
-- Production observability upgrades: structured log sink, uptime checks, error monitoring, audit events, and security alerts.
-- CI/CD workflow that runs Prisma validation, migrations in deploy mode, backend tests, frontend lint/tests/build, Postman generation, and OpenAPI artifact publishing.
+- 3.3 — Operator-editable venue settings.
+- 6.3 — Collapsible per-slot summary, additional date picker and court toggle cards; booking-history grouping from Gap 6.4 is deferred as well.
+- 7.1 and 7.2 — Database-backed landing reviews and admin moderation UI. Existing review APIs remain available; verify static testimonials before public launch.
+- 8.1 — Additional immediate WhatsApp notification types for booking confirmation, facility cancellation, late-capture refunds and cancellation-related credits.
+- 9.1 — Cloudflare R2 integration and dynamic court image uploads, together with the previously deferred review photo upload. Existing static court images and reserved database fields remain sufficient for the current scope.
+
+Other deferred items (including Redis, WebSockets/SSE, SMS fallback, inbound support, marketing, smart locks, multi-venue operations and optional tooling) remain listed in [audit Section 4](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup).
+
+## Production Readiness and Future Tooling
+
+- Before going live, confirm HTTPS, ingress configuration, backup and restore, application health and existing operational logging on the selected infrastructure.
+- Advanced structured log sinks, uptime/error monitoring integrations and security-alert automation may follow later.
+- Automated CI/CD workflow that runs Prisma validation, backend tests, frontend lint/tests/build, Postman generation and OpenAPI artifact publishing remains planned.
 
 ## Known Residual Risks
 

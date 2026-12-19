@@ -48,7 +48,7 @@ export function AdminLoginForm() {
             type="email"
             autoComplete="email"
             icon={Mail}
-            placeholder="manager@besanagpur.com"
+            placeholder="manager@baselinearena.in"
             required
           />}
         </FormField>

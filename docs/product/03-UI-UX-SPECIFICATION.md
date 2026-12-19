@@ -55,7 +55,7 @@ The platform uses a **dark sports aesthetic**: near-black backgrounds with a sha
 
 4. **Seamless Experience** — Three-step process numbered 1–2–3: Book → Pay → Play. Each step has a short descriptor.
 
-5. **Player Reviews** — Star rating display and quoted review cards (sourced from the reviews table, `is_published = true`).
+5. **Player Reviews** — Existing static star-rating and quoted review cards. Verify testimonials before public launch. Database-backed publication of reviews with `is_published = true` is deferred together with the moderation UI.
 
 6. **Find Us** — Map embed or static map image. Address, hours, contact details.
 
@@ -79,11 +79,11 @@ The platform uses a **dark sports aesthetic**: near-black backgrounds with a sha
 
 **Section 2 — Select Date**
 - Horizontal scrollable date strip. Selected date highlighted in accent colour.
-- Calendar icon at the end opens a full-date picker for dates further out.
+- Additional calendar popup trigger for dates further out — deferred; retain the existing date strip.
 - Only dates within the advance booking window are interactive.
 
 **Section 3 — Select Courts**
-- Row of court cards (one per court), each with a checkbox or toggle.
+- Existing court selection controls; dedicated court toggle cards are deferred.
 - Default: no court selected. User must select at least one.
 - Each card shows: court name, environment (Indoor), and a brief tag.
 - Selecting/deselecting a court immediately refreshes the slot grid below and triggers a `price-preview` API call to update the total.
@@ -100,7 +100,7 @@ The platform uses a **dark sports aesthetic**: near-black backgrounds with a sha
 **Section 5 — Live Summary**
 - Updates in real-time as courts and slots are selected/deselected.
 - Shows: "Court 1 + Court 2 · Sunday 11 May · 9:00 AM – 12:00 PM (3 hrs)"
-- Price table: per-unit breakdown (collapsible) + subtotal + tax (rendered conditionally only when tax > 0) + total.
+- Price summary: subtotal + tax (rendered conditionally only when tax > 0) + total. A collapsible per-unit breakdown is deferred.
 - Price data comes from the `/bookings/price-preview` endpoint, triggered on every selection change (debounced 300ms).
 - Promo code input with Apply and Remove controls. Applying a coupon re-calls price preview with `coupon_code`. Positive savings are provisional for guests. Invalid and exhausted codes have distinct error messages, and removing the code refreshes the price. The receipt shows the promo discount and indicates when a fully discounted online booking required no payment.
 - Wallet credit toggle (if user is authenticated and has a balance).
@@ -199,7 +199,7 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
 
 **Content:**
 - Full order summary rendered clearly: court(s), date, session time in full unambiguous format (e.g., "Sunday, 11 May 2025 · 9:00 AM to 12:00 PM · 3 hours").
-- Per-unit price breakdown (collapsible), coupon field, wallet credit toggle.
+- Coupon field and wallet credit toggle (pending current-scope work). Collapsible per-unit price breakdown is deferred.
 - Two mandatory checkboxes (both must be checked to enable "Confirm & Pay"):
   1. "I confirm my booking is for [full time string] and understand it is non-refundable."
   2. "I accept the Terms & Conditions and Liability Waiver."
@@ -480,7 +480,7 @@ Admin auth (`/admin/login`, activation, reset) uses an entirely separate `useAdm
 
 ### 3.1 My Bookings
 
-Lists all bookings for the verified phone number, grouped by: Upcoming, Past, Cancelled.
+Lists bookings for the verified phone number with the existing status filter. Server-backed pagination is retained as a current-scope requirement; separate Upcoming, Past and Cancelled grouping is deferred.
 
 Each booking card shows: court name, date/time, status badge, total paid, and (for past bookings) a "Rate Session" button if no review exists.
 
@@ -661,14 +661,15 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 
 | Screen | Status | Key Functions |
 |---|---|---|
-| **Overview / Home** | Launch | Live slot grid for today across all courts, pending bookings count, today's revenue |
-| **Bookings** | Built | Filter venue bookings, review and record walk-in cash, and apply court blocks. Force cancellation and credit issuance remain planned. |
-| **Schedule Manager** | Built | Create, edit and deactivate court hours, and create, edit and delete daily exceptions. |
+| **Overview / Home** | Partial; current scope | Active-court count exists; live revenue, utilization, pending holds and today's activity remain pending. |
+| **Bookings** | Partial; current scope | Filter venue bookings, review and record walk-in cash, and apply court blocks. Facility-initiated cancellation with credit issuance and block release remain pending. |
+| **Schedule Manager** | Partial; current scope | Manage court hours and daily exceptions. The court filter for exceptions remains pending. |
 | **Pricing Manager** | Launch | List, create, edit, activate and deactivate venue coupons and rules. Reorder rules by priority. Requires `edit_pricing` at the venue. |
-| **Courts** | Launch | Edit court details, status (active/maintenance/offline), cover images |
+| **Courts** | Current scope; pending | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
 | **Users** | Built | Venue-associated phone lookup; paginated bookings, wallet ledger and reward instances; manual credit, verified phone change, permission-gated controls. |
 | **Admin Account Management** | Built | Venue directory at `/admin/users` with invitations/resend, link revocation, withdrawal/reinvitation, name/email/role editing, suspension/reactivation, unlocking and forced reset. Consequential actions require confirmation. |
-| **Settings** | Launch | Venue-level settings (rollover time, advance window, tax rate) |
+| **Settings** | Built for notifications | Notification toggles and dispatch logs. Operator-editable venue configuration (rollover, advance window, tax rate, contact info) is deferred. |
+| **Reviews moderation UI** | Deferred | Existing authorized moderation APIs remain available. Dynamic public reviews and a dedicated management screen are future work. |
 | **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |
 
 Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The bookings screen loads live slots for the chosen operation and confirms the recorded quote or block. On a contention error it refreshes the slot options and retains applicable form input.

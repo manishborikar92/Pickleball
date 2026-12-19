@@ -6,6 +6,8 @@ This document tracks the actual implementation status of all features defined in
 
 ## 1. Feature Status Summary
 
+The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks eight retained implementation gaps and 23 deferred, planned or operational items. Six former active gaps were deferred during scope reconciliation. The root development setup and canonical domain reference cleanup do not change feature implementation status. The review backend and customer feedback flow remain available; dynamic landing-page reviews and the admin moderation UI are deferred.
+
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
 - **Partial**: Core backend or database components are complete, but frontend UI views or validation logic remain pending.
@@ -26,7 +28,7 @@ We classify codebase features using the following lifecycle states:
 | Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [verification scope](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) | `server/src/modules/payments` |
 | Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [PIN audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#21-excluded-complete-or-non-applicable-items) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
 | Wallet Transaction Logic | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/users` |
-| Reviews & Moderation | **Built** | `docs/product/01-PROJECT-OVERVIEW.md` | `server/src/modules/reviews` |
+| Reviews & Moderation | **Built (API and customer submission); deferred (dynamic public display and moderation UI)** | `docs/product/01-PROJECT-OVERVIEW.md` | `server/src/modules/reviews` |
 | Reward Engine (Scratch Cards & Vouchers) | **Built** | `docs/adrs/ADR-010-rewards-module.md` | `server/src/modules/rewards` |
 | Scheduled Notifications (Reminders + Review Requests) | **Built** (delivery pending Meta) | `docs/adrs/ADR-011-notifications-module.md` | `server/src/modules/notifications` |
 
@@ -84,7 +86,7 @@ We classify codebase features using the following lifecycle states:
 - [x] **Checkout reservation**. An open order keeps its wallet allocation across payment attempts until the hold ends or settles.
 - [ ] **Facility-initiated cancellation**. The documented wallet-credit policy remains outside the Razorpay work. The administrative cancellation endpoint and screen remain pending.
 
-### 2.6 Reviews (Built)
+### 2.6 Reviews (API and customer review page built)
 - [x] **Review Submission API**: `POST /reviews` records a 1–5 rating and optional comment for the caller's own **completed** booking; enforces ownership, completion, and one-review-per-booking (unique `booking_id`).
 - [x] **Public Venue Listing**: `GET /reviews?venue_id=` returns published reviews (newest first) plus an aggregate rating summary, paginated.
 - [x] **Owner Self-Lookup**: `GET /reviews/me?booking_id=` returns the caller's own review for a booking.
@@ -93,6 +95,7 @@ We classify codebase features using the following lifecycle states:
 - [x] **Review Page Lifecycle (web)**: `/review/[bookingId]` resolves its state server-side via `web/src/lib/services/reviewStatus.js` (sibling of `bookingStatus.js`) — sign-in gate with `?next=` restoration, onboarding redirect, ownership/eligibility guards, already-reviewed submitted state, and the form (with real court/venue/session context from the booking) only when submittable. Own review read via `getMyBookingReview` in `web/src/lib/dal/reviews.js`.
 - [x] **Tests**: `tests/unit/reviews-service.test.js` and `tests/integration/review-routes.test.js` (server); `web/tests/review.test.js` (lifecycle state machine + review normalizer); OpenAPI + Postman coverage.
 - [ ] **Photo Uploads**: `photo_url` reserved in schema; awaiting Cloudflare R2 integration. (*Deferred*)
+- [ ] **Database-backed landing reviews and moderation UI**: Deferred together. Existing public-listing and moderation APIs are available.
 
 ### 2.7 Rewards (Built)
 - [x] **Atomic Issuance**. The bookings repository issues eligible rewards in the same transaction as online capture, wallet confirmation, and admin walk-ins. The `(booking_id, mechanism_id)` unique constraint prevents duplicate issuance.
@@ -128,7 +131,7 @@ Implements the T-24h/T-2h reminders and post-session review requests of `docs/pr
 - [x] **Admin Settings UI (web)**: `/admin/settings` (previously a read-only stub) renders the two toggles as accessible `role=switch` controls (`SettingsView.js`, via `updateNotificationSettingsAction`) plus a recent-activity panel (manage_bookings), following the rewards admin pattern.
 - [x] **Config + Validation**: `notifications` config section in `env.js` (transport mode, template names/languages, max attempts, dispatch limit); production build validation requires the WhatsApp credentials + all four templates when `NOTIFICATIONS_TRANSPORT_MODE=live`.
 - [x] **Tests**: `tests/unit/notifications-{time,transport,planner,service}.test.js`, `tests/integration/notifications-{routes,booking-confirm}.test.js` (schedules on genuine confirm, not phantom; idempotent; respects toggles), dispatcher wiring in `tests/unit/scheduler-services.test.js`, and `web/tests/notifications.test.js` (normalizers + schemas). OpenAPI + Postman coverage.
-- [ ] **Live Meta WhatsApp Delivery**: Awaits Meta credentials + approved `reminder_t24`/`reminder_t2h`/`review_request`/`wallet_credit_issued` templates + `NOTIFICATIONS_TRANSPORT_MODE=live` + enabling booking notification toggles. (*Deferred — Meta setup, ~30 days*)
+- [ ] **Live Meta WhatsApp Delivery**: Awaits Meta credentials, approved `reminder_t24`/`reminder_t2h`/`review_request`/`wallet_credit_issued` templates, `NOTIFICATIONS_TRANSPORT_MODE=live`, and enabling booking notification toggles. (*Pending activation and authorized live verification*)
 - [ ] **Admin "Retry" for Dead-Lettered Rows**: A failed notification stays queryable in the log; flipping `failed → scheduled` to retry manually is a follow-up, not core scope. (*Follow-up*)
 
 ---

@@ -4,6 +4,8 @@ Admin lifecycle and administrative account/customer management are implemented. 
 
 This document logs active codebase issues, test suite statuses, environment sandbox behaviors, planned refactoring operations, and technical compromises (debt).
 
+The approved scope retains eight application gaps for subsequent implementation. See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [future work](../product/04-FUTURE-WORK.md) for the retained and deferred items. R2, additional immediate WhatsApp events, operator venue settings and the deferred review presentation work require no new external service for the current scope.
+
 ---
 
 ## 1. Active Issues & Anomalies

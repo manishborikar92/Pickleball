@@ -27,11 +27,13 @@ All server code resides in `server/src/`:
 
 ## 3. Local Development Quick Start
 
+For the full platform, follow the [root quick start](../README.md#4-local-development-quick-start). The root `npm run setup` installs this package and initializes its environment, and `npm run dev:server` starts the API alone. The standalone instructions below remain available.
+
 ### 3.1 Initial Setup
 1. Open a shell and enter the server directory:
    ```bash
    cd server/
-   npm install
+   npm ci
    ```
 2. Create environment file:
    ```bash
@@ -42,7 +44,7 @@ All server code resides in `server/src/`:
 ### 3.2 Initialize Database
 1. Run Prisma migrations:
    ```bash
-   npx prisma migrate dev
+   npm run prisma:migrate
    ```
    *Note: Do NOT use `npx prisma db push` as it will drop custom PostgreSQL partial indexes (such as the double-booking concurrency index).*
 2. Seed the database with base venues, courts, roles, and pricing variables:

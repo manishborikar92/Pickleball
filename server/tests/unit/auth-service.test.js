@@ -270,9 +270,9 @@ test('loginAdmin issues token pair for an active admin credential', async () => 
     name: 'Ravi Kumar',
     isPhoneVerified: true,
   };
-  repository.data.adminCredentials.set('manager@besanagpur.com', {
+  repository.data.adminCredentials.set('manager@baselinearena.in', {
     id: 'admin-credential-1',
-    email: 'manager@besanagpur.com',
+    email: 'manager@baselinearena.in',
     passwordHash: await createPasswordHash('SecurePass123!'),
     status: 'active',
     forcePasswordChange: false,
@@ -291,13 +291,13 @@ test('loginAdmin issues token pair for an active admin credential', async () => 
   });
 
   const result = await service.loginAdmin({
-    email: 'Manager@BesaNagpur.com',
+    email: 'Manager@BaselineArena.IN',
     password: 'SecurePass123!',
     ipAddress: '127.0.0.1',
     userAgent: 'node-test',
   });
 
-  assert.equal(result.user.email, 'manager@besanagpur.com');
+  assert.equal(result.user.email, 'manager@baselinearena.in');
   assert.equal(result.user.role, 'manager');
   assert.deepEqual(result.user.permissions, ['manage_bookings']);
   assert.equal(result.next_step, 'admin_dashboard');
@@ -315,9 +315,9 @@ test('refreshSession preserves the admin role and permissions', async () => {
   };
   const permissions = ['manage_bookings'];
   repository.data.authContexts.set(adminUser.id, { role: 'manager', permissions });
-  repository.data.adminCredentials.set('manager-refresh@besanagpur.com', {
+  repository.data.adminCredentials.set('manager-refresh@baselinearena.in', {
     id: 'admin-credential-refresh-1',
-    email: 'manager-refresh@besanagpur.com',
+    email: 'manager-refresh@baselinearena.in',
     passwordHash: await createPasswordHash('SecurePass123!'),
     status: 'active',
     forcePasswordChange: false,
@@ -336,7 +336,7 @@ test('refreshSession preserves the admin role and permissions', async () => {
   });
 
   const login = await service.loginAdmin({
-    email: 'manager-refresh@besanagpur.com',
+    email: 'manager-refresh@baselinearena.in',
     password: 'SecurePass123!',
   });
   const refreshed = await service.refreshSession({ refreshToken: login.refreshToken.raw });
@@ -441,9 +441,9 @@ test('loginAdmin fails closed when the credential has no non-customer role assig
     phone: '+919999999999',
     name: 'Unassigned Admin',
   };
-  repository.data.adminCredentials.set('unassigned@baselinearena.com', {
+  repository.data.adminCredentials.set('unassigned@baselinearena.in', {
     id: 'admin-credential-without-role',
-    email: 'unassigned@baselinearena.com',
+    email: 'unassigned@baselinearena.in',
     passwordHash: await createPasswordHash('SecurePass123!'),
     status: 'active',
     forcePasswordChange: false,
@@ -462,7 +462,7 @@ test('loginAdmin fails closed when the credential has no non-customer role assig
 
   await assert.rejects(
     () => service.loginAdmin({
-      email: 'unassigned@baselinearena.com',
+      email: 'unassigned@baselinearena.in',
       password: 'SecurePass123!',
     }),
     (error) => error.statusCode === 403 && /role assignment/i.test(error.message),
@@ -523,9 +523,9 @@ test('loginAdmin automatically unlocks and resets attempts if lock has expired',
   };
 
   const pastLockTime = new Date(fixedNow.getTime() - 60000);
-  repository.data.adminCredentials.set('manager@besanagpur.com', {
+  repository.data.adminCredentials.set('manager@baselinearena.in', {
     id: 'admin-credential-1',
-    email: 'manager@besanagpur.com',
+    email: 'manager@baselinearena.in',
     passwordHash: await createPasswordHash('SecurePass123!'),
     status: 'locked',
     forcePasswordChange: false,
@@ -545,15 +545,15 @@ test('loginAdmin automatically unlocks and resets attempts if lock has expired',
   });
 
   const result = await service.loginAdmin({
-    email: 'manager@besanagpur.com',
+    email: 'manager@baselinearena.in',
     password: 'SecurePass123!',
     ipAddress: '127.0.0.1',
     userAgent: 'node-test',
   });
 
-  assert.equal(result.user.email, 'manager@besanagpur.com');
+  assert.equal(result.user.email, 'manager@baselinearena.in');
 
-  const cred = repository.data.adminCredentials.get('manager@besanagpur.com');
+  const cred = repository.data.adminCredentials.get('manager@baselinearena.in');
   assert.equal(cred.status, 'active');
   assert.equal(cred.failedLoginAttempts, 0);
   assert.equal(cred.lockedUntil, null);

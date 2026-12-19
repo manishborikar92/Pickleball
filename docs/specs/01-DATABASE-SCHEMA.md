@@ -37,7 +37,7 @@ All tables are stored in PostgreSQL. JSONB is used for flexible rule storage in 
 | `surface_type` | VARCHAR(50) | | e.g., "Hard", "Clay" |
 | `environment` | VARCHAR(20) | NOT NULL | "indoor" or "outdoor" |
 | `description` | TEXT | | |
-| `cover_image_url` | VARCHAR(500) | | Stored in Cloudflare R2 |
+| `cover_image_url` | VARCHAR(500) | | Optional image URL reserved for future dynamic uploads; current court images use local static assets |
 | `status` | VARCHAR(20) | NOT NULL, default 'active' | Enum: active, maintenance, offline |
 | `display_order` | SMALLINT | default 0 | Sort order in UI |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |

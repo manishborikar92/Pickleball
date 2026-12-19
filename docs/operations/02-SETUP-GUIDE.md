@@ -2,7 +2,7 @@
 
 **Prepared by:** Manish Borikar
 **Purpose:** Step-by-step guide to purchase and configure all services for the Baseline Arena platform.
-**Deployment tool:** Dokploy (server management) + Cloudflare Pages (frontend)
+**Deployment tool:** Dokploy (application and server management) + Cloudflare DNS/CDN
 **Total estimated time:** 2–3 hours (first-time setup)
 
 ---
@@ -12,13 +12,15 @@
 | Service | Purpose | Cost | Official Link |
 |---|---|---|---|
 | GoDaddy | Domain name | ₹117/year | https://www.godaddy.com |
-| Hetzner Cloud | VM — backend + database only | ~₹537/month | https://www.hetzner.com/cloud |
+| Hetzner Cloud | VM — existing API and database; frontend Node.js runtime subject to capacity check | ~₹537/month (planning estimate) | https://www.hetzner.com/cloud |
 | Dokploy | Server deployment & management | Free | https://dokploy.com |
-| Cloudflare | DNS, CDN, DDoS, R2 storage, frontend hosting | Free | https://www.cloudflare.com |
+| Cloudflare | DNS, CDN, DDoS protection | Free | https://www.cloudflare.com |
 | Meta Cloud API | WhatsApp messaging | Pay-per-use | https://developers.facebook.com/docs/whatsapp/cloud-api |
 | Razorpay | Payment gateway | Account pricing | [Razorpay Pricing](https://razorpay.com/pricing/) |
+| Resend | Existing admin account lifecycle email | Existing account pricing | https://resend.com |
+| MapTiler | Existing frontend map tiles | Existing account pricing | https://www.maptiler.com |
 
-> **Frontend note:** The frontend is hosted on **Cloudflare Pages** — not on the Hetzner server. This serves assets from Cloudflare's Indian edge nodes (Mumbai, Chennai), making the frontend near-instant for Indian users, while keeping the server fully dedicated to the API and database.
+> **Frontend note:** The current Next.js application requires a full Node.js-compatible runtime for Server Actions, authenticated rendering, proxy and Cache Components. Confirm the existing Dokploy environment can run a separate web application alongside the API and database, including available memory and build capacity, before deployment. Cloudflare DNS/CDN remains in the planned stack. Static Cloudflare Pages deployment and new hosting adapters are outside the approved scope. This guide describes the proposed configuration; live deployment and capacity have yet to be verified.
 
 ---
 
@@ -27,12 +29,11 @@
 ```
 User (India)
     │
-    ├──► Cloudflare Pages (Frontend — served from Indian edge)
-    │
-    └──► Cloudflare CDN/Proxy
+    └──► Cloudflare CDN/Proxy (frontend and API domains)
               │
               └──► Hetzner CX23, Germany
                         ├── Dokploy
+                        ├── Next.js Node.js frontend (capacity to verify)
                         ├── Node.js API
                         └── PostgreSQL
 ```
@@ -45,7 +46,7 @@ User (India)
 **Cost:** ₹117 (₹99 + 18% GST) — Year 1 promotional rate
 
 1. Go to https://www.godaddy.com
-2. Search for your domain (e.g., `baselinearena.in` or `.com`)
+2. Search for `baselinearena.in` if it has not already been registered
 3. Add to cart → checkout — **skip all extras** (email, privacy, etc.)
 4. Complete payment
 5. After purchase, go to **My Products → DNS** — you'll update nameservers in Step 3
@@ -105,7 +106,7 @@ User (India)
 
 ---
 
-## Step 3 — Set Up Cloudflare (DNS, CDN, Storage & Frontend)
+## Step 3 — Set Up Cloudflare (DNS & CDN)
 
 **Link:** https://www.cloudflare.com
 **Cost:** Free
@@ -123,7 +124,7 @@ User (India)
 |---|---|---|---|---|
 | A | `api` | `<your Hetzner IP>` | Proxied ☁️ | Backend API |
 
-> The root domain (`@`) and `www` will be handled by Cloudflare Pages in Step 6 — do not add A records for them here.
+> Configure the root domain (`@`) in Step 6 once the compatible frontend runtime is confirmed. If `www` is used, redirect it to `baselinearena.in`.
 
 4. Cloudflare will give you **two nameservers**
 5. Go to GoDaddy → **My Products → DNS → Nameservers → Change** → enter Cloudflare's nameservers
@@ -131,13 +132,9 @@ User (India)
 
 > **Docs:** https://developers.cloudflare.com/dns/zone-setups/full-setup/setup
 
-### 3.3 Set Up Cloudflare R2 (File Storage)
-1. In Cloudflare dashboard, go to **R2 Object Storage → Create bucket**
-2. Name it `baseline-arena-uploads`
-3. Go to **R2 → Manage R2 API Tokens → Create API Token**
-4. Save the **Access Key ID** and **Secret Access Key** for environment variables
+### 3.3 Media storage (deferred)
 
-> **Docs:** https://developers.cloudflare.com/r2/get-started
+Court images are served from the static frontend assets. Cloudflare R2, dynamic court image uploads and review photo uploads are deferred. No bucket or storage credentials are required in the current scope.
 
 ---
 
@@ -198,9 +195,9 @@ Account management and customer support use the [administrative user management 
 
 ### 5.3 Deploy the Backend (Node.js API)
 1. Inside the project, click **Create Service → Application**
-2. Select **GitHub** and pick your backend repository
-3. Dokploy auto-detects Node.js — confirm build settings
-4. Set the **port** your app listens on (e.g., `3000`)
+2. Select **GitHub** and pick the repository with `server/` as the application directory.
+3. Use Node.js 24, install with `npm ci`, generate the client with `npm run prisma:generate`, and start with `npm start`. Apply committed migrations using `npm run prisma:deploy` as a coordinated deployment step.
+4. Set the **port** your app listens on (e.g., `5000`)
 5. Under **Environment Variables**, add all required variables (see checklist below)
 6. Under **Domains**, add `api.baselinearena.in` — SSL is issued automatically
 7. Click **Deploy**
@@ -218,7 +215,7 @@ Account management and customer support use the [administrative user management 
 ### 5.5 Enable Database Backups
 1. In the database service, go to **Backups**
 2. Enable and schedule daily backups (e.g., 2 AM)
-3. Optionally connect Cloudflare R2 as the backup destination
+3. Use the existing approved backup destination and verify that a restore succeeds in a disposable database.
 
 > **Docs:** https://docs.dokploy.com/docs/core/databases/backups
 
@@ -229,37 +226,25 @@ Account management and customer support use the [administrative user management 
 
 ---
 
-## Step 6 — Deploy Frontend on Cloudflare Pages
+## Step 6 — Deploy the Next.js Frontend using the existing runtime
 
-**Link:** https://pages.cloudflare.com
-**Docs:** https://developers.cloudflare.com/pages
-**Cost:** Free (unlimited bandwidth, global CDN including Indian edge nodes)
+### 6.1 Confirm Runtime and Capacity
 
-### 6.1 Connect Your Repository
-1. In Cloudflare dashboard, go to **Workers & Pages → Create → Pages**
-2. Click **Connect to Git** and authorize Cloudflare to access your GitHub account
-3. Select your **frontend repository**
+Confirm that the existing deployment environment supports the full Next.js 16 Node.js runtime and has capacity to build and run the web application alongside the API and PostgreSQL. If it does, create a separate Dokploy application using this repository and `web/` as the application directory. Resolve any capacity or deployment blocker before authorizing rollout.
 
 ### 6.2 Configure Build Settings
-Set the build settings for the Next.js App Router frontend:
 
-- **Framework preset**: `Next.js`
-- **Build command**: `npm run build`
-- **Output directory**: `.next` (or `.vercel/output/static` for static/adapter outputs)
+- Node.js 24, install command `npm ci`
+- Build command `npm run build`
+- Start command `npm start`, with the configured web port (default 3000)
 
 ### 6.3 Add Environment Variables
-1. Under **Environment Variables**, add the API base URL and other required variables:
-   - `NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in`
-   - `NEXT_PUBLIC_MAPTILER_KEY=<your_maptiler_api_key>`
-2. Click **Save and Deploy**
 
-### 6.4 Connect Your Custom Domain
-1. After deployment, go to **Custom Domains → Set up a custom domain**
-2. Enter your domain (e.g., `baselinearena.in`)
-3. Cloudflare Pages automatically configures the DNS — no manual records needed since your domain is already on Cloudflare
-4. SSL is issued and managed automatically
+Configure the web application at build and runtime with `API_BASE_URL=https://api.baselinearena.in`, `NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in`, and the existing MapTiler key. Configure secure cookies for HTTPS and trusted Server Action origins if the proxy requires them.
 
-> **Docs:** https://developers.cloudflare.com/pages/configuration/custom-domains
+### 6.4 Connect the Canonical Domain
+
+Configure the web application domain as `baselinearena.in`, with the DNS record pointing to the confirmed deployment endpoint. Verify HTTPS, API CORS, cookie/session behavior, authenticated pages, Server Actions and checkout from the deployed origin. Keep `api.baselinearena.in` for the API.
 
 ---
 
@@ -310,12 +295,6 @@ WHATSAPP_REVIEW_TEMPLATE_LANGUAGE=en_US
 WHATSAPP_WALLET_CREDIT_TEMPLATE_NAME=
 WHATSAPP_WALLET_CREDIT_TEMPLATE_LANGUAGE=en_US
 
-# Cloudflare R2 (File Storage)
-R2_ACCESS_KEY_ID=
-R2_SECRET_ACCESS_KEY=
-R2_BUCKET_NAME=baseline-arena-uploads
-R2_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com
-
 # Razorpay
 RAZORPAY_KEY_ID=
 RAZORPAY_KEY_SECRET=
@@ -323,12 +302,17 @@ RAZORPAY_WEBHOOK_SECRET=
 
 # App
 NODE_ENV=production
-PORT=3000
+PORT=5000
+FRONTEND_BASE_URL=https://baselinearena.in
+ALLOWED_ORIGINS=https://baselinearena.in
 ```
 
-**Frontend — add in Cloudflare Pages → Settings → Environment Variables:**
+Use [server/.env.example](../../server/.env.example) as the complete reference for required variables, OTP mode, JWT secrets and cookie configuration. Activate live provider modes only after approved verification.
+
+**Frontend — configure in the existing Node.js application:**
 ```
 NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in
+API_BASE_URL=https://api.baselinearena.in
 NEXT_PUBLIC_MAPTILER_KEY=your_maptiler_api_key_here
 ```
 
@@ -359,17 +343,19 @@ NEXT_PUBLIC_MAPTILER_KEY=your_maptiler_api_key_here
 - [ ] GitHub webhook configured for auto-deploy
 - [ ] All backend environment variables added
 
-**Frontend (via Cloudflare Pages)**
-- [ ] Frontend repository connected to Cloudflare Pages
-- [ ] Build settings configured
+**Frontend (full Next.js runtime)**
+- [ ] Existing runtime and build/hosting capacity verified
+- [ ] Web application configured with `web/` as its directory
 - [ ] Frontend environment variables added
 - [ ] Custom domain connected and SSL issued
 
-**Storage**
-- [ ] Cloudflare R2 bucket created
-- [ ] R2 API token generated and saved
+- [ ] Authentication, Server Actions and checkout verified on the production origin
+- [ ] Static court assets and public testimonials verified
 
 **Payments & Messaging**
 - [ ] Meta Business Verification completed
 - [ ] WhatsApp Cloud API phone number added and billing configured
+- [ ] OTP authentication template and four existing notification templates approved and live delivery verified
+- [ ] Existing Resend sender configuration and live email delivery verified
 - [ ] Razorpay merchant account approved and Test Mode verification recorded
+- [ ] Live Razorpay credentials and authorized device/payment checks completed before accepting live payments

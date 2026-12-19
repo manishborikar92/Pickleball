@@ -6,10 +6,13 @@ This document maps the repository layout, domain boundaries, module relationship
 
 ## 1. Repository Layout & File Mapping
 
-The Pickleball platform uses a monorepo-adjacent layout split into Next.js App Router frontend and Express.js REST API backend:
+The platform has a private root npm package for development orchestration and independent Next.js frontend and Express.js API packages. Each package has its own lockfile; the root commands are documented in the [repository README](../../README.md#4-local-development-quick-start).
 
 ```
 /
+├── package.json, package-lock.json # Root install, development and verification commands
+├── .nvmrc                         # Recommended Node.js version
+├── scripts/init-local-env.mjs     # Initializes missing environment files
 ├── docs/                          # All documentation and AI context
 │   ├── product/                   # Business rules and specs
 │   ├── specs/                     # API and DB specs
@@ -20,7 +23,7 @@ The Pickleball platform uses a monorepo-adjacent layout split into Next.js App R
 ├── server/                        # Express.js REST API
 │   ├── prisma/                    # Schema definition and seeding
 │   │   ├── schema.prisma          # Database schemas and index designs
-│   │   └── seed.js                # Seed scripts for roles and venues
+│   │   └── seed.mjs               # Seed script for roles and venues
 │   ├── src/                       # Source files
 │   │   ├── config/                # Environment configuration
 │   │   ├── core/                  # Lifecycle hooks

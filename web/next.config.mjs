@@ -1,4 +1,8 @@
+import { fileURLToPath } from "node:url";
 import { buildContentSecurityPolicy } from "./src/lib/csp.js";
+
+// The web application has its own dependency tree and deployment directory.
+const webRoot = fileURLToPath(new URL(".", import.meta.url));
 
 /**
  * Security response headers applied to every route.
@@ -30,6 +34,8 @@ const securityHeaders = [
 const nextConfig = {
   poweredByHeader: false,
   cacheComponents: true,
+  turbopack: { root: webRoot },
+  outputFileTracingRoot: webRoot,
   experimental: {
     // Subresource Integrity for build-output scripts — defense-in-depth for the
     // public, statically-served pages that cannot carry a per-request nonce.

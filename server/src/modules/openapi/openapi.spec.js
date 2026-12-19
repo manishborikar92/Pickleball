@@ -103,7 +103,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
               properties: {
                 id: { type: 'string', example: 'user-1' },
                 phone: { type: 'string', nullable: true, example: '+919876543210' },
-                email: { type: 'string', format: 'email', example: 'manager@besanagpur.com' },
+                email: { type: 'string', format: 'email', example: 'manager@baselinearena.in' },
                 name: { type: 'string', nullable: true, example: 'Ravi Kumar' },
                 role: { type: 'string', example: 'customer' },
                 permissions: {

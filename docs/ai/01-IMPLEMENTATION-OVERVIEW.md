@@ -84,7 +84,7 @@ When a customer attempts to secure a court booking, the system coordinates avail
 
 - **WhatsApp Cloud API (OTP & Scheduled Notifications)**: Connects directly to Meta's WhatsApp Business API. OTP delivery handles customer authentication. Scheduled notifications (T-24h/T-2h reminders, post-session review requests) use a PostgreSQL-backed outbox driven by the existing in-process scheduler (`dispatch-due-notifications` job) and run in dry-run mode until Meta templates are configured (ADR-011).
 - **Razorpay Standard Checkout**. The API uses native REST and a persisted receipt for each booking order. Checkout and webhook signatures use independent secrets. Durable webhook and refund records support reconciliation.
-- **Cloudflare R2**: Used for layout maps. Client uploads bypass Express backend using presigned URLs.
+- **Media storage**: Court images are served from the existing static assets in `web/public`. Cloudflare R2, dynamic court image uploads and review photo uploads are deferred; the schema retains the optional image URL fields.
 
 ---
 

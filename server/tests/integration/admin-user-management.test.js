@@ -181,7 +181,10 @@ test('customer lookup, permission scope, concurrent idempotent credits, notifica
   assert.equal((await prisma.booking.findUnique({ where: { id: booking.id } })).status, 'completed');
   assert.equal((await auth(client.get(`${users}/${customer.id}/wallet`))).body.meta.balance, 123.45);
   const otherVenue = await prisma.venue.create({ data: { name: 'Other venue', slug: `other-${randomUUID()}`, address: 'Test', city: 'Nagpur', timezone: 'Asia/Kolkata', rolloverTime: new Date('1970-01-01T08:00Z') } });
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...bookingData } = booking;
+  const bookingData = { ...booking };
+  delete bookingData.id;
+  delete bookingData.createdAt;
+  delete bookingData.updatedAt;
   const anotherBooking = await prisma.booking.create({ data: { ...bookingData, venueId: otherVenue.id } });
   try {
     assert.equal((await auth(client.get(`${users}/${customer.id}/wallet`))).status, 403);

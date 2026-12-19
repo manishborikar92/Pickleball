@@ -109,23 +109,23 @@ All business-initiated messages (outbound) must use **pre-approved templates**. 
 
 ### 4.1 Template Category Reference
 
-**Built and submitted for approval at launch:**
+**Existing integration — templates to approve at live setup:**
 
 | Template | Category | Reason |
 |---|---|---|
 | OTP (booking verification) | **Authentication** | One-time passcode for identity verification |
-| Booking confirmation + receipt | **Utility** | Post-purchase transactional notification |
-| Force majeure cancellation + credit notice | **Utility** | Account status update for an existing transaction |
-| Phantom booking apology + refund notice | **Utility** | Account status update for an existing transaction |
 | Wallet credit issued | **Utility** | Account balance update |
+| T−24h reminder (playing tomorrow) | **Utility** | Scheduled session reminder |
+| T−2h reminder (final + rules) | **Utility** | Scheduled session reminder |
+| Review request (post-session) | **Utility** | Follow-up for an existing booking |
 
-**Deferred — not submitted for approval at launch:**
+**Deferred — additional templates are outside the current scope:**
 
 | Template | Category | Depends On | Status |
 |---|---|---|---|
-| T−24h reminder ("playing tomorrow") | **Utility** | Outbox scheduler | ✅ Outbox scheduler built (ADR-011) — submit for approval at Meta setup |
-| T−2h reminder (final + rules) | **Utility** | Outbox scheduler | ✅ Outbox scheduler built (ADR-011) — submit for approval at Meta setup |
-| Review request (post-session) | **Utility** | Outbox scheduler | ✅ Outbox scheduler built (ADR-011) — submit for approval at Meta setup |
+| Booking confirmation + receipt | **Utility** | Additional booking confirmation outbox event | Deferred |
+| Force majeure cancellation + credit notice | **Utility** | Facility cancellation workflow and additional outbox event | Deferred |
+| Phantom booking apology + refund notice | **Utility** | Additional late-capture refund outbox event | Deferred |
 | Flash sale announcement | **Marketing** | Reward engine + marketing activation | Deferred |
 | Loyalty reward / scratch card notification | **Marketing** | Reward engine | Deferred |
 

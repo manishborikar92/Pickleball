@@ -8,22 +8,37 @@ A Pickleball Court Booking Platform designed for frictionless user-facing bookin
 
 ## 2. MVP Scope vs. Future Enhancements
 
-This distinction is maintained throughout all documents. Features marked **"Deferred"** have their architectural foundations in place but are not built at launch.
+This distinction is maintained throughout all documents. The single-venue launch retains existing functionality and the eight pending application gaps listed below. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
 
-### Built at Launch
+### Implemented Application Functionality
 - Court booking with row-level slot locking and 10-minute hold
 - **Dual-surface authentication:** WhatsApp OTP (customers) via both modal (booking context) and dedicated `/login` `/onboarding` pages; email + password (admins) via `/admin/login` — both share the same JWT layer
 - Razorpay UPI-only payment with full webhook handling and idempotency
-- Monetary wallet credit system (for force-majeure cancellations and authorized manual credits)
+- Monetary wallet credit system, including authorized manual credits; facility-initiated cancellation remains pending.
 - Dynamic pricing (base price + time/day modifiers + coupon)
 - Schedule management with daily exceptions
 - Walk-in and admin-block entry
 - Digital waiver and no-cancellation acknowledgment
 - Admin credential-based auth (email + password) with venue-scoped invitations, activation, password recovery, and enforced password changes
 - Administrative account and customer management at `/admin/users`, including lifecycle controls, histories, manual credits and verified phone updates
-- Reviews (stars + text; no photo upload at launch)
+- Reviews (stars + text) and permission-protected moderation APIs. Public review publication and the moderation UI are deferred.
 - Reward Engine (scratch-card overlay auto-presents at confirm; voucher-only prizes with staff redemption — ADR-010)
 - Scheduled Notifications infrastructure (T-24h/T-2h reminders, post-session review requests via PostgreSQL outbox scheduler — ADR-011)
+
+### Retained Current-Scope Work (Pending Implementation)
+
+| Area | Remaining requirement | Audit gap |
+|---|---|---|
+| Schedule | Court filter for daily exceptions | 3.1 |
+| Courts | Edit basic court metadata and operational status, including maintenance/offline | 3.2 |
+| Admin overview | Venue-scoped revenue, utilization, pending holds and daily activity | 4.1 |
+| Bookings | Facility-initiated cancellation with transactional wallet credit | 4.2 |
+| Court blocks | Release administrative blocks and refresh availability | 4.3 |
+| Checkout | Customer choice to use wallet credits | 6.1 |
+| Waiver | Independent booking-time and policy acknowledgement checkboxes | 6.2 |
+| Booking history | Server-backed pagination | 6.4 |
+
+Live activation and verification of the existing WhatsApp, Resend and Razorpay integrations are operational work. The current scope uses existing service integrations and local static court assets.
 
 ### Deferred — Architecture-Ready, Not Built at Launch
 
@@ -31,12 +46,15 @@ This distinction is maintained throughout all documents. Features marked **"Defe
 |---|---|---|
 | Redis-backed cache / distributed rate limiting | PostgreSQL-backed sessions provide launch revocation; Redis is not needed until traffic or multi-instance rate limits require it | When API traffic or background jobs justify a shared cache |
 | Real-time slot sync (WebSockets / SSE) | Low concurrency; "slot taken" error on click is acceptable | When concurrent booking contention is noticeable |
-| Live Meta WhatsApp delivery (reminders & reviews) | Infrastructure & outbox scheduler built (ADR-011); delivery pending Meta credentials + template approvals | ~30 days out at Meta activation |
 | WhatsApp inbound support webhook | A contact phone number on the landing page is sufficient | When support volume justifies a structured inbox |
 | SMS fallback for OTP | WhatsApp penetration is very high in India | If OTP delivery failures are reported |
 | Automated settlement reconciliation | Manual review via Razorpay dashboard is sufficient | At ~50+ daily transactions |
 | Multi-venue operational layer | Schema is venue-aware from day one; operational UI waits for a second location | When a second venue is added |
-| Review photo upload | Column exists in schema; feature is additive | Low-priority post-launch addition |
+| Court and review image uploads (Cloudflare R2) | Static court images are available; schema fields are reserved | Future approved media integration |
+| Operator-editable venue settings | Current single venue uses controlled venue configuration | When operators need self-service settings |
+| Checkout presentation enhancements and booking-history grouping | Current functional selection, summaries and status filtering are retained | Future UX iteration |
+| Database-backed landing reviews and admin moderation UI | Protected review and moderation APIs already exist | When dynamic public reviews are approved |
+| Additional immediate WhatsApp booking, cancellation and refund notices | Existing OTP, scheduled and manual-credit notification types are retained | After live verification of existing templates |
 
 ---
 
@@ -51,10 +69,10 @@ This distinction is maintained throughout all documents. Features marked **"Defe
 | Auth | Short-lived JWT access tokens + rotating opaque refresh tokens | Customers: WhatsApp OTP. Admin credential schema is in place for super_admin/manager/staff. Session revocation is backed by `auth_sessions` and `refresh_tokens`; role resolution always comes from `venue_user_roles` |
 | OTP & Messaging | Meta WhatsApp Cloud API (direct) | OTP. Scheduled reminders and review requests use a PostgreSQL outbox (dry-run until Meta templates are set — ADR-011) |
 | Payments | Razorpay Payment Gateway (UPI only) | Standard Checkout with authenticated server verification and signed webhooks. See `docs/integrations/02-PAYMENT-INTEGRATION.md` |
-| File Storage | Cloudflare R2 | Court images. Review photo upload is deferred |
+| Media | Local static assets | Court images from `web/public`; R2 integration and uploads are deferred |
 | Background Jobs | Core Scheduler (`core/scheduler.js`) | In-process sequential interval runner driving slot expiry, holds, payment reconciliation, reward expiry, and outbox notification dispatch |
 | Real-time Sync | **Deferred** | Socket.io or SSE when concurrent contention becomes a real problem |
-| Hosting / Infra | Hetzner + Dokploy + Cloudflare | Dockerized Express/Postgres backend via Dokploy; frontend on Cloudflare Pages |
+| Hosting / Infra | Hetzner + Dokploy + Cloudflare (planned) | Backend/Postgres managed via Dokploy; frontend requires a compatible Next.js server runtime. Confirm the existing deployment environment before launch. |
 
 ---
 
@@ -92,13 +110,13 @@ User Browser / Mobile
   Express.js Backend
    ├── PostgreSQL (primary data store)
    ├── Razorpay Gateway (payment + webhooks)
-   ├── WhatsApp API (OTP and scheduled notifications)
-   └── Cloudflare R2 (court images)
+   ├── WhatsApp API (OTP and existing notifications)
+   └── Resend (admin invitation and recovery email)
 
-  Background Worker (slot expiry sweeper)
+  Core scheduler (booking expiry, reconciliation, rewards, notification outbox)
 ```
 
-> Redis, WebSockets, and a notification job scheduler are not part of the launch architecture. They are added as distinct layers when their specific use cases arise.
+> Redis, WebSockets and Cloudflare R2 are deferred. The existing in-process scheduler and PostgreSQL notification outbox are part of the current architecture.
 
 ---
 

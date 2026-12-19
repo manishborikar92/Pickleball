@@ -166,7 +166,7 @@ Lifecycle errors use the standard error envelope with a machine-readable code in
 
 **Body:**
 ```json
-{ "email": "manager@besanagpur.com", "password": "SecurePass123!" }
+{ "email": "manager@baselinearena.in", "password": "SecurePass123!" }
 ```
 
 **Response `200`:**
@@ -179,7 +179,7 @@ Lifecycle errors use the standard error envelope with a machine-readable code in
     "expires_in": 900,
     "user": {
       "id": "<uuid>",
-      "email": "manager@besanagpur.com",
+      "email": "manager@baselinearena.in",
       "name": "Ravi Kumar",
       "role": "manager",
       "force_password_change": false,
@@ -213,7 +213,7 @@ Lifecycle errors use the standard error envelope with a machine-readable code in
 ```json
 {
   "name": "Ravi Kumar",
-  "email": "manager@besanagpur.com",
+  "email": "manager@baselinearena.in",
   "venue_id": "<uuid>",
   "role": "manager",
   "resend": false
@@ -258,7 +258,7 @@ The 72-hour token is consumed atomically with password setup. Errors include `40
 
 **Body:**
 ```json
-{ "email": "manager@besanagpur.com" }
+{ "email": "manager@baselinearena.in" }
 ```
 
 **Response `200`:**
@@ -764,7 +764,7 @@ Clients may send UUID `Idempotency-Key` to replay an identical customer hold req
       "currency": "INR",
       "phone": "+91 99704 09410",
       "secondary_phone": null,
-      "email": "manager@besanagpur.com"
+      "email": "manager@baselinearena.in"
     },
     "slot_date": "2025-05-17",
     "session_start_time": "09:00",

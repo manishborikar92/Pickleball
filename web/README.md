@@ -65,11 +65,13 @@ All frontend source files reside in `web/src/`:
 
 ## 3. Local Development Quick Start
 
+For the full platform, follow the [root quick start](../README.md#4-local-development-quick-start). The root `npm run setup` installs this package and initializes its environment, and `npm run dev:web` starts the frontend alone. The standalone instructions below remain available.
+
 ### 3.1 Initial Setup
 1. Enter the web directory:
    ```bash
    cd web/
-   npm install
+   npm ci
    ```
 2. Copy environment keys:
    ```bash
