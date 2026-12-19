@@ -18,7 +18,7 @@ export async function generateMetadata({ params }) {
 
   return getPageMetadata({
     title: `Book Court at ${name} | ${brandName}`,
-    description: `Select live pickleball court slots and complete secure checkout at ${brandName} in ${name}. Premium Pro Cushion outdoor courts.`,
+    description: `Select live pickleball court slots and complete secure checkout at ${brandName} in ${name}.`,
     path: `/venues/${slug}/book`,
   });
 }
@@ -45,24 +45,13 @@ async function loadBookingCalendar(venue, paramDate) {
   return { venue, todayDate, availability };
 }
 
-async function getBookingCalendar(slug, cachedVenue, paramDate) {
-  try {
-    const calendar = await loadBookingCalendar(cachedVenue, paramDate);
-    const knownCourts = new Set(cachedVenue.courts.map(({ id }) => id));
-    if (calendar.availability.courts.every(({ courtId }) => knownCourts.has(courtId))) return calendar;
-  } catch (error) {
-    if (error.status !== 404) throw error;
-  }
-  return loadBookingCalendar(await getLiveVenue(slug), paramDate);
-}
-
 export default async function BookPage({ params, searchParams }) {
   await connection();
   const { slug } = await params;
   const { date: paramDate } = (await searchParams) || {};
-  const [cachedVenue, session] = await Promise.all([getVenue(slug), verifySession()]);
+  const [liveVenue, session] = await Promise.all([getLiveVenue(slug), verifySession()]);
   const [calendar, wallet] = await Promise.all([
-    getBookingCalendar(slug, cachedVenue, paramDate),
+    loadBookingCalendar(liveVenue, paramDate),
     // Wallet credits are applied at checkout; fetch the balance for signed-in
     // customers so the summary can show the UPI-vs-wallet split up front. Anonymous
     // users (or a failed read) simply get no wallet line. verifySession() is

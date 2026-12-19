@@ -128,6 +128,8 @@ function holdErrorMessage(error) {
   switch (error?.code) {
     case "conflict":
       return "Some of your selected slots were just taken. Please pick a different time.";
+    case "INVALID_COURT":
+      return "A selected court is no longer available. Please reselect your courts and times.";
     case "rate_limited":
       return "You already have active booking holds. Complete or wait for them to expire before starting another.";
     case "gone":
@@ -186,7 +188,7 @@ export async function checkoutBookingAction(selection, { useWalletCredits = true
   } catch (error) {
     // Slot contention at commit time — the client refreshes the grid so the
     // user reselects against current truth.
-    if (error?.code === "conflict") {
+    if (["conflict", "INVALID_COURT", "SLOTS_UNAVAILABLE", "SLOT_NOT_AVAILABLE"].includes(error?.code)) {
       return { kind: "conflict", message: holdErrorMessage(error) };
     }
     if (error?.code === "rate_limited") {

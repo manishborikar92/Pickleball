@@ -6,7 +6,7 @@ This document tracks the actual implementation status of all features defined in
 
 ## 1. Feature Status Summary
 
-The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks eight retained implementation gaps and 23 deferred, planned or operational items. Six former active gaps were deferred during scope reconciliation. The root development setup and canonical domain reference cleanup do not change feature implementation status. The review backend and customer feedback flow remain available; dynamic landing-page reviews and the admin moderation UI are deferred.
+The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks six retained implementation gaps and 23 deferred, planned or operational items. Gaps 3.1 and 3.2 are implemented. Six former active gaps were deferred during scope reconciliation. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
 
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
@@ -23,6 +23,7 @@ We classify codebase features using the following lifecycle states:
 | Customer Profiles & Self-Service Update | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/profile` |
 | Admin Authentication & Lifecycle | **Built** (live Resend verification pending) | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/app/(auth)/admin` |
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
+| Admin Court Management | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/venues` + `web/src/app/(admin)/admin/courts` |
 | Admin Walk-Ins & Court Blocks | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
 | Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [verification scope](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) | `server/src/modules/payments` |
@@ -66,7 +67,9 @@ We classify codebase features using the following lifecycle states:
 - [ ] **Live mail verification**: Configure the verified Resend sender and run an authorized provider delivery check.
 
 ### 2.3 Booking & Scheduling Engine (Built)
-- [x] **Hours Template Manager**: Venue-scoped template create, edit and activation, plus daily exception create, edit and delete at `/admin/schedule`.
+- [x] **Hours Template Manager**: Venue-scoped template create, edit and activation, plus daily exception create, edit, delete and URL-backed date/court filtering at `/admin/schedule`.
+- [x] **Court Management**: Venue-scoped GET/PATCH with `manage_courts`, editable court name, nullable surface and operational status at `/admin/courts`. Stale revisions and active customer commitments return conflicts. Venue and booking row locks protect closure from reservation and payment races. Launch court seeding preserves court identity and managed fields.
+- [x] **Venue, court and schedule verification (2026-12-19)**: After the final implementation review, 287 backend tests, 114 frontend unit tests, lint, production build and all 11 Chromium workflows with the desktop audit enabled passed on disposable PostgreSQL 18. The suite verifies court/date filtering and invalid filter recovery, cross-venue authorization, concurrent edits, reservation and payment races, live court metadata, failed availability refresh recovery, large court inventories and legacy seed preservation. All existing migrations and the seed entrypoint succeeded, and the Admin Operations Postman collection was regenerated.
 - [x] **Slot Grid Generator**: Applies hours and timed exceptions, venue-local rollover, and time-interval occupancy to public and operator availability in the Venues service.
 - [x] **PostgreSQL Hold Lock**: Reservations use a shared venue lock for calendar validation, the partial unique index and a GiST interval exclusion constraint.
 - [x] **Expiry Daemon**: The sweeper, payment path, and competing reservation path use the same booking expiry and wallet restoration routine. Initiated provider payments remain available for late reconciliation.

@@ -663,6 +663,10 @@ Admins can:
 
 Calendar changes that would newly displace an in-progress or future customer session or an active hold return a conflict with the affected booking.
 
+Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions.
+
+Admins with `manage_courts` may edit court name, nullable surface type and operational status from `/admin/courts`. Maintenance and offline both disable new reservations until the court is reactivated. Changing to either unavailable status conflicts with in-progress or future confirmed bookings, walk-ins and unexpired holds on that court, including multi-court bookings. Completed, cancelled and ended reservations, expired holds and administrative blocks do not prevent closure. Existing administrative blocks and schedules continue to apply after reactivation. Status updates use the existing reservation/calendar lock and synchronize with pending booking confirmation. Stale conflicting edits require the operator to reload court details. Court identity and static images are retained when metadata changes.
+
 ### 10.2 Pricing Management
 
 Admins with `edit_pricing` at the venue can add, edit, activate, or deactivate its coupons and pricing rules in the dashboard. Pricing rules are reordered by changing their numeric priority. Rule and discount value edits take effect on the next quote. Existing holds keep their quoted amounts subject to coupon eligibility at payment confirmation. Confirmed bookings retain their recorded amounts. Platform-wide coupons are provisioned through the operational CLI.

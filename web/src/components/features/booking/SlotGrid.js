@@ -87,11 +87,11 @@ function CourtSlots({ court, slots, selection, sharedSlotTimes, notice, onSlotSe
     <section aria-labelledby={`court-${court.id}-label`}>
       <h4
         id={`court-${court.id}-label`}
-        className="text-base font-black sm:text-lg"
+        className="text-base font-black [overflow-wrap:anywhere] sm:text-lg"
       >
         {court.name}
         <span className="ml-2 text-xs font-medium text-muted">
-          {court.environment} · {court.surfaceType}
+        {[court.environment, court.surfaceType].filter(Boolean).join(" · ")}
         </span>
       </h4>
 

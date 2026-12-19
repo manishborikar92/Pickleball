@@ -40,6 +40,11 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.ok(response.body.paths['/venues/{venueId}']);
   assert.ok(response.body.paths['/venues/slug/{slug}']);
   assert.ok(response.body.paths['/venues/{venueId}/availability']);
+  const courtPatch = response.body.paths['/admin/venues/{venueId}/courts/{courtId}'].patch;
+  assert.deepEqual(courtPatch.requestBody.content['application/json'].schema.required, ['expected_updated_at']);
+  assert.equal(courtPatch.requestBody.content['application/json'].schema.minProperties, 2);
+  assert.ok(courtPatch.responses['409']);
+  assert.equal(response.body.paths['/admin/venues/{venueId}/courts'].get.responses['200'].content['application/json'].schema.properties.data.type, 'array');
   assert.ok(response.body.paths['/bookings/price-preview']);
   assert.ok(response.body.paths['/bookings/hold']);
   assert.ok(response.body.paths['/bookings/{bookingId}/waiver']);
@@ -133,6 +138,8 @@ test('OpenAPI JSON covers every built-in HTTP route', async () => {
     'GET /api/v1/venues/{venueId}',
     'GET /api/v1/venues/slug/{slug}',
     'GET /api/v1/venues/{venueId}/availability',
+    'GET /api/v1/admin/venues/{venueId}/courts',
+    'PATCH /api/v1/admin/venues/{venueId}/courts/{courtId}',
     'POST /api/v1/bookings/price-preview',
     'POST /api/v1/bookings/hold',
     'GET /api/v1/bookings/{bookingId}',

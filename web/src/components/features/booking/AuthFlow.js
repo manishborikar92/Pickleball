@@ -206,7 +206,7 @@ function WaiverStep({
                 className="flex items-center justify-between gap-4 px-4 py-3.5"
               >
                 <div className="min-w-0">
-                  <p className="font-semibold text-foreground">{courtName}</p>
+                  <p className="font-semibold text-foreground [overflow-wrap:anywhere]">{courtName}</p>
                   <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
                     <Clock className="h-3 w-3 shrink-0" />
                     {formatTime12Hour(startTime)}–{formatTime12Hour(endTime)} · {durationMins} min

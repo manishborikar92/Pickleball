@@ -23,6 +23,20 @@ export function enrichVenueConfiguration(venue = {}) {
   };
 }
 
+export function normalizeCourt(court) {
+  return {
+    id: court.id,
+    name: court.name,
+    environment: court.environment,
+    surfaceType: court.surface_type ?? "",
+    description: court.description || "",
+    coverImageUrl: court.cover_image_url ?? "",
+    status: court.status,
+    displayOrder: court.display_order ?? 0,
+    ...(court.updated_at && { updatedAt: court.updated_at }),
+  };
+}
+
 export function normalizeVenueResponse(venue = {}) {
   const normalized = {
     id: venue.id,
@@ -40,16 +54,7 @@ export function normalizeVenueResponse(venue = {}) {
     // Backend coordinates (temporary schema gaps representation)
     latitude: venue.latitude !== undefined ? venue.latitude : null,
     longitude: venue.longitude !== undefined ? venue.longitude : null,
-    courts: (venue.courts || []).map((court) => ({
-      id: court.id,
-      name: court.name,
-      environment: court.environment,
-      surfaceType: court.surface_type ?? "",
-      description: court.description || "",
-      coverImageUrl: court.cover_image_url ?? "",
-      status: court.status,
-      displayOrder: court.display_order ?? 0,
-    })),
+    courts: (venue.courts || []).map(normalizeCourt),
   };
 
   return enrichVenueConfiguration(normalized);

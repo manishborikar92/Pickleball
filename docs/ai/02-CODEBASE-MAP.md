@@ -23,7 +23,8 @@ The platform has a private root npm package for development orchestration and in
 ├── server/                        # Express.js REST API
 │   ├── prisma/                    # Schema definition and seeding
 │   │   ├── schema.prisma          # Database schemas and index designs
-│   │   └── seed.mjs               # Seed script for roles and venues
+│   │   ├── seed.mjs               # Seed script for roles and venues
+│   │   └── seed-courts.mjs        # Venue-locked launch court initialization
 │   ├── src/                       # Source files
 │   │   ├── config/                # Environment configuration
 │   │   ├── core/                  # Lifecycle hooks
@@ -120,6 +121,7 @@ This matrix establishes bidirectional mapping between product specifications and
 | **Admin Account Management** | `docs/specs/02-API-SPECIFICATION.md`, ADR-016 | `AdminCredential`, `VenueUserRole`, `AdminAuditEvent` | `server/src/modules/auth/admin-accounts.*` | `AdminAccountsManager.js`, `/admin/users` |
 | **Admin Customer Management** | `docs/specs/02-API-SPECIFICATION.md`, ADR-016 | `User`, `WalletTransaction`, `PhoneChangeChallenge`, `AdminAuditEvent`, `Notification` | `server/src/modules/users/admin-users.*` | `CustomerManager.js`, `web/src/lib/actions/admin-users.js`, `/admin/users` |
 | **Scheduling Engine & Admin Calendar** | Product §3 and §10.1, API §10 | `Schedule`, `ScheduleException` | `server/src/modules/venues` (`venue-calendar.js`, `admin-calendar.*`) | Customer booking grid and `/admin/schedule` |
+| **Admin Court Management** | Product §10.1, API §10, ADR-014 | `Court`, `BookingSlot` | `server/src/modules/venues/admin-courts.*`, `admin-calendar.repository.js`, `server/prisma/seed-courts.mjs` | `/admin/courts`, `CourtsManager.js`, `adminOperations` DAL/actions |
 | **Slot Locking** | `docs/product/02-BUSINESS-LOGIC.md` | `BookingSlot`, `Booking` | `server/src/modules/bookings` | `web/src/app/(booking)/venues/[slug]/book` |
 | **Admin Walk-Ins & Blocks** | Product §§6.4–6.5, API §10 | `Booking`, `BookingSlot`, `Payment` | `server/src/modules/bookings` (`admin-bookings.*`, booking services and repository) | `/admin/bookings`, `web/src/lib/dal/adminOperations.js`, and `web/src/lib/actions/adminOperations.js` |
 | **Venue Pricing & Coupons** | Product §§4, 10.2, API §10, ADR-015 | `PricingRule`, `Coupon`, `CouponUsage`, `Booking.couponRejectionCode` | `server/src/modules/venues/admin-pricing.*`, `coupons.js`, `pricing-rules.js`, `server/src/modules/bookings`, `server/scripts/create-promo-code.mjs` | `/admin/pricing`, `PricingManager`, `adminPricing` actions, `useBookingSelection`, `OrderSummary` |

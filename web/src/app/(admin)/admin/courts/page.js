@@ -1,13 +1,14 @@
 import { Suspense } from "react";
 import { CourtsManager, AdminSkeleton } from "@/components/features/admin";
 import { FormAlert } from "@/components/shared";
-import { getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
+import { getAdminCourts, getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
 import { requireRouteAccess } from "@/lib/dal/session";
 
 async function CourtsContent({ session }) {
   const venue = await getOperationsVenue();
   if (!venuePermission(session, venue.id, "manage_courts")) return <FormAlert message="You cannot manage courts at this venue." />;
-  return <CourtsManager courts={venue.courts} />;
+  const courts = await getAdminCourts(venue.id);
+  return <CourtsManager venueId={venue.id} courts={courts} />;
 }
 
 export default async function CourtsPage() {

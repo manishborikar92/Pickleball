@@ -33,6 +33,7 @@ export function ScheduleManager({ calendar, exceptions, pagination, query, filte
     setSuccess(message);
   };
   const courtName = (id) => id ? calendar.courts.find((court) => court.id === id)?.name || "Retired court" : "All courts";
+  const allDates = new URLSearchParams({ history: "1", ...(query.court_id && { court_id: query.court_id }), ...(query.limit && { limit: query.limit }) });
 
   return (
     <ManagerSurface title="Schedule Manager" description={`Venue time ${calendar.timezone} · Booking rollover ${calendar.rollover_time}`}>
@@ -51,8 +52,8 @@ export function ScheduleManager({ calendar, exceptions, pagination, query, filte
           <ul className="divide-y divide-line">
             {schedules.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div>
-                  <p className="font-semibold">{courtName(row.court_id)}{!row.is_active && " · Inactive"}</p>
+                <div className="min-w-0">
+                  <p className="font-semibold [overflow-wrap:anywhere]">{courtName(row.court_id)}{!row.is_active && " · Inactive"}</p>
                   <p className="text-sm text-muted">
                     {row.day_of_week.map((day) => weekdays[day]).join(", ")} · {row.open_time}–{row.close_time} · {row.slot_duration_mins} min
                   </p>
@@ -67,19 +68,21 @@ export function ScheduleManager({ calendar, exceptions, pagination, query, filte
             <h2 className="text-lg font-bold">Daily exceptions</h2>
             <Button onClick={(event) => openEditor(event, "exception")} type="button">Add exception</Button>
           </div>
-          <form method="get" className="flex flex-wrap items-end gap-3">
+          <form method="get" aria-label="Daily exception filters" className="flex flex-wrap items-end gap-3">
             <OperationsField label="From" name="from" type="date" defaultValue={query.from || ""} />
             <OperationsField label="Through" name="to" type="date" defaultValue={query.to || ""} />
+            <CourtField courts={calendar.courts} value={query.court_id} />
+            {query.limit && <input type="hidden" name="limit" value={query.limit} />}
             <Button type="submit" variant="secondary">Filter exceptions</Button>
-            {query.from && <Button href="/admin/schedule?history=1" variant="ghost">All dates</Button>}
+            {(query.from || query.to) && <Button href={`/admin/schedule?${allDates}`} variant="ghost">All dates</Button>}
           </form>
           <FormAlert message={filterError} />
-          {!filterError && !exceptions.length && <p className="text-sm text-muted">No exceptions match these dates.</p>}
+          {!filterError && !exceptions.length && <p className="text-sm text-muted">{query.court_id ? "No exceptions match the selected court and dates." : "No exceptions match these dates."}</p>}
           <ul className="divide-y divide-line">
             {exceptions.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <p className="font-semibold">{row.exception_date} · {courtName(row.court_id)}</p>
+                  <p className="font-semibold [overflow-wrap:anywhere]">{row.exception_date} · {courtName(row.court_id)}</p>
                   <p className="text-sm text-muted">
                     {exceptionTypes[row.exception_type]}{row.open_time && ` · ${row.open_time}–${row.close_time}`}
                   </p>
@@ -163,7 +166,7 @@ function CalendarEditor({ editor, calendar, onSaved, onClose }) {
     <Card className="grid gap-4 p-5 sm:p-6">
       <h2 ref={title} tabIndex={-1} className="text-lg font-bold focus:outline-none">{heading}</h2>
       <FormAlert message={error?.message} />
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-label={heading}>
         <fieldset disabled={pending} className="grid gap-4">
           {kind === "hours" && (
             <>
@@ -216,6 +219,7 @@ function CourtField({ courts, required, value, error }) {
   return (
     <OperationsField as="select" label="Court" name="court_id" defaultValue={value || ""} required={required} error={error}>
       <option value="">{required ? "Select a court" : "All courts"}</option>
+      {value && !courts.some((court) => court.id === value) && <option value={value}>Unavailable court</option>}
       {courts.map((court) => <option key={court.id} value={court.id}>{court.name}</option>)}
     </OperationsField>
   );

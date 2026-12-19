@@ -3,7 +3,7 @@ import 'dotenv/config';
 import { getPrisma } from '../src/lib/prisma.js';
 import { createPasswordHash } from '../src/modules/auth/auth.utils.js';
 import { adminLoginSchema } from '../src/modules/auth/auth.validators.js';
-import { withVenueCalendarLock } from '../src/modules/venues/venue-calendar-lock.js';
+import { seedVenueCourts } from './seed-courts.mjs';
 
 const prisma = getPrisma();
 
@@ -26,38 +26,6 @@ const rolePermissions = {
 };
 
 const time = (value) => new Date(`1970-01-01T${value}.000Z`);
-
-async function upsertCourt({ venueId, name, displayOrder, amount }) {
-  const existing = await prisma.court.findFirst({ where: { venueId, name } });
-  const court = existing
-    ? await prisma.court.update({
-      where: { id: existing.id },
-      data: {
-        surfaceType: 'Pro Cushion',
-        environment: 'outdoor',
-        status: 'active',
-        displayOrder,
-      },
-    })
-    : await prisma.court.create({
-      data: {
-        venueId,
-        name,
-        surfaceType: 'Pro Cushion',
-        environment: 'outdoor',
-        status: 'active',
-        displayOrder,
-      },
-    });
-
-  await prisma.basePrice.upsert({
-    where: { courtId: court.id },
-    update: { amount },
-    create: { courtId: court.id, amount },
-  });
-
-  return court;
-}
 
 async function seedRolesAndPermissions() {
   const permissionRecords = new Map();
@@ -126,24 +94,7 @@ async function seedVenue() {
     },
   });
 
-  const courts = [
-    await upsertCourt({ venueId: venue.id, name: 'Court 1', displayOrder: 1, amount: 500 }),
-    await upsertCourt({ venueId: venue.id, name: 'Court 2', displayOrder: 2, amount: 550 }),
-  ];
-
-  await withVenueCalendarLock({ db: prisma, venueId: venue.id, edit: true }, async (tx) => {
-    const existing = await tx.schedule.findMany({ where: { venueId: venue.id }, select: { courtId: true } });
-    const scheduledCourts = new Set(existing.map(({ courtId }) => courtId));
-    await tx.schedule.createMany({ data: courts.filter((court) => !scheduledCourts.has(court.id)).map((court) => ({
-      venueId: venue.id,
-      courtId: court.id,
-      dayOfWeek: [0, 1, 2, 3, 4, 5, 6],
-      openTime: time('07:00:00'),
-      closeTime: time('23:59:00'),
-      slotDurationMins: 60,
-      isActive: true,
-    })) });
-  });
+  await seedVenueCourts(prisma, venue.id);
 
   return venue;
 }

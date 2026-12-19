@@ -36,6 +36,11 @@ export function useTable(
   }, []);
 
   // 2. State controls
+  const handleSetPageSize = useCallback((size) => {
+    setPageSize(size);
+    setPage(1);
+  }, []);
+
   const handleSetSearchQuery = useCallback((query) => {
     setSearchQuery(query);
     setPage(1); // Reset to page 1 on search
@@ -155,18 +160,22 @@ export function useTable(
     const rawCount = result.length;
 
     // Slicing page window
-    const startIndex = (page - 1) * pageSize;
+    const currentPage = Math.min(page, Math.max(1, Math.ceil(rawCount / pageSize)));
+    const startIndex = (currentPage - 1) * pageSize;
     const pageData = result.slice(startIndex, startIndex + pageSize);
 
     return {
       pageData,
       rawCount,
+      currentPage,
     };
   }, [initialData, columns, searchQuery, filters, sortBy, sortOrder, page, pageSize]);
 
+  if (page !== processedDataResult.currentPage) setPage(processedDataResult.currentPage);
+
   return {
     // States
-    page,
+    page: processedDataResult.currentPage,
     pageSize,
     sortBy,
     sortOrder,
@@ -178,7 +187,7 @@ export function useTable(
 
     // Controls
     setPage,
-    setPageSize,
+    setPageSize: handleSetPageSize,
     toggleSort: handleToggleSort,
     setSearchQuery: handleSetSearchQuery,
     setFilter: handleSetFilter,

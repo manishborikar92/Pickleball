@@ -5,6 +5,7 @@ import { COOKIE_NAMES } from "@/config/auth.config";
 import { apiRequest, ApiError } from "@/lib/dal/httpClient";
 import { verifySession } from "@/lib/dal/session";
 import { getLiveVenue } from "@/lib/dal/venues";
+import { normalizeCourt } from "@/lib/normalizers";
 
 export function venuePermission(session, venueId, permission) {
   return Boolean(session && !session.forcePasswordChange && session.venueRoles.some((role) => (
@@ -29,6 +30,11 @@ export async function adminVenueRequest(venueId, permission, path, options = {})
 }
 
 export const getOperationsVenue = () => getLiveVenue(VENUE.slug);
+
+export async function getAdminCourts(venueId) {
+  const { data } = await adminVenueRequest(venueId, "manage_courts", "/courts");
+  return data.map(normalizeCourt);
+}
 
 export async function getAdminPricingList(venueId, path, page) {
   try {

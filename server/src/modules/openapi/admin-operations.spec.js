@@ -11,6 +11,9 @@ const pagination = [
   { name: 'to', in: 'query', schema: date },
   { name: 'court_id', in: 'query', schema: uuid('{{courtId}}') },
 ];
+const exceptionListParameters = pagination.map((parameter) => ({
+  ...parameter, example: parameter.schema.example ?? parameter.schema.default,
+}));
 const keyHeader = {
   name: 'Idempotency-Key', in: 'header', required: true, schema: uuid('{{idempotencyKey}}'),
   description: 'Reuse the UUID when retrying the identical submission. Generate a new UUID for a different submission.',
@@ -74,13 +77,29 @@ const pricingRule = {
 };
 const editPricing = 'edit_pricing';
 const couponErrors = 'Invalid input, COUPON_INVALID, or COUPON_LIMIT_REACHED';
+const courtFields = {
+  name: { type: 'string', minLength: 1, maxLength: 100, example: 'Championship Court' },
+  surface_type: { type: 'string', nullable: true, minLength: 1, maxLength: 50, example: 'Pro Cushion' },
+  status: { type: 'string', enum: ['active', 'maintenance', 'offline'], example: 'active' },
+};
+const courtRevision = { type: 'string', format: 'date-time', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$', description: 'UTC ISO timestamp with millisecond precision from the court record.' };
+const adminCourt = {
+  type: 'object', required: ['id', 'name', 'surface_type', 'status', 'environment', 'description', 'cover_image_url', 'display_order', 'updated_at'], properties: {
+    id: uuid(), ...courtFields, environment: { type: 'string', enum: ['indoor', 'outdoor'] },
+    description: { type: 'string', nullable: true }, cover_image_url: { type: 'string', nullable: true },
+    display_order: { type: 'integer' }, updated_at: courtRevision,
+  },
+};
+const courtResponse = (data) => ({
+  type: 'object', required: ['success', 'message', 'data'], properties: { success: { type: 'boolean', example: true }, message: { type: 'string' }, data },
+});
 
 const responses = {
   400: 'Invalid input', 401: 'Authentication required', 403: 'Admin venue permission required',
   404: 'Resource unavailable at the specified venue', 409: 'Calendar, booking, quote, or idempotency conflict',
 };
 
-const operation = ({ summary, permission, parameters = [], properties, required, statuses, detail, bodyExample }) => ({
+const operation = ({ summary, permission, parameters = [], properties, required, minProperties, statuses, detail, bodyExample, successSchema }) => ({
   tags: ['Admin Operations'],
   summary,
   description: `Requires an admin password session and the venue permission ${permission}.${detail ? ` ${detail}` : ''}`,
@@ -94,13 +113,14 @@ const operation = ({ summary, permission, parameters = [], properties, required,
         schema: {
           type: 'object', additionalProperties: false, properties,
           ...(required ? { required } : { minProperties: 1 }),
+          ...(minProperties ? { minProperties } : {}),
         },
       } },
     },
   } : {}),
   responses: Object.fromEntries(Object.entries({ ...responses, ...statuses }).map(([status, description]) => [
     status, { description, ...(status === '204' ? {} : {
-      content: { 'application/json': { schema: {
+      content: { 'application/json': { schema: (status === '200' && successSchema) || {
         $ref: `#/components/schemas/${Number(status) < 400 ? 'ApiSuccess' : 'ApiError'}`,
       } } },
     }) },
@@ -108,6 +128,24 @@ const operation = ({ summary, permission, parameters = [], properties, required,
 });
 
 export const adminOperationsPaths = {
+  [`${root}/courts`]: {
+    get: operation({
+      summary: 'List administrative courts', permission: 'manage_courts', statuses: { 200: 'Court inventory with current revisions' },
+      successSchema: courtResponse({ type: 'array', items: adminCourt }),
+    }),
+  },
+  [`${root}/courts/{courtId}`]: {
+    patch: operation({
+      summary: 'Update court details or operational status', permission: 'manage_courts',
+      parameters: [{ name: 'courtId', in: 'path', required: true, schema: uuid('{{courtId}}') }],
+      properties: { ...courtFields, expected_updated_at: { ...courtRevision, example: '{{courtUpdatedAt}}' } },
+      required: ['expected_updated_at'], minProperties: 2,
+      bodyExample: { name: 'Championship Court', expected_updated_at: '{{courtUpdatedAt}}' },
+      statuses: { 200: 'Updated court', 409: 'COURT_BOOKING_CONFLICT or COURT_UPDATE_CONFLICT', 503: 'CALENDAR_BUSY' },
+      successSchema: courtResponse(adminCourt),
+      detail: 'Supply at least one editable field and the last observed updated_at. Closing a court conflicts with an ongoing or future booking or active hold. Existing administrative blocks remain in effect.',
+    }),
+  },
   [`${root}/coupons`]: {
     get: operation({ summary: 'List venue coupons', permission: editPricing, parameters: pagination.slice(0, 2), statuses: { 200: 'Paginated active and inactive venue-owned coupons' } }),
     post: operation({ summary: 'Create a venue coupon', permission: editPricing, properties: coupon, required: ['code', 'discount_type', 'discount_value'],
@@ -137,7 +175,7 @@ export const adminOperationsPaths = {
     patch: operation({ summary: 'Update operating hours', permission: 'edit_schedule', parameters: [item('scheduleId')], properties: schedule, statuses: { 200: 'Updated template' } }),
   },
   [`${root}/exceptions`]: {
-    get: operation({ summary: 'List daily exceptions', permission: 'edit_schedule', parameters: pagination, statuses: { 200: 'Paginated exceptions' } }),
+    get: operation({ summary: 'List daily exceptions', permission: 'edit_schedule', parameters: exceptionListParameters, statuses: { 200: 'Paginated exceptions' }, detail: 'court_id filters explicitly assigned exceptions. Omit it to include venue-wide and all court-specific exceptions.' }),
     post: operation({
       summary: 'Create a daily exception', permission: 'edit_schedule', properties: exception,
       required: ['exception_type', 'exception_date'], statuses: { 201: 'Created exception' },

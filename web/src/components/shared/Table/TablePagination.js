@@ -28,6 +28,7 @@ export function TablePagination({
           <div className={cn("flex items-center gap-2")}>
             <span className="text-xs text-muted">Rows</span>
             <Select
+              aria-label="Rows per page"
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               className="py-1 px-2 text-xs border-line/60 bg-transparent min-h-[2rem] w-16"

@@ -81,7 +81,7 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
 
               <div className="flex items-start justify-between border-b border-line/40 pb-3">
                 <span className="text-xs font-semibold text-muted sm:text-sm">Courts</span>
-                <span className="text-xs font-bold text-foreground text-right">{courtName}</span>
+                <span className="min-w-0 text-xs font-bold text-foreground text-right [overflow-wrap:anywhere]">{courtName}</span>
               </div>
 
               <div className="flex items-start justify-between border-b border-line/40 pb-3">

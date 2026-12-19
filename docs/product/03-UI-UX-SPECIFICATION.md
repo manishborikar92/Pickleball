@@ -663,9 +663,9 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 |---|---|---|
 | **Overview / Home** | Partial; current scope | Active-court count exists; live revenue, utilization, pending holds and today's activity remain pending. |
 | **Bookings** | Partial; current scope | Filter venue bookings, review and record walk-in cash, and apply court blocks. Facility-initiated cancellation with credit issuance and block release remain pending. |
-| **Schedule Manager** | Partial; current scope | Manage court hours and daily exceptions. The court filter for exceptions remains pending. |
+| **Schedule Manager** | Implemented | Manage court hours and daily exceptions, with date and court filters and pagination. |
 | **Pricing Manager** | Launch | List, create, edit, activate and deactivate venue coupons and rules. Reorder rules by priority. Requires `edit_pricing` at the venue. |
-| **Courts** | Current scope; pending | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
+| **Courts** | Implemented | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
 | **Users** | Built | Venue-associated phone lookup; paginated bookings, wallet ledger and reward instances; manual credit, verified phone change, permission-gated controls. |
 | **Admin Account Management** | Built | Venue directory at `/admin/users` with invitations/resend, link revocation, withdrawal/reinvitation, name/email/role editing, suspension/reactivation, unlocking and forced reset. Consequential actions require confirmation. |
 | **Settings** | Built for notifications | Notification toggles and dispatch logs. Operator-editable venue configuration (rollover, advance window, tax rate, contact info) is deferred. |
@@ -673,3 +673,5 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |
 
 Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The bookings screen loads live slots for the chosen operation and confirms the recorded quote or block. On a contention error it refreshes the slot options and retains applicable form input.
+
+The daily exceptions filter combines date and court selection and preserves both across pagination and refresh. Authorized court operators use an inline editor for name, optional surface type and status. The form displays booking conflicts with the venue-local interval and offers a reload action for stale concurrent edits.

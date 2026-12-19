@@ -4,7 +4,7 @@
  * Replaces the former hardcoded mock in `lib/api.js`. The backend does not yet
  * expose an admin-analytics endpoint (revenue/utilization/pending aggregates),
  * so this DAL sources the data that genuinely exists — the venue's real courts,
- * from the cached venue read — and derives `activeCourts` from them. Aggregate
+ * from the live venue read — and derives `activeCourts` from them. Aggregate
  * KPIs that require a backend endpoint are surfaced as `null` (rendered as "—")
  * rather than fabricated numbers, so the admin console never shows fiction.
  *
@@ -16,7 +16,7 @@
 import "server-only";
 
 import { verifySession } from "@/lib/dal/session";
-import { getVenue } from "@/lib/dal/venues";
+import { getLiveVenue } from "@/lib/dal/venues";
 import { hasPermission } from "@/lib/rbac";
 import { VENUE } from "@/config/venue.config";
 
@@ -39,7 +39,7 @@ export async function getAdminOverview() {
     throw err;
   }
 
-  const venue = await getVenue(VENUE.slug);
+  const venue = await getLiveVenue(VENUE.slug);
   const courts = (venue.courts || []).map((court) => ({
     id: court.id,
     name: court.name,

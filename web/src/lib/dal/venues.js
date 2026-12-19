@@ -1,11 +1,10 @@
 /**
  * dal/venues.js — Venue reads.
  *
- * Venue + court configuration is public and slow-changing, so `getVenue` is a
- * cached read: `"use cache"` + `cacheTag('venue:'+slug)` + `cacheLife('hours')`
- * (ADR-W004). Mutations that change venue config call `revalidateTag` to bust it.
- * `react.cache()` additionally dedupes calls within a single render (HI-6), so
- * `generateMetadata` + the page body share one fetch.
+ * Public venue metadata can use `getVenue`, a cached read with `"use cache"`
+ * + `cacheTag('venue:'+slug)` + `cacheLife('hours')` (ADR-W004). Operational
+ * screens use `getLiveVenue`; successful court edits invalidate the venue tag.
+ * `react.cache()` additionally dedupes repeated reads of the same kind within a single render (HI-6).
  */
 
 import "server-only";

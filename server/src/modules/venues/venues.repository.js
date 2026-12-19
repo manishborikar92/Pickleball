@@ -2,6 +2,17 @@ import { getPrisma } from '../../lib/prisma.js';
 import { occupyingStatuses } from './venue-calendar.js';
 import { pricingRuleOrder } from './pricing-rules.js';
 
+export const serializeCourt = (court) => ({
+  id: court.id,
+  name: court.name,
+  environment: court.environment,
+  surface_type: court.surfaceType,
+  description: court.description,
+  cover_image_url: court.coverImageUrl,
+  status: court.status,
+  display_order: court.displayOrder,
+});
+
 const serializeVenue = (venue) => ({
   id: venue.id,
   name: venue.name,
@@ -15,16 +26,7 @@ const serializeVenue = (venue) => ({
   phone: venue.phone,
   secondary_phone: venue.secondaryPhone,
   email: venue.email,
-  courts: (venue.courts || []).map((court) => ({
-    id: court.id,
-    name: court.name,
-    environment: court.environment,
-    surface_type: court.surfaceType,
-    description: court.description,
-    cover_image_url: court.coverImageUrl,
-    status: court.status,
-    display_order: court.displayOrder,
-  })),
+  courts: (venue.courts || []).map(serializeCourt),
 });
 
 const venueInclude = {

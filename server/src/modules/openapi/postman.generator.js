@@ -25,10 +25,12 @@ const pathToUrl = (path, apiPrefix = '', parameters = []) => {
     const example = parameters.find(({ name, in: location }) => location === 'path' && name === variable.key)?.schema?.example;
     return typeof example === 'string' && example.startsWith('{{') ? { ...variable, value: example } : variable;
   });
-  const query = parameters.filter(({ in: location, required }) => location === 'query' && required).map((parameter) => ({
-    key: parameter.name, value: parameter.example,
-  })).filter(({ value }) => typeof value === 'string');
-  const queryString = query.map(({ key, value }) => `${key}=${value}`).join('&');
+  const query = parameters.filter(({ in: location, required, example }) => location === 'query' && (required || example !== undefined))
+    .map(({ name, example, required }) => ({
+      key: name, value: typeof example === 'number' ? String(example) : example,
+      ...(!required && { disabled: true }),
+    })).filter(({ value }) => typeof value === 'string');
+  const queryString = query.filter(({ disabled }) => !disabled).map(({ key, value }) => `${key}=${value}`).join('&');
   return {
     raw: `{{baseUrl}}${fullPath}${queryString ? `?${queryString}` : ''}`,
     host: ['{{baseUrl}}'],
@@ -199,6 +201,7 @@ export const createPostmanEnvironment = ({
     { key: 'adminEmail', value: '', type: 'default', enabled: true },
     { key: 'venueId', value: '', type: 'default', enabled: true },
     { key: 'courtId', value: '', type: 'default', enabled: true },
+    { key: 'courtUpdatedAt', value: '', type: 'default', enabled: true },
     { key: 'scheduleId', value: '', type: 'default', enabled: true },
     { key: 'exceptionId', value: '', type: 'default', enabled: true },
     { key: 'couponId', value: '', type: 'default', enabled: true },

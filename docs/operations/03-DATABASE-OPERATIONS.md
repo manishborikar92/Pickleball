@@ -154,6 +154,8 @@ WHERE a.status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block')
 ```
 
 4. Generate the matching Prisma client, start the compatible API, deploy the web UI, and verify an hours edit, an exception, a walk-in and a court block. Check public availability and the structured admin mutation logs.
+
+The court inventory seed identifies launch courts by venue and fixed display order (1 and 2). When a launch position is missing, it can adopt one non-deleted legacy court with the matching original name and default display order (0). It preserves operator-managed court names, surface types and statuses and initializes missing schedules under the venue edit lock. If a launch position or legacy name is ambiguous or retired, review the court records before rerunning the seed. Court management uses the existing schema and needs no additional migration.
 5. For application rollback, disable admin writes and keep an API that recognizes cash rows when they exist. Validate any downgrade against a copy of the migrated database before restoring a backup or applying a corrective migration.
 
 ### Coupon redemption rollout

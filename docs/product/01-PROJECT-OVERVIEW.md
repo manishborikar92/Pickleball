@@ -8,7 +8,7 @@ A Pickleball Court Booking Platform designed for frictionless user-facing bookin
 
 ## 2. MVP Scope vs. Future Enhancements
 
-This distinction is maintained throughout all documents. The single-venue launch retains existing functionality and the eight pending application gaps listed below. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
+This distinction is maintained throughout all documents. The single-venue launch retains existing functionality and the six pending application gaps listed below. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
 
 ### Implemented Application Functionality
 - Court booking with row-level slot locking and 10-minute hold
@@ -16,7 +16,8 @@ This distinction is maintained throughout all documents. The single-venue launch
 - Razorpay UPI-only payment with full webhook handling and idempotency
 - Monetary wallet credit system, including authorized manual credits; facility-initiated cancellation remains pending.
 - Dynamic pricing (base price + time/day modifiers + coupon)
-- Schedule management with daily exceptions
+- Schedule management with daily exceptions filterable by date and court
+- Administrative court metadata and operational status management with booking conflict protection
 - Walk-in and admin-block entry
 - Digital waiver and no-cancellation acknowledgment
 - Admin credential-based auth (email + password) with venue-scoped invitations, activation, password recovery, and enforced password changes
@@ -29,8 +30,6 @@ This distinction is maintained throughout all documents. The single-venue launch
 
 | Area | Remaining requirement | Audit gap |
 |---|---|---|
-| Schedule | Court filter for daily exceptions | 3.1 |
-| Courts | Edit basic court metadata and operational status, including maintenance/offline | 3.2 |
 | Admin overview | Venue-scoped revenue, utilization, pending holds and daily activity | 4.1 |
 | Bookings | Facility-initiated cancellation with transactional wallet credit | 4.2 |
 | Court blocks | Release administrative blocks and refresh availability | 4.3 |

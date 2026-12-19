@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getOperationalRange, getOperationalSlots } from "../src/lib/adminSlotSelection.js";
 import { buildDateWindow, getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
+import { courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
+import { normalizeCourt } from "../src/lib/normalizers.js";
 
 test("admin range requires contiguous available slots of the same interval on all courts", () => {
   const slot = (start_time, end_time, status = "available") => ({ start_time, end_time, status });
@@ -26,4 +28,35 @@ test("a successful walk-in payment is presented as cash in the customer receipt"
   assert.equal(receipt.paymentModeLabel, "Payment Method: Cash");
   assert.equal(receipt.displayAmount, 500);
   assert.equal(receipt.upiAmount, 0);
+});
+
+test("daily exceptions preserve court, date and pagination query parameters", () => {
+  const court_id = "aabbccdd-eeee-4fff-8888-123456789abc";
+  const today = "2026-12-19";
+  assert.deepEqual(getScheduleFilters({}, today), { query: { from: today }, filterError: "" });
+  assert.deepEqual(getScheduleFilters({ from: "", court_id, page: "3", limit: "1" }, today), {
+    query: { history: "1", court_id, page: "3", limit: "1" }, filterError: "",
+  });
+  assert.deepEqual(getScheduleFilters({ from: today, to: "2026-12-20", court_id }, today).query, { from: today, to: "2026-12-20", court_id });
+  assert.equal(getScheduleFilters({ court_id: "invalid" }, today).filterError, "Select a valid court.");
+  assert.match(getScheduleFilters({ from: "2026-12-20", to: today }, today).filterError, /end date/);
+  assert.equal(getScheduleFilters({ page: "-1", limit: "101" }, today).query.limit, undefined);
+  for (const params of [
+    { from: "0000-01-01" }, { from: "bad date" }, { to: "2026-02-30" },
+    { page: "-1" }, { limit: "101" }, { court_id: [court_id, court_id] },
+  ]) assert.ok(getScheduleFilters(params, today).filterError);
+});
+
+test("court patches validate nullable surfaces, revisions and partial updates", () => {
+  const expected_updated_at = "2026-12-19T09:00:00.000Z";
+  assert.deepEqual(courtPatchSchema.parse({ expected_updated_at, name: " Court " }), { expected_updated_at, name: "Court" });
+  assert.ok(courtPatchSchema.safeParse({ expected_updated_at, surface_type: null }).success);
+  for (const invalid of [
+    { expected_updated_at }, { name: "No revision" }, { expected_updated_at, status: "closed" },
+    { expected_updated_at, surface_type: " " }, { expected_updated_at, name: "x".repeat(101) },
+    { expected_updated_at, cover_image_url: "url" },
+    { expected_updated_at, name: "Court\0name" }, { expected_updated_at, surface_type: "\0" },
+  ]) assert.equal(courtPatchSchema.safeParse(invalid).success, false);
+  assert.equal(normalizeCourt({ id: "court", surface_type: null, updated_at: expected_updated_at }).updatedAt, expected_updated_at);
+  assert.equal(normalizeCourt({ id: "court", surface_type: null }).updatedAt, undefined);
 });

@@ -15,6 +15,9 @@ export const withVenueCalendarLock = async ({ db, venueId, edit = false }, work)
         return work(tx, venue);
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
+      if (error.code === 'P2028' && /expired transaction|start a transaction in the given time/i.test(error.meta?.error || error.message)) {
+        throw new AppError('The venue calendar is busy. Please retry.', 503, { code: 'CALENDAR_BUSY' });
+      }
       const retryable = error.code === 'P2034' || ['40001', '40P01'].includes(error.meta?.code);
       if (!retryable) throw error;
       if (attempt === 3) throw new AppError('The venue calendar is busy. Please retry.', 503, { code: 'CALENDAR_BUSY' });

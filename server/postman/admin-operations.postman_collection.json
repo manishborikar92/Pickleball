@@ -6,6 +6,100 @@
   },
   "item": [
     {
+      "name": "List administrative courts",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/courts",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "courts"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Update court details or operational status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/courts/:courtId",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "courts",
+            ":courtId"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "courtId",
+              "value": "{{courtId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Championship Court\",\n  \"expected_updated_at\": \"{{courtUpdatedAt}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List venue coupons",
       "request": {
         "method": "GET",
@@ -465,6 +559,33 @@
             {
               "key": "venueId",
               "value": "{{venueId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1",
+              "disabled": true
+            },
+            {
+              "key": "limit",
+              "value": "20",
+              "disabled": true
+            },
+            {
+              "key": "from",
+              "value": "{{slotDate}}",
+              "disabled": true
+            },
+            {
+              "key": "to",
+              "value": "{{slotDate}}",
+              "disabled": true
+            },
+            {
+              "key": "court_id",
+              "value": "{{courtId}}",
+              "disabled": true
             }
           ]
         },

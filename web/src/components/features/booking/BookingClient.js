@@ -493,6 +493,11 @@ export function BookingClient({
                 {selection.availabilityError}
               </div>
             )}
+            {typeof selection.selectionNotice === "string" && (
+              <div role="alert" className="mt-4 rounded-xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm text-accent">
+                {selection.selectionNotice}
+              </div>
+            )}
 
             <SlotGrid
               availability={selection.availabilityData}

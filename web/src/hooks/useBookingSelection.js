@@ -142,9 +142,12 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     if (!initialDraft || initialDraft.date !== selectedDate || !Array.isArray(initialDraft.courtSelections)) {
       return new Map();
     }
+    if (initialDraft.courtSelections.some((item) => !item?.courtId || !(initialAvailability || []).some((court) => court.courtId === item.courtId))) {
+      return new Map();
+    }
     const newMap = new Map();
     for (const item of initialDraft.courtSelections) {
-      if (!item.courtId || !item.startTime || !item.endTime) continue;
+      if (!item?.courtId || !item.startTime || !item.endTime) continue;
       const courtAvail = (initialAvailability || []).find((c) => c.courtId === item.courtId);
       if (!courtAvail) continue;
 
@@ -164,7 +167,10 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     }
     let hasInvalidSlot = false;
     for (const item of initialDraft.courtSelections) {
-      if (!item.courtId || !item.startTime || !item.endTime) continue;
+      if (!item?.courtId || !item.startTime || !item.endTime) {
+        hasInvalidSlot = true;
+        continue;
+      }
       const courtAvail = (initialAvailability || []).find((c) => c.courtId === item.courtId);
       if (!courtAvail) {
         hasInvalidSlot = true;
@@ -207,6 +213,18 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
   }
 
   const [isFetchingAvailability, setIsFetchingAvailability] = useState(false);
+
+  const [previousAvailability, setPreviousAvailability] = useState(availabilityData);
+  if (previousAvailability !== availabilityData) {
+    setPreviousAvailability(availabilityData);
+    if (!availabilityError && [...courtSelections].some(([id, selection]) => {
+      const court = availabilityData.find(({ courtId }) => courtId === id);
+      return !court || !getSlotRange(court.slots, selection.startTime, selection.endTime).length;
+    })) {
+      setCourtSelections(new Map());
+      setSelectionNotice("A selected court or time range is no longer available. Please reselect your courts and times.");
+    }
+  }
 
   const fetchAvailability = useCallback((date) => {
     const token = ++fetchTokenRef.current;
@@ -270,7 +288,8 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
       });
     }
 
-    return result;
+    // A refreshed grid must never silently turn a multi-court selection into a partial booking.
+    return result.length === courtSelections.size ? result : [];
   }, [availabilityData, courtSelections, courts]);
 
   const selectionPayload = useMemo(
@@ -317,7 +336,14 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     let active = true;
 
     previewBookingPriceAction(selectionPayload.value)
-      .then((result) => { if (active) setQuoteResult({ request, result }); })
+      .then((result) => {
+        if (!active) return;
+        if (result.error?.code === "INVALID_COURT") {
+          setCourtSelections(new Map());
+          setSelectionNotice("A selected court is no longer available. Please reselect your courts and times.");
+          fetchAvailability(selectedDate);
+        } else setQuoteResult({ request, result });
+      })
       .catch((error) => {
         if (active) setQuoteResult({ request, result: { ok: false, error: { message: error.message || "Could not calculate price." } } });
       });
@@ -325,7 +351,7 @@ export function useBookingSelection({ venue, courts, initialAvailability, initia
     return () => {
       active = false;
     };
-  }, [hasSelection, request, selectionPayload]);
+  }, [hasSelection, request, selectionPayload, fetchAvailability, selectedDate]);
 
   const selectSlot = useCallback((courtId, slot) => {
     const { selections, notice } = reduceSlotClick({

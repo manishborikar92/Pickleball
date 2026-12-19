@@ -4,7 +4,7 @@ Admin lifecycle and administrative account/customer management are implemented. 
 
 This document logs active codebase issues, test suite statuses, environment sandbox behaviors, planned refactoring operations, and technical compromises (debt).
 
-The approved scope retains eight application gaps for subsequent implementation. See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [future work](../product/04-FUTURE-WORK.md) for the retained and deferred items. R2, additional immediate WhatsApp events, operator venue settings and the deferred review presentation work require no new external service for the current scope.
+The approved scope retains six application gaps for subsequent implementation. See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [future work](../product/04-FUTURE-WORK.md) for the retained and deferred items. R2, additional immediate WhatsApp events, operator venue settings and the deferred review presentation work require no new external service for the current scope.
 
 ---
 
@@ -37,7 +37,7 @@ Our QA gating requires all tests to pass prior to merging.
 ### 2.2 Frontend Tests (`web/tests/`)
 - **Framework**: Node.js native test runner for pure logic (RBAC, Zod schemas — including the reward
   mechanism editor's, normalizers, booking engine, the checkout service, review-status resolvers, and notifications schemas/normalizers).
-- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, admin account lifecycle, user management, login UX, admin scheduling and booking operations against a disposable PostgreSQL database. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios.
+- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against a disposable PostgreSQL database. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state.
 - **Execution Command**:
   ```bash
   cd web/
@@ -56,7 +56,7 @@ Our QA gating requires all tests to pass prior to merging.
 
 ## 3. Planned Refactoring Actions
 
-- **Venue ownership**: The Venues module owns hours, exceptions and venue pricing definitions. The Bookings module owns customer holds, walk-ins, administrative booking blocks and coupon redemption at confirmation.
+- **Venue ownership**: The Venues module owns court details and operational status, hours, exceptions and venue pricing definitions. The Bookings module owns customer holds, walk-ins, administrative booking blocks and coupon redemption at confirmation.
 
 ---
 

@@ -109,7 +109,7 @@ test("desktop administration checks the permission matrix and live workflows", a
     setup[role] = await invite(page, fixture, role, request);
   }
   await openPage(page, "courts");
-  await page.getByRole("button", { name: "Name", exact: true }).click();
+  await page.getByRole("button", { name: "Court", exact: true }).click();
   await expect(page.getByRole("row").filter({
     has: page.getByRole("cell", { name: "Court 1", exact: true }),
   })).toBeVisible();
@@ -140,7 +140,7 @@ test("desktop administration checks the permission matrix and live workflows", a
   await openPage(manager, "schedule");
   await manager.getByRole("button", { name: "Add exception" }).click();
   await manager.getByLabel("Date", { exact: false }).first().fill(fixture.tomorrow);
-  await manager.getByRole("combobox", { name: /^Court/ }).selectOption({ label: "Court 2" });
+  await manager.getByRole("form", { name: "Add daily exception" }).getByRole("combobox", { name: /^Court/ }).selectOption({ label: "Court 2" });
   await manager.getByRole("combobox", { name: /Exception type/ }).selectOption("blocked");
   await manager.getByLabel("Start time").fill("06:15");
   await manager.getByLabel("End time").fill("07:25");

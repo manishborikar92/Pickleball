@@ -33,15 +33,16 @@ All tables are stored in PostgreSQL. JSONB is used for flexible rule storage in 
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `venue_id` | UUID | FK → venues.id, NOT NULL | |
-| `name` | VARCHAR(100) | NOT NULL | e.g., "Court 1" |
-| `surface_type` | VARCHAR(50) | | e.g., "Hard", "Clay" |
-| `environment` | VARCHAR(20) | NOT NULL | "indoor" or "outdoor" |
+| `name` | VARCHAR(100) | NOT NULL | Operator-editable display name (e.g., "Court 1"). Court identity uses `id`. |
+| `surface_type` | VARCHAR(50) | Nullable | Operator-editable free text, e.g., "Hard", "Clay" |
+| `environment` | `CourtEnvironment` enum | NOT NULL | "indoor" or "outdoor" |
 | `description` | TEXT | | |
 | `cover_image_url` | VARCHAR(500) | | Optional image URL reserved for future dynamic uploads; current court images use local static assets |
-| `status` | VARCHAR(20) | NOT NULL, default 'active' | Enum: active, maintenance, offline |
+| `status` | `CourtStatus` enum | NOT NULL, default 'active' | active, maintenance, offline. Only active courts accept new reservations. |
 | `display_order` | SMALLINT | default 0 | Sort order in UI |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
-| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | Court mutation revision for optimistic concurrency |
+| `deleted_at` | TIMESTAMPTZ | Nullable | Retired courts are excluded from administrative inventory and public venue reads |
 
 ---
 

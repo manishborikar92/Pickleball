@@ -75,3 +75,20 @@ test('generated customer OTP requests validate cooldown and customer session con
   assert.match(verify.event[0].script.exec.join('\n'), /view_own_bookings/);
   assert.ok(verify.event[0].script.exec.some((line) => line.includes('set("accessToken"')));
 });
+
+test('generated court administration requests use venue and court IDs and the observed revision', () => {
+  const admin = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Admin Operations');
+  const list = admin.item.find(({ request }) => request.url.raw.endsWith('/courts')).request;
+  const patch = admin.item.find(({ request }) => request.url.raw.endsWith('/courts/:courtId')).request;
+  assert.equal(list.method, 'GET');
+  assert.equal(patch.method, 'PATCH');
+  assert.deepEqual(patch.url.variable, [{ key: 'venueId', value: '{{venueId}}' }, { key: 'courtId', value: '{{courtId}}' }]);
+  assert.equal(JSON.parse(patch.body.raw).expected_updated_at, '{{courtUpdatedAt}}');
+  assert.equal(patch.auth.type, 'bearer');
+  const exceptions = admin.item.find(({ request }) => request.method === 'GET' && request.url.raw.endsWith('/exceptions')).request;
+  assert.deepEqual(exceptions.url.query, [
+    { key: 'page', value: '1', disabled: true }, { key: 'limit', value: '20', disabled: true },
+    { key: 'from', value: '{{slotDate}}', disabled: true }, { key: 'to', value: '{{slotDate}}', disabled: true },
+    { key: 'court_id', value: '{{courtId}}', disabled: true },
+  ]);
+});

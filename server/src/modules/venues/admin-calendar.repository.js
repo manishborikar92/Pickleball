@@ -11,6 +11,15 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
 
   return {
+    async listCourts(venueId) {
+      const venue = await db().venue.findFirst({
+        where: { id: venueId, isActive: true, deletedAt: null },
+        select: { courts: { where: { deletedAt: null }, orderBy: courtOrder } },
+      });
+      if (!venue) throw new NotFoundError('Venue not found');
+      return venue.courts;
+    },
+
     async listSchedules(venueId) {
       const venue = await db().venue.findFirst({
         where: { id: venueId, isActive: true, deletedAt: null },
@@ -47,7 +56,26 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
     },
 
     findCourt(tx, venueId, id) {
-      return tx.court.findFirst({ where: { id, venueId, deletedAt: null }, select: { id: true } });
+      return tx.court.findFirst({ where: { id, venueId, deletedAt: null } });
+    },
+
+    lockPendingCourtBookings(tx, venueId, courtId, startDate) {
+      // Confirmation, wallet payment and expiry take this same booking lock.
+      // Include expired-but-still-pending holds: a confirmation might have
+      // started before their deadline and still be committing.
+      return tx.$queryRaw`
+        SELECT b.id FROM bookings b
+        WHERE b.venue_id = ${venueId}::uuid AND b.status = 'pending_payment'
+          AND EXISTS (
+            SELECT 1 FROM booking_slots s WHERE s.booking_id = b.id
+              AND s.court_id = ${courtId}::uuid AND s.slot_date >= ${startDate}::date
+          )
+        ORDER BY b.id FOR NO KEY UPDATE OF b
+      `;
+    },
+
+    updateCourt(tx, id, data) {
+      return tx.court.update({ where: { id }, data });
     },
 
     findSchedules(tx, venueId, courtId) {

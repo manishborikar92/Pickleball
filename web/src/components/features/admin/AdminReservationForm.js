@@ -11,6 +11,7 @@ const slotLabel = (slot) => {
   if (slot.status !== "available") return `${slot.start_time} · ${slot.status}`;
   return slot.compatible ? slot.start_time : `${slot.start_time} · unavailable on selected courts`;
 };
+const refreshSlotErrors = new Set(["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST", "INVALID_COURT"]);
 
 export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose }) {
   const walkIn = kind === "walk_in";
@@ -52,16 +53,24 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   };
 
   const loadSlots = async () => {
-    const result = await getAdminSlots(venueId, kind, date);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setAvailability(result.data);
-    setSelected((previous) => previous.filter((id) => result.data.courts.some((court) => court.court_id === id)));
+    setAvailability(null);
     setStart("");
     setEnd("");
     setQuote(null);
+    const result = await getAdminSlots(venueId, kind, date);
+    if (!result.ok) {
+      setError(result.error);
+      return false;
+    }
+    setAvailability(result.data);
+    setSelected((previous) => previous.filter((id) => result.data.courts.some((court) => court.court_id === id)));
+    return true;
+  };
+
+  const handleReservationError = async (failure) => {
+    if (isCouponError(failure.code)) setQuote(null);
+    if (refreshSlotErrors.has(failure.code) && !await loadSlots()) return;
+    setError(failure);
   };
 
   const toggleCourt = (courtId) => {
@@ -89,7 +98,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
       if (walkIn && !quote) {
         const result = await previewWalkIn(venueId, walkInSelection);
         if (result.ok) setQuote(result.data);
-        else setError(result.error);
+        else await handleReservationError(result.error);
         return;
       }
       const notes = form.get("notes")?.trim();
@@ -105,14 +114,15 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
         onSuccess(walkIn ? "Walk-in and cash payment recorded." : "Court slots blocked.");
       } else if (result.error.code === "CASH_QUOTE_CHANGED") {
         const refreshed = await previewWalkIn(venueId, walkInSelection);
-        setQuote(refreshed.ok ? refreshed.data : null);
-        setError(refreshed.ok ? { ...result.error, message: "The price changed. Review the new total and confirm the cash received." } : refreshed.error);
-      } else {
-        if (isCouponError(result.error.code)) setQuote(null);
-        if (["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST"].includes(result.error.code)) {
-          await loadSlots();
+        if (refreshed.ok) {
+          setQuote(refreshed.data);
+          setError({ ...result.error, message: "The price changed. Review the new total and confirm the cash received." });
+        } else {
+          setQuote(null);
+          await handleReservationError(refreshed.error);
         }
-        setError(result.error);
+      } else {
+        await handleReservationError(result.error);
       }
     });
   };
@@ -139,7 +149,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
               <legend className="mb-2 text-sm font-bold text-muted">Courts</legend>
               <div className="flex flex-wrap gap-3">
                 {courts.map((court) => (
-                  <label key={court.court_id} className="flex min-h-10 items-center gap-2 text-sm">
+                  <label key={court.court_id} className="flex min-h-10 min-w-0 items-center gap-2 text-sm [overflow-wrap:anywhere]">
                     <input type="checkbox" checked={selected.includes(court.court_id)}
                       disabled={selected.length >= 8 && !selected.includes(court.court_id)} onChange={() => toggleCourt(court.court_id)} />
                     {court.court_name}

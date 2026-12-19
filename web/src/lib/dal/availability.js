@@ -2,8 +2,8 @@
  * dal/availability.js — Court availability reads.
  *
  * Availability is time-sensitive and changes as slots are held/booked, so it is
- * deliberately UNCACHED and meant to stream behind <Suspense> (ADR-W004). The
- * cached venue shell renders first; this fills in the live grid.
+ * deliberately UNCACHED (ADR-W004). The booking page combines it with live
+ * venue court metadata to render the current grid.
  */
 
 import "server-only";

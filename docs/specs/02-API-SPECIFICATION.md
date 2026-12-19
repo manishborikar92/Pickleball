@@ -1047,7 +1047,29 @@ Schedule creation requires `court_id`, `day_of_week` (unique integers, Sunday = 
 
 An exception has `exception_date`, `exception_type` (`closed`, `modified_hours`, or `blocked`), optional `court_id` (null for all courts), and optional `reason` up to 500 characters. Modified hours and timed blocks require `open_time` and `close_time`. Times use 24-hour `HH:mm`. Exception writes apply to today and later in the venue's timezone. List filters are `from`, `to`, `court_id`, `page`, and `limit`.
 
+The date filters are inclusive. `court_id` matches exceptions explicitly assigned to that court. Omit it to include every court and venue-wide exceptions. `page` defaults to 1 and `limit` defaults to 20 (maximum 100). `/admin/schedule` preserves these filters in its URL and pagination links and displays validation feedback for malformed filter values.
+
 Writes that newly displace a customer booking or unexpired hold return `409 CALENDAR_BOOKING_CONFLICT` with the affected booking and interval. An absent item at an authorized venue returns `404`. The earlier draft's flat item URLs have been replaced by the scoped item paths in this table.
+
+### Court Management
+
+| Method | Endpoint | Permission | Description |
+|---|---|---|---|
+| `GET` | `/admin/venues/:venueId/courts` | `manage_courts` | List all non-deleted courts in display order, including maintenance and offline courts |
+| `PATCH` | `/admin/venues/:venueId/courts/:courtId` | `manage_courts` | Update court metadata or operational status and return the updated court with `200` |
+
+Both routes require an unrestricted admin-password session with the venue permission. The GET response `data` is an array of court objects with `id`, `name`, `surface_type`, `environment`, `description`, `cover_image_url`, `status`, `display_order` and `updated_at`. PATCH returns one object of the same shape.
+
+PATCH requires `expected_updated_at` (the previous `updated_at` UTC ISO timestamp with milliseconds) and at least one editable field from `name` (trimmed, 1–100 characters), `surface_type` (trimmed, 1–50 characters or null), or `status` (`active`, `maintenance`, `offline`). Other fields are rejected. Equivalent retries return the current record. Stale conflicting writes return `409 COURT_UPDATE_CONFLICT`. Duplicate court names are accepted. Images and environment are read-only in this workflow.
+
+```json
+{
+  "status": "maintenance",
+  "expected_updated_at": "2026-12-19T08:30:00.000Z"
+}
+```
+
+Maintenance and offline courts cannot accept new holds, walk-ins or administrative blocks. A transition to either status returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Existing administrative blocks, completed or cancelled bookings and expired holds do not prevent closure. Reactivation restores eligibility under the existing calendar. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
 
 ### Pricing Management
 

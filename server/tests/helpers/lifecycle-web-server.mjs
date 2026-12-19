@@ -23,6 +23,8 @@ const operationsCourt = await operations.court(`Browser Operations Court ${rando
 const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.person('super_admin') : null;
 let lifecycleClockOffset = 0;
 let pricing;
+let courtManagement;
+let failCourtAvailability = false;
 let managementCustomer;
 const customerAuthFixtures = new Map();
 const fixture = await createAdminLifecycleFixture({
@@ -86,6 +88,51 @@ const fixture = await createAdminLifecycleFixture({
       courtId: operationsCourt.id, courtName: operationsCourt.name, today: operations.today,
       tomorrow: dateOffset(operations.today, 1), playerPhone: operations.newPhone(),
     }));
+    router.get('/__test/courts', async (_req, res) => {
+      const scope = await createAdminOperationsFixture({ app: fixture.app, primaryVenue: true });
+      courtManagement = scope;
+      const admin = await scope.person('super_admin');
+      const manager = await scope.person('manager');
+      const customer = await scope.person(null, 'customer_otp');
+      const first = await scope.court(`Browser Managed Court ${randomUUID().slice(0, 8)}`);
+      const second = await scope.court(`Browser Filter Court ${randomUUID().slice(0, 8)}`);
+      const tomorrow = dateOffset(scope.today, 1);
+      await scope.prisma.scheduleException.createMany({ data: [
+        { courtId: first.id, exceptionDate: new Date(`${scope.today}T00:00:00.000Z`), reason: 'Managed court first exception' },
+        { courtId: first.id, exceptionDate: new Date(`${tomorrow}T00:00:00.000Z`), reason: 'Managed court second exception' },
+        { courtId: second.id, exceptionDate: new Date(`${tomorrow}T00:00:00.000Z`), reason: 'Other court exception' },
+      ].map((row) => ({ ...row, venueId: scope.venue.id, createdBy: admin.user.id,
+        exceptionType: 'blocked', openTime: timeValue('08:00'), closeTime: timeValue('09:00'),
+      })) });
+      res.json({
+        admin: { email: admin.email, password: admin.password, token: admin.token },
+        manager: { email: manager.email, password: manager.password }, customerToken: customer.token,
+        first: { id: first.id, name: first.name }, second: { id: second.id, name: second.name },
+        venueId: scope.venue.id, today: scope.today, tomorrow, playerPhone: scope.newPhone(),
+      });
+    });
+    router.post('/__test/courts/inventory', async (_req, res) => {
+      if (!courtManagement) return res.sendStatus(404);
+      for (let index = 1; index <= 21; index += 1) {
+        await courtManagement.court(`Browser pagination court ${index}`, { withSchedule: false });
+      }
+      return res.sendStatus(204);
+    });
+    router.post('/__test/courts/fail-availability', (_req, res) => {
+      failCourtAvailability = true;
+      res.sendStatus(204);
+    });
+    router.get('/admin/venues/:venueId/bookings/availability', (req, res, next) => {
+      if (!failCourtAvailability || courtManagement?.venue.id !== req.params.venueId) return next();
+      failCourtAvailability = false;
+      return res.status(503).json({ success: false, message: 'Test availability failure', data: {} });
+    });
+    router.post('/__test/courts/cleanup', async (_req, res) => {
+      if (courtManagement) await courtManagement.cleanUp();
+      courtManagement = null;
+      failCourtAvailability = false;
+      res.sendStatus(204);
+    });
     router.get('/__test/pricing', async (_req, res) => {
       const operationsFixture = await createAdminOperationsFixture({ app: fixture.app, primaryVenue: true });
       const manager = await operationsFixture.person('manager');

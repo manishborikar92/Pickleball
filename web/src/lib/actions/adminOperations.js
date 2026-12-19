@@ -1,15 +1,18 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 
 import { adminVenueRequest } from "@/lib/dal/adminOperations";
+import { venueTag } from "@/lib/dal/venues";
+import { VENUE } from "@/config/venue.config";
+import { normalizeCourt } from "@/lib/normalizers";
 import { ok, fail } from "@/lib/actions/result";
 import {
   adminBlockSchema, adminBookingKind, adminDate, adminWalkInPreviewSchema, adminWalkInSchema,
-  createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
+  courtPatchSchema, createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
 } from "@/lib/schemas/admin-operations";
 
-async function request({ venueId, permission, path, method, schema, input, idempotencyKey, refreshPath }) {
+async function request({ venueId, permission, path, method, schema, input, idempotencyKey, refreshPath, refreshVenue }) {
   if (!venueIdSchema.safeParse(venueId).success) return fail(null, { message: "Invalid venue reference." });
   const parsed = schema?.safeParse(input);
   if (parsed && !parsed.success) {
@@ -22,6 +25,7 @@ async function request({ venueId, permission, path, method, schema, input, idemp
     const payload = await adminVenueRequest(venueId, permission, path, {
       method, body: parsed?.data, idempotencyKey,
     });
+    if (refreshVenue) updateTag(venueTag(VENUE.slug));
     if (refreshPath) revalidatePath(refreshPath);
     return ok(payload?.data ?? null);
   } catch (error) {
@@ -35,8 +39,26 @@ async function request({ venueId, permission, path, method, schema, input, idemp
       ...(Object.keys(fieldErrors).length ? { fieldErrors } : {}),
       ...(!error.status || error.status >= 500 ? { message: "The request could not be completed. Please retry." } : {}),
     });
-    return { ...result, error: { ...result.error, expectedAmount: details?.expected_amount } };
+    return { ...result, error: { ...result.error, expectedAmount: details?.expected_amount,
+      ...(details?.code === "COURT_BOOKING_CONFLICT" && { bookingConflict: {
+        bookingId: details.booking_id, date: details.slot_date, start: details.start_time, end: details.end_time,
+      } }),
+    } };
   }
+}
+
+export async function saveCourt(venueId, courtId, input) {
+  if (!venueIdSchema.safeParse(courtId).success) return fail(null, { message: "Invalid court reference." });
+  const result = await request({
+    venueId, permission: "manage_courts", path: `/courts/${courtId}`, method: "PATCH",
+    schema: courtPatchSchema, input, refreshPath: "/admin/courts", refreshVenue: true,
+  });
+  return result.ok ? ok(normalizeCourt(result.data)) : result;
+}
+
+export async function reloadCourts(venueId) {
+  const result = await request({ venueId, permission: "manage_courts", path: "/courts", refreshPath: "/admin/courts" });
+  return result.ok ? ok(result.data.map(normalizeCourt)) : result;
 }
 
 export async function saveOperatingHours(venueId, id, input) {

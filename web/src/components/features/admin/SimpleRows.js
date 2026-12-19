@@ -4,27 +4,29 @@ import { Button } from "@/components/shared";
 import { DataTable, StatusBadge } from "@/components/shared/Table";
 import { useTable } from "@/hooks/useTable";
 
+const DEFAULT_PAGE_SIZE = 20;
+
 const COLUMNS = [
   {
     key: "name",
-    label: "Name",
+    label: "Court",
     sortable: true,
     render: (val, row) => (
       <div className="min-w-0 flex flex-col">
-        <strong className="truncate text-base font-bold text-foreground">{val}</strong>
-        <span className="md:hidden mt-0.5 text-xs font-medium text-muted">{row.scope}</span>
+        <strong className="text-base font-bold text-foreground [overflow-wrap:anywhere]">{val}</strong>
+        <span className="md:hidden mt-0.5 text-xs font-medium text-muted [overflow-wrap:anywhere]">{row.scope}</span>
       </div>
     ),
   },
   {
     key: "scope",
-    label: "Scope",
+    label: "Surface type",
     sortable: true,
-    className: "hidden md:table-cell text-muted",
+    className: "hidden md:table-cell text-muted [overflow-wrap:anywhere]",
   },
   {
     key: "value",
-    label: "Value",
+    label: "Environment",
     sortable: true,
   },
   {
@@ -35,7 +37,8 @@ const COLUMNS = [
   },
   {
     key: "action",
-    label: "",
+    label: "Actions",
+    sortable: false,
     className: "text-right md:w-[120px]",
     render: (_, row) => {
       if (!row.action) return null;
@@ -44,6 +47,8 @@ const COLUMNS = [
           type="button"
           variant="secondary"
           onClick={row.action}
+          disabled={row.disabled}
+          aria-label={`${row.actionLabel || "Toggle"} ${row.name}`}
           className="py-1.5 px-3 text-xs min-h-[2rem] w-full md:w-auto"
         >
           {row.actionLabel || "Toggle"}
@@ -57,7 +62,7 @@ export function SimpleRows({ rows = [], className }) {
   const columns = rows.some(({ action }) => action) ? COLUMNS : COLUMNS.filter(({ key }) => key !== "action");
   const table = useTable(rows, {
     columns,
-    defaultPageSize: 100, // Show all since search/pagination are disabled
+    defaultPageSize: DEFAULT_PAGE_SIZE,
   });
 
   return (
@@ -66,7 +71,10 @@ export function SimpleRows({ rows = [], className }) {
       columns={columns}
       enableSearch={false}
       enableFiltering={false}
-      enablePagination={false}
+      resetFilters={undefined}
+      enablePagination={rows.length > DEFAULT_PAGE_SIZE || table.pageSize !== DEFAULT_PAGE_SIZE}
+      emptyTitle="No courts configured"
+      emptyDescription="Courts will appear here when they are configured for the venue."
       mobileCardRenderer={MobileCardRow}
       className={className}
     />
@@ -77,8 +85,8 @@ function MobileCardRow(row) {
   return (
     <div className="flex flex-col gap-3 p-5 hover:bg-surface-high/10 transition-colors">
       <div className="min-w-0 flex flex-col">
-        <strong className="truncate text-base font-bold text-foreground">{row.name}</strong>
-        <span className="mt-0.5 text-xs font-medium text-muted">{row.scope}</span>
+        <strong className="text-base font-bold text-foreground [overflow-wrap:anywhere]">{row.name}</strong>
+        <span className="mt-0.5 text-xs font-medium text-muted [overflow-wrap:anywhere]">{row.scope}</span>
       </div>
       
       <div className="flex items-center justify-between">
@@ -91,6 +99,8 @@ function MobileCardRow(row) {
           type="button"
           variant="secondary"
           onClick={row.action}
+          disabled={row.disabled}
+          aria-label={`${row.actionLabel || "Toggle"} ${row.name}`}
           className="mt-2 w-full py-2.5 text-sm"
         >
           {row.actionLabel || "Toggle"}

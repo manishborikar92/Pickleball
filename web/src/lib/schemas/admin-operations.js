@@ -4,7 +4,38 @@ import { nameSchema } from "./name.js";
 import { couponSchema } from "./coupon.js";
 
 export const venueIdSchema = z.uuidv4();
-export const adminDate = z.iso.date();
+export const adminDate = z.iso.date().refine((value) => !value.startsWith("0000-"), "Enter a valid date.");
+export const courtStatuses = ["active", "maintenance", "offline"];
+const courtText = z.string().trim().min(1).refine((value) => !value.includes("\0"), "Enter valid text.");
+export const courtPatchSchema = z.strictObject({
+  name: courtText.max(100).optional(),
+  surface_type: courtText.max(50).nullable().optional(),
+  status: z.enum(courtStatuses).optional(),
+  expected_updated_at: z.iso.datetime({ precision: 3 }),
+}).refine(({ name, surface_type, status }) => [name, surface_type, status].some((value) => value !== undefined), {
+  message: "Change at least one court field.",
+});
+
+export function getScheduleFilters(params = {}, today) {
+  const query = {};
+  let filterError = "";
+  const supplied = (value) => value !== undefined && value !== "";
+  if (adminDate.safeParse(params.from).success) query.from = params.from;
+  else if (supplied(params.from)) filterError = "Enter a valid start date.";
+  else if (!params.history && params.from !== "") query.from = today;
+  if (adminDate.safeParse(params.to).success) query.to = params.to;
+  else if (supplied(params.to)) filterError ||= "Enter a valid end date.";
+  if (!query.from) query.history = "1";
+  if (venueIdSchema.safeParse(params.court_id).success) query.court_id = params.court_id.toLowerCase();
+  else if (supplied(params.court_id)) filterError ||= "Select a valid court.";
+  if (typeof params.page === "string" && /^[1-9]\d{0,5}$/.test(params.page)) query.page = params.page;
+  else if (supplied(params.page)) filterError ||= "Enter a valid page number.";
+  if (typeof params.limit === "string" && /^(?:[1-9]\d?|100)$/.test(params.limit)) query.limit = params.limit;
+  else if (supplied(params.limit)) filterError ||= "Enter a page size between 1 and 100.";
+  if (query.from && query.to && query.to < query.from) filterError ||= "Choose an end date on or after the start date.";
+  return { query, filterError };
+}
+
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time.");
 const note = z.string().trim().min(1).max(500);
 const weekdays = z.array(z.number().int().min(0).max(6)).min(1, "Select at least one weekday.").max(7);

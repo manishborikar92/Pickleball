@@ -63,7 +63,7 @@ export const createAdminOperationsFixture = async ({ app, primaryVenue = false }
     const token = createAccessToken({
       userId: user.id, sessionId: session.id, config: testApp.get('config').auth,
     });
-    return { user, email, password, token };
+    return { user, email, password, token, sessionId: session.id };
   };
 
   const court = async (name, { withSchedule = true } = {}) => {
@@ -84,9 +84,10 @@ export const createAdminOperationsFixture = async ({ app, primaryVenue = false }
     const where = original
       ? { venueId: venue.id, slots: { some: { courtId: { in: courtIds } } } }
       : { venueId: venue.id };
+    await prisma.refund.deleteMany({ where: { payment: { booking: where } } });
     await prisma.booking.deleteMany({ where });
     await prisma.scheduleException.deleteMany({ where: original ? { courtId: { in: courtIds } } : { venueId: venue.id } });
-    await prisma.court.deleteMany({ where: { id: { in: courtIds } } });
+    await prisma.court.deleteMany({ where: original ? { id: { in: courtIds } } : { venueId: venue.id } });
     await prisma.otpRequest.deleteMany({ where: { phone: { in: phones } } });
     await prisma.user.deleteMany({ where: { OR: [{ id: { in: userIds } }, { phone: { in: phones } }] } });
     if (original) await prisma.venue.update({ where: { id: original.id }, data: { timezone: original.timezone } });

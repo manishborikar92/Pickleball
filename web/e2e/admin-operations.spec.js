@@ -40,7 +40,7 @@ test("operate hours, exceptions, walk-ins and blocks", async ({ page, browser, r
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   }
-  await page.getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
+  await page.getByRole("form", { name: "Add operating hours" }).getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
   await page.getByLabel("Opens at", { exact: false }).fill("00:00");
   await page.getByLabel("Closes at", { exact: false }).fill("23:59");
   await page.getByRole("button", { name: "Save operating hours" }).click();
@@ -63,7 +63,7 @@ test("operate hours, exceptions, walk-ins and blocks", async ({ page, browser, r
 
   await page.getByRole("button", { name: "Add exception" }).click();
   await page.getByLabel("Date", { exact: false }).first().fill(fixture.tomorrow);
-  await page.getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
+  await page.getByRole("form", { name: "Add daily exception" }).getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
   await page.getByLabel("Exception type").selectOption("blocked");
   await page.getByLabel("Start time").fill("10:15");
   await page.getByLabel("End time").fill("10:45");

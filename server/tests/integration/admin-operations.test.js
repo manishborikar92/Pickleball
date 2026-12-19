@@ -76,6 +76,42 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal(slotsAt(await available(dates.tomorrow).expect(200), court.id)[0].start_time, '00:00');
   });
 
+  await t.test('daily exception filters combine exact court scope, dates and pagination', async () => {
+    const rows = [
+      { court_id: court.id, exception_date: dates.tomorrow },
+      { court_id: court.id, exception_date: dates.later },
+      { court_id: second.id, exception_date: dates.tomorrow },
+      { court_id: null, exception_date: dates.tomorrow },
+    ];
+    const created = [];
+    for (const row of rows) {
+      const result = await auth(http.post(`${base}/exceptions`), manager).send({ ...row, exception_type: 'closed' }).expect(201);
+      created.push(result.body.data.id);
+    }
+    const list = (filters) => auth(http.get(`${base}/exceptions`), manager).query(filters);
+    try {
+      const all = await list({ from: dates.tomorrow, to: dates.tomorrow }).expect(200);
+      assert.equal(all.body.meta.pagination.total, 3);
+      assert.ok(all.body.data.some((row) => row.court_id === null));
+      const combined = await list({ court_id: court.id, from: dates.tomorrow, to: dates.tomorrow }).expect(200);
+      assert.deepEqual(combined.body.data.map(({ id }) => id), [created[0]]);
+      const first = await list({ court_id: court.id, page: 1, limit: 1 }).expect(200);
+      const secondPage = await list({ court_id: court.id, page: 2, limit: 1 }).expect(200);
+      assert.deepEqual([first.body.data[0].id, secondPage.body.data[0].id], created.slice(0, 2));
+      assert.equal(first.body.meta.pagination.total, 2);
+      assert.equal(first.body.meta.pagination.hasNextPage, true);
+      assert.equal(secondPage.body.meta.pagination.hasPreviousPage, true);
+      const empty = await list({ court_id: foreignCourt.id }).expect(200);
+      assert.deepEqual(empty.body.data, []);
+      await list({ court_id: 'invalid' }).expect(400);
+      await list({ from: dates.later, to: dates.tomorrow }).expect(400);
+      await list({ page: 0 }).expect(400);
+      await list({ limit: 101 }).expect(400);
+    } finally {
+      for (const id of created) await auth(http.delete(`${base}/exceptions/${id}`), manager).expect(204);
+    }
+  });
+
   await t.test('walk-in commits player, slots, cash, and outbox, with replay and no gateway refund', async () => {
     await prisma.notificationSetting.create({ data: { venueId: venue.id, reviewRequestsEnabled: true } });
     const input = walkIn();
