@@ -203,6 +203,7 @@ test("operate hours, exceptions, walk-ins and blocks", async ({ page, browser, r
   await expect(slot).toBeEnabled();
   await slot.click();
   await expect(court.getByRole("button", { name: /12:30 PM to 1:00 PM.*selected/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(customer.getByText("1 slot · 30 min", { exact: true })).toBeVisible();
 
   await customer.goto("/login?next=/dashboard/bookings");
   await customer.getByPlaceholder("98765 43210").fill(fixture.playerPhone.slice(3));

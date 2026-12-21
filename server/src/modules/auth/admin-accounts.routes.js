@@ -9,9 +9,9 @@ import { ApiResponse } from '../../utils/api-response.js';
 
 const venue = Joi.object({ venueId: uuid.required() });
 const item = venue.keys({ id: uuid.required() });
-export const accountQuery = paginationQuerySchema.keys({ role: Joi.string().valid(...ADMIN_ROLES), status: Joi.string().valid('invited', 'invitation_expired', 'invitation_revoked', 'withdrawn', 'active', 'locked', 'suspended') });
-export const accountPatch = Joi.object({ name: Joi.string().trim().replace(/\s+/g, ' ').min(2).max(255), email: Joi.string().trim().lowercase().email().max(255), role: Joi.string().valid(...ADMIN_ROLES) }).min(1).required().prefs({ stripUnknown: false });
-export const suspensionBody = Joi.object({ reason: Joi.string().trim().min(1).max(500).required() }).required().prefs({ stripUnknown: false });
+const accountQuery = paginationQuerySchema.keys({ role: Joi.string().valid(...ADMIN_ROLES), status: Joi.string().valid('invited', 'invitation_expired', 'invitation_revoked', 'withdrawn', 'active', 'locked', 'suspended') });
+const accountPatch = Joi.object({ name: Joi.string().trim().replace(/\s+/g, ' ').min(2).max(255), email: Joi.string().trim().lowercase().email().max(255), role: Joi.string().valid(...ADMIN_ROLES) }).min(1).required().prefs({ stripUnknown: false });
+const suspensionBody = Joi.object({ reason: Joi.string().trim().min(1).max(500).required() }).required().prefs({ stripUnknown: false });
 
 export function createAdminAccountsRouter({ service, authMiddleware = authenticate() }) {
   const router = Router({ mergeParams: true });

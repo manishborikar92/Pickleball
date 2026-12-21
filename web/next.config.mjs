@@ -34,6 +34,8 @@ const securityHeaders = [
 const nextConfig = {
   poweredByHeader: false,
   cacheComponents: true,
+  // Preserve the existing Cache Components prefetch behavior through this upgrade.
+  partialPrefetching: false,
   turbopack: { root: webRoot },
   outputFileTracingRoot: webRoot,
   experimental: {

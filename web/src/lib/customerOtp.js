@@ -1,6 +1,6 @@
 import { phoneSchema } from "./schemas/phone.js";
 
-export const OTP_RESEND_SECONDS = 30;
+const OTP_RESEND_SECONDS = 30;
 
 export function nationalPhone(phone) {
   const parsed = phoneSchema.safeParse(phone);

@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  getRolePermissions,
-  hasPermission,
   canAccessRoute,
   routeAccess,
 } from "../src/lib/rbac.js";
 import { safeNext } from "../src/lib/safeNext.js";
 import { getSetCookieHeader } from "../src/lib/httpHeaders.js";
+import { exchangeRefreshToken, setRefreshedCookies } from "../src/lib/auth.js";
+import { COOKIE_NAMES } from "../src/config/auth.config.js";
 import { formatTime12Hour } from "../src/lib/formatters.js";
 import {
   nameSchema,
@@ -39,32 +39,22 @@ import {
 } from "../src/lib/normalizers.js";
 import { createBookingHold, confirmHeldBooking, runCheckout } from "../src/lib/services/checkout.js";
 
-test("role permissions are permission-key based and expandable", () => {
-  assert.equal(hasPermission("manager", "edit_pricing"), true);
-  assert.equal(hasPermission("staff", "edit_pricing"), false);
-  assert.equal(hasPermission("customer", "view_own_bookings"), true);
-  assert.deepEqual(getRolePermissions("unknown"), []);
-});
-
-test("route access uses centralized permissions rather than hardcoded roles", () => {
-  assert.equal(canAccessRoute("/admin/pricing", "manager"), true);
-  assert.equal(canAccessRoute("/admin/pricing", "staff"), false);
-  assert.equal(canAccessRoute("/dashboard", "customer"), true);
+test("route access uses permissions supplied by the verified API session", () => {
+  assert.equal(canAccessRoute("/admin/pricing", ["edit_pricing"]), true);
+  assert.equal(canAccessRoute("/admin/pricing", ["manage_bookings"]), false);
+  assert.equal(canAccessRoute("/dashboard", ["view_own_bookings"]), true);
   assert.equal(routeAccess["/admin/pricing"].permission, "edit_pricing");
+  assert.equal(canAccessRoute("/admin/pricing", "super_admin"), false);
 });
 
-test("canAccessRoute fails closed for unmapped protected paths (CR-1)", () => {
-  // Unmapped admin/dashboard sub-routes must DENY, never silently allow.
-  assert.equal(canAccessRoute("/admin/settings", "staff"), false);
-  assert.equal(canAccessRoute("/admin/unknown", "super_admin"), false);
-  assert.equal(canAccessRoute("/admin/unknown", "manager"), false);
-  assert.equal(canAccessRoute("/dashboard/secret", "customer"), false);
-  // A staff user is denied the fine-grained admin surfaces (the CR-1 regression).
-  assert.equal(canAccessRoute("/admin/settings", "manager"), false);
-  assert.equal(canAccessRoute("/admin/settings", "super_admin"), true);
-  // Public (non-protected) routes remain open.
-  assert.equal(canAccessRoute("/about", "customer"), true);
-  assert.equal(canAccessRoute("/venues/besa-nagpur/book", null), true);
+test("canAccessRoute fails closed for unmapped protected paths", () => {
+  assert.equal(canAccessRoute("/admin/settings", ["manage_bookings"]), false);
+  assert.equal(canAccessRoute("/admin/unknown", ["manage_venues"]), false);
+  assert.equal(canAccessRoute("/dashboard/secret", ["view_own_bookings"]), false);
+  assert.equal(canAccessRoute("/admin/settings", ["manage_venues"]), true);
+  assert.equal(canAccessRoute("/admin/users", ["issue_credits"]), true);
+  assert.equal(canAccessRoute("/admin/bookings", ["walk_in_entry"]), true);
+  assert.equal(canAccessRoute("/about", []), true);
 });
 
 test("safeNext rejects open-redirect payloads (HI-8)", () => {
@@ -86,6 +76,29 @@ test("Set-Cookie extraction supports server Headers implementations", () => {
     getSetCookieHeader({ get: (name) => name === "set-cookie" ? "pb_refresh_token=fallback; HttpOnly" : null }),
     "pb_refresh_token=fallback; HttpOnly",
   );
+});
+
+test("refresh exchange persists only a real successor with the same security policy", async (t) => {
+  let rotated = true;
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.equal(options.headers.Cookie, `${COOKIE_NAMES.REFRESH_TOKEN}=previous`);
+    return new Response(JSON.stringify({ data: { access_token: "access", user: { role: "manager", onboarding_complete: true } } }), {
+      headers: rotated ? { "Set-Cookie": `${COOKIE_NAMES.REFRESH_TOKEN}=successor; HttpOnly` } : {},
+    });
+  });
+  const writes = [];
+  const store = { set: (...args) => writes.push(args), delete: () => {} };
+  const tokens = await exchangeRefreshToken("previous");
+  setRefreshedCookies(store, tokens);
+  assert.equal(writes.find(([name]) => name === COOKIE_NAMES.REFRESH_TOKEN)[1], "successor");
+  assert.equal(writes.find(([name]) => name === COOKIE_NAMES.ADMIN_ROLE)[2].sameSite, "strict");
+  assert.ok(writes.every(([, , options]) => options.httpOnly));
+  writes.length = 0;
+  rotated = false;
+  const grace = await exchangeRefreshToken("previous");
+  assert.equal(grace.refreshToken, "previous");
+  setRefreshedCookies(store, grace);
+  assert.equal(writes.some(([name]) => name === COOKIE_NAMES.REFRESH_TOKEN), false);
 });
 
 test("shared schemas normalize customer auth inputs (ADR-W003)", () => {
@@ -128,7 +141,6 @@ test("formatTime12Hour formats 24-hour time strings into 12-hour format with AM/
 test("booking API normalization maps server availability and price preview shapes", () => {
   const availability = normalizeAvailabilityResponse({
     date: "2026-06-18",
-    slot_duration_mins: 60,
     courts: [{
       court_id: "court-1",
       court_name: "Court 1",
@@ -144,8 +156,8 @@ test("booking API normalization maps server availability and price preview shape
   const quote = normalizePricePreviewResponse({
     price_breakdown: {
       units: [
-        { court_id: "court-1", court_name: "Court 1", slot_start_time: "09:00", unit_price: 500 },
-        { court_id: "court-1", court_name: "Court 1", slot_start_time: "10:00", unit_price: 500 },
+        { court_id: "court-1", court_name: "Court 1", slot_start_time: "09:00", slot_end_time: "10:00", unit_price: 500 },
+        { court_id: "court-1", court_name: "Court 1", slot_start_time: "10:00", slot_end_time: "11:00", unit_price: 500 },
       ],
       subtotal: 1000,
       coupon_discount: 50,
@@ -167,15 +179,15 @@ test("booking selection payload requires courts to share one slot range", () => 
       {
         courtId: "court-1",
         slots: [
-          { startTime: "09:00" },
-          { startTime: "10:00" },
+          { startTime: "09:00", endTime: "10:00" },
+          { startTime: "10:00", endTime: "11:00" },
         ],
       },
       {
         courtId: "court-2",
         slots: [
-          { startTime: "09:00" },
-          { startTime: "10:00" },
+          { startTime: "09:00", endTime: "10:00" },
+          { startTime: "10:00", endTime: "11:00" },
         ],
       },
     ],
@@ -190,8 +202,8 @@ test("booking selection payload requires courts to share one slot range", () => 
     venueId: "venue-1",
     selectedDate: "2026-06-18",
     selectedCourtsData: [
-      { courtId: "court-1", slots: [{ startTime: "09:00" }] },
-      { courtId: "court-2", slots: [{ startTime: "10:00" }] },
+      { courtId: "court-1", slots: [{ startTime: "09:00", endTime: "10:00" }] },
+      { courtId: "court-2", slots: [{ startTime: "10:00", endTime: "11:00" }] },
     ],
   });
 
@@ -231,8 +243,9 @@ test("getLatestPayment returns the most recent payment by createdAt", () => {
 
 test("getPaymentReceiptDetails correctly handles wallet-only checkouts", () => {
   const booking = {
-    total_amount: 590,
-    credits_applied: 590,
+    totalAmount: 590,
+    taxAmount: 0,
+    creditsApplied: 590,
   };
   const result = getPaymentReceiptDetails(booking);
   assert.equal(result.isWalletOnly, true);
@@ -243,8 +256,9 @@ test("getPaymentReceiptDetails correctly handles wallet-only checkouts", () => {
 
 test("getPaymentReceiptDetails correctly handles UPI-only checkouts", () => {
   const booking = {
-    total_amount: 590,
-    credits_applied: 0,
+    totalAmount: 590,
+    taxAmount: 0,
+    creditsApplied: 0,
   };
   const result = getPaymentReceiptDetails(booking);
   assert.equal(result.isWalletOnly, false);
@@ -255,8 +269,9 @@ test("getPaymentReceiptDetails correctly handles UPI-only checkouts", () => {
 
 test("getPaymentReceiptDetails correctly handles mixed Wallet + UPI checkouts", () => {
   const booking = {
-    total_amount: 590,
-    credits_applied: 100,
+    totalAmount: 590,
+    taxAmount: 0,
+    creditsApplied: 100,
   };
   const result = getPaymentReceiptDetails(booking);
   assert.equal(result.isWalletOnly, false);
@@ -272,19 +287,19 @@ test("normalizeBooking maps summary list fields and formats display values", () 
     status: "confirmed",
     total_amount: "500.00",
     slot_date: "2026-06-18",
-    slot_start_time: "09:00",
-    slot_end_time: "10:00",
-    court: { name: "Court A" },
+    session_start_time: "09:00",
+    session_end_time: "10:00",
+    court_names: ["Court A"],
     venue: { name: "Venue A" },
   };
 
   const normalized = normalizeBooking(rawBooking, { isDetail: false });
   assert.equal(normalized.id, "booking-123");
   assert.equal(normalized.status, "confirmed");
-  assert.equal(normalized.amount, 500);
+  assert.equal(normalized.totalAmount, 500);
   assert.deepEqual(normalized.courtNames, ["Court A"]);
   assert.equal(normalized.venueName, "Venue A");
-  assert.equal(normalized.date, "2026-06-18");
+  assert.equal(normalized.slotDate, "2026-06-18");
   assert.equal(normalized.time, "9:00 AM - 10:00 AM");
 });
 
@@ -294,11 +309,12 @@ test("normalizeBookingDetailResponse enriches venue configuration and parses dec
     status: "confirmed",
     total_amount: "500.00",
     credits_applied: "100.00",
+    court_names: ["Court A"],
     slot_date: "2026-06-18",
     session_start_time: "09:00",
     session_end_time: "10:00",
     venue: {
-      id: "venue-besa",
+      id: "00000000-0000-4000-8000-000000000001",
       name: "Besa, Nagpur",
       slug: "besa-nagpur",
       address: "Besa Road",
@@ -325,24 +341,23 @@ test("normalizeBookingDetailResponse enriches venue configuration and parses dec
   assert.equal(detailed.id, "booking-123");
   assert.equal(detailed.totalAmount, 500);
   assert.equal(detailed.creditsApplied, 100);
-  
+
   // Verify configuration enrichment
   assert.equal(detailed.venue.brandName, "Baseline Arena"); // From config
   assert.equal(detailed.venue.address, "Besa Road"); // From DB
   assert.equal(detailed.venue.googleMapsLink, "https://maps.app.goo.gl/18jsuTs2SrhpvGnz8"); // From config
   assert.deepEqual(detailed.venue.location, { lat: 21.085109, lng: 79.085931 }); // From config
 
-  // Verify coordinates are overridden if present in database (for future schema additions)
+  // Unsupported venue does not receive the launch venue coordinates.
   const rawBookingWithCoords = {
     ...rawBooking,
     venue: {
       ...rawBooking.venue,
-      latitude: 12.3456,
-      longitude: 78.9012,
+      slug: "other-venue",
     }
   };
   const detailedWithCoords = normalizeBookingDetailResponse(rawBookingWithCoords);
-  assert.deepEqual(detailedWithCoords.venue.location, { lat: 12.3456, lng: 78.9012 });
+  assert.equal(detailedWithCoords.venue.location, null);
 
   // Verify slots mapping
   assert.equal(detailed.slots[0].id, "slot-1");
@@ -359,8 +374,8 @@ test("normalizeBooking aggregates multiple courts for summary list payloads usin
     status: "confirmed",
     total_amount: 1500,
     slot_date: "2026-06-25",
-    slot_start_time: "09:00",
-    slot_end_time: "10:00",
+    session_start_time: "09:00",
+    session_end_time: "10:00",
     court_names: ["Court 1", "Court 2"],
     venue: { id: "venue-1", name: "Venue A", slug: "venue-a" },
   };
@@ -392,7 +407,7 @@ test("normalizeBookingDetailResponse trusts court_names if present in detailed r
   assert.deepEqual(normalized.courtNames, ["Court 1", "Court 2"]);
 });
 
-test("normalizeBookingDetailResponse falls back to extracting court names from slots without sorting if court_names is missing", () => {
+test("normalizeBookingDetailResponse rejects missing canonical court names", () => {
   const rawDetailBooking = {
     id: "booking-123",
     status: "confirmed",
@@ -407,8 +422,7 @@ test("normalizeBookingDetailResponse falls back to extracting court names from s
     ],
   };
 
-  const normalized = normalizeBookingDetailResponse(rawDetailBooking);
-  assert.deepEqual(normalized.courtNames, ["Court 2", "Court 1"]);
+  assert.throws(() => normalizeBookingDetailResponse(rawDetailBooking), /Invalid booking data/);
 });
 
 test("resolveBookingResult resolves statuses and handles session validation", async () => {
@@ -424,10 +438,13 @@ test("resolveBookingResult resolves statuses and handles session validation", as
     id: "booking-123",
     status: "confirmed",
     totalAmount: 500,
+    creditsApplied: 0,
+    taxAmount: 0,
+    discountAmount: 0,
     slotDate: "2026-06-29",
     sessionStartTime: "08:00",
     sessionEndTime: "09:00",
-    venue: { id: "venue-besa", name: "Besa, Nagpur", slug: "besa-nagpur" },
+    venue: { id: "00000000-0000-4000-8000-000000000001", name: "Besa, Nagpur", slug: "besa-nagpur" },
     slots: [],
     payments: [],
   };
@@ -469,7 +486,7 @@ test("resolveBookingResult resolves statuses and handles session validation", as
 
   // 7. Handles API failure mapping
   const mockGetFail = async () => {
-    throw new Error("Booking not found");
+    throw Object.assign(new Error("Booking not found"), { code: "not_found" });
   };
   const res7 = await resolveBookingResult("booking-123", { user: { id: "u-1" } }, { getBooking: mockGetFail });
   assert.equal(res7.status, "error");
@@ -753,6 +770,33 @@ test("summarizeCourtSlots is safe for an empty selection", () => {
   assert.equal(s.durationMins, 0);
   assert.equal(s.courtTotal, 0);
   assert.equal(s.startTime, undefined);
+});
+
+test("slot duration uses actual intervals and rejects incompatible checkout grids", () => {
+  const slot = (startTime, endTime, price = 250) => ({ startTime, endTime, price });
+  const cases = [["09:30", 30], ["10:00", 60], ["10:30", 90], ["11:00", 120]];
+  for (const [end, duration] of cases) assert.equal(summarizeCourtSlots([slot("09:00", end)]).durationMins, duration);
+  const adjacent = [slot("09:00", "09:30"), slot("09:30", "10:00", 300)];
+  const mixed = [slot("09:00", "09:30"), slot("09:30", "10:30")];
+  const gap = [slot("09:00", "09:30"), slot("10:00", "11:00")];
+  assert.equal(summarizeCourtSlots(adjacent).durationMins, 60);
+  assert.equal(summarizeCourtSlots(adjacent).courtTotal, 550);
+  assert.equal(summarizeCourtSlots(mixed).durationMins, 90);
+  assert.equal(summarizeCourtSlots(gap).durationMins, 90);
+  const select = (...lists) => buildBookingSelectionPayload({ venueId: "v1", selectedDate: "2026-12-21", selectedCourtsData: lists.map((slots, i) => ({ courtId: `c${i}`, slots })) });
+  assert.equal(select(adjacent, adjacent).ok, true);
+  assert.equal(select(adjacent, [slot("09:00", "10:00")]).ok, false);
+  assert.equal(select(mixed).ok, false);
+  assert.equal(select(gap).ok, false);
+  assert.equal(select([slot("09:00", "09:00")]).ok, false);
+  assert.equal(select([slot("09:00", "09:30"), slot("09:00", "09:30")]).ok, false);
+});
+
+test("price units group by court identity and preserve zero amounts", () => {
+  const breakdown = { subtotal: 100, coupon_discount: 0, tax: 0, total: 100,
+    units: [{ court_id: "c1", court_name: "Court", slot_start_time: "09:00", slot_end_time: "10:00", unit_price: 0 }, { court_id: "c2", court_name: "Court", slot_start_time: "09:00", slot_end_time: "10:00", unit_price: 100 }] };
+  assert.deepEqual(normalizePricePreviewResponse({ price_breakdown: breakdown }).breakdown.map(({ amount }) => amount), [0, 100]);
+  assert.throws(() => normalizePricePreviewResponse({ price_breakdown: { ...breakdown, units: [{ court_name: "Court", unit_price: 0 }] } }), /Invalid price unit/);
 });
 
 /* ── Multi-court selection model (02-BUSINESS-LOGIC §5.1) ─────────────── */

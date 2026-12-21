@@ -1,5 +1,9 @@
 # 03-IMPLEMENTATION-STATUS
 
+> **Development cleanup verification (2026-12-21).** The current source uses one consolidated baseline and transactional empty-schema initialization with read-only validation for populated state. The baseline passed catalog equivalence, scratch deployment and a no-op redeploy. All 253 backend unit/injected-route cases, 42 PostgreSQL cases, 116 frontend unit cases, and 11 desktop-enabled Chromium workflows passed. Backend/frontend lint, Prisma validation, client generation, OpenAPI/Postman generation and the production frontend build passed. The temporary scratch schema and login were removed. Following explicit approval, `pickleball_razorpay_dev` was reset in place, the verified baseline applied and the seed initialized. The post-reset catalog matched the rehearsal, reseeding changed no rows, and API readiness, booking availability, pricing and web smoke checks passed. Prior dated verification entries record earlier revisions.
+
+> **Final review:** After strengthening scratch isolation to check effective column-level grants as well as table-level grants, the database-independent backend suite passed 254 cases and the frontend suite passed 116 cases. Both lint suites, Prisma validation, the production build and Postman regeneration passed. The updated isolation predicate was verified with a read-only PostgreSQL query against the existing restricted role.
+
 This document tracks the actual implementation status of all features defined in the product specifications.
 
 ---
@@ -17,9 +21,9 @@ We classify codebase features using the following lifecycle states:
 | Feature Module | Status | Target Specification | Mapped Directory |
 |---|---|---|---|
 | Customer Auth (OTP) | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/components/features/auth` |
-| Optimistic Proxy + Proactive Refresh | **Built** | `docs/product/03-UI-UX-SPECIFICATION.md` | `web/proxy.js` |
-| Data Access Layer + Authz Boundary | **Built** | `docs/plans/web-modernization/` | `web/src/lib/dal` |
-| Server Actions (mutations, route-independent) | **Built** | `docs/plans/web-modernization/` | `web/src/lib/actions` |
+| Optimistic Proxy + Proactive Refresh | **Built** | `docs/product/03-UI-UX-SPECIFICATION.md` | `web/src/proxy.js` |
+| Data Access Layer + Authz Boundary | **Built** | `docs/adrs/ADR-WEB-current-web-architecture.md` | `web/src/lib/dal` |
+| Server Actions (mutations, route-independent) | **Built** | `docs/adrs/ADR-WEB-current-web-architecture.md` | `web/src/lib/actions` |
 | Customer Profiles & Self-Service Update | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/profile` |
 | Admin Authentication & Lifecycle | **Built** (live Resend verification pending) | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/app/(auth)/admin` |
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
@@ -48,7 +52,7 @@ We classify codebase features using the following lifecycle states:
 - [x] **Profile Creation**: Customer entries are auto-generated upon verifying OTP.
 - [x] **In-Context Authentication**: Login modal holds consecutive slot parameter state variables.
 - [x] **Onboarding Redirects**: Forces redirect to `/onboarding` if profile properties are missing.
-- [x] **Token Rotation**: The access token is refreshed proactively in `web/proxy.js` at the edge (before the render) and, as a fallback for authenticated Server Action calls, on a 401 inside `web/src/lib/dal/httpClient.js`. The singular effective `role` and separate `permissions` derive from `/users/me`; contextual assignments are exposed as `venue_roles`, not a cookie.
+- [x] **Token Rotation**: The access token is refreshed proactively in `web/src/proxy.js` before rendering and, as a fallback for authenticated Server Action calls, on a 401 inside `web/src/lib/dal/httpClient.js`. The singular effective `role` and separate `permissions` derive from `/users/me`; contextual assignments are exposed as `venue_roles`.
 - [x] **Self-Service Profile Update**: Authenticated, onboarded customers update their own normalized name through `PATCH /users/me`. The transaction preserves an existing onboarding completion timestamp and returns the canonical profile used by `web/src/lib/dal/session.js`; `/dashboard/profile` exposes a dashboard-styled, responsive account form through the customer sidebar.
 - [x] **Onboarding Signal Consistency**: Authentication and profile serialization derive `onboarding_complete` from the current `onboarding_completed_at` completion signal; protected onboarding routes require both a profile name and completion timestamp.
 - [x] **Profile Update Verification**: Backend route, validation, authorization, service delegation, timestamp preservation, onboarding-state authorization, OpenAPI/Postman coverage, accessible dashboard composition, session refresh, and frontend route/schema coverage are tested in the users/OpenAPI suites and `web/tests/profile.test.js`.
@@ -68,7 +72,7 @@ We classify codebase features using the following lifecycle states:
 
 ### 2.3 Booking & Scheduling Engine (Built)
 - [x] **Hours Template Manager**: Venue-scoped template create, edit and activation, plus daily exception create, edit, delete and URL-backed date/court filtering at `/admin/schedule`.
-- [x] **Court Management**: Venue-scoped GET/PATCH with `manage_courts`, editable court name, nullable surface and operational status at `/admin/courts`. Stale revisions and active customer commitments return conflicts. Venue and booking row locks protect closure from reservation and payment races. Launch court seeding preserves court identity and managed fields.
+- [x] **Court Management**: Venue-scoped GET/PATCH with `manage_courts`, editable court name, nullable surface and operational status at `/admin/courts`. Stale revisions and active customer commitments return conflicts. Venue and booking row locks protect closure from reservation and payment races. Initialized seed validation preserves court identity and managed fields.
 - [x] **Venue, court and schedule verification (2026-12-19)**: After the final implementation review, 287 backend tests, 114 frontend unit tests, lint, production build and all 11 Chromium workflows with the desktop audit enabled passed on disposable PostgreSQL 18. The suite verifies court/date filtering and invalid filter recovery, cross-venue authorization, concurrent edits, reservation and payment races, live court metadata, failed availability refresh recovery, large court inventories and legacy seed preservation. All existing migrations and the seed entrypoint succeeded, and the Admin Operations Postman collection was regenerated.
 - [x] **Slot Grid Generator**: Applies hours and timed exceptions, venue-local rollover, and time-interval occupancy to public and operator availability in the Venues service.
 - [x] **PostgreSQL Hold Lock**: Reservations use a shared venue lock for calendar validation, the partial unique index and a GiST interval exclusion constraint.
@@ -118,7 +122,7 @@ We classify codebase features using the following lifecycle states:
 
 ### 2.8 Promotions & Coupons (Built)
 - [x] **Checkout Discounting**: Positive flat or percentage savings are applied before tax. Preview returns typed coupon failures and marks guest savings as provisional. Both customer and walk-in checkout recheck the quote when committing the booking.
-- [x] **Promo Code Provisioning Tool**: `npm run promo:create` shares validated creation with the pricing service and can provision platform-wide coupons.
+- [x] **Promo Code Provisioning Tool**: `npm run promo:create` from `server/` shares validated creation with the pricing service and can provision platform-wide coupons.
 - [x] **Admin Pricing**: Venue-scoped coupon and pricing-rule list, create and PATCH routes require `edit_pricing`. `/admin/pricing` manages discount definitions, limits, validity, rule priority and activation. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
 - [x] **Usage Enforcement**: Online and cash confirmation check both caps under a coupon row lock. A unique `booking_id` protects the usage ledger from retries. An unapplied capture rejected for coupon eligibility follows the existing refund flow.
 
@@ -133,7 +137,7 @@ Implements the T-24h/T-2h reminders and post-session review requests of `docs/pr
 - [x] **Admin Toggles + API**: `GET/PATCH /notifications/settings` (`manage_venues`) upsert per-venue `reminders_enabled` / `review_requests_enabled` (both default off; a `notification_settings` row is seeded off). `GET /notifications/log` (`manage_bookings`) is the paginated dispatch log + per-status summary.
 - [x] **Admin Settings UI (web)**: `/admin/settings` (previously a read-only stub) renders the two toggles as accessible `role=switch` controls (`SettingsView.js`, via `updateNotificationSettingsAction`) plus a recent-activity panel (manage_bookings), following the rewards admin pattern.
 - [x] **Config + Validation**: `notifications` config section in `env.js` (transport mode, template names/languages, max attempts, dispatch limit); production build validation requires the WhatsApp credentials + all four templates when `NOTIFICATIONS_TRANSPORT_MODE=live`.
-- [x] **Tests**: `tests/unit/notifications-{time,transport,planner,service}.test.js`, `tests/integration/notifications-{routes,booking-confirm}.test.js` (schedules on genuine confirm, not phantom; idempotent; respects toggles), dispatcher wiring in `tests/unit/scheduler-services.test.js`, and `web/tests/notifications.test.js` (normalizers + schemas). OpenAPI + Postman coverage.
+- [x] **Tests**: `tests/unit/notifications-{time,transport,planner,service}.test.js`, `tests/integration/notifications-routes.test.js`, `tests/database/notifications-booking-confirm.test.js` (schedules on genuine confirm, is idempotent and respects toggles), dispatcher wiring in `tests/unit/scheduler-services.test.js`, and `web/tests/notifications.test.js` (normalizers + schemas). OpenAPI + Postman coverage.
 - [ ] **Live Meta WhatsApp Delivery**: Awaits Meta credentials, approved `reminder_t24`/`reminder_t2h`/`review_request`/`wallet_credit_issued` templates, `NOTIFICATIONS_TRANSPORT_MODE=live`, and enabling booking notification toggles. (*Pending activation and authorized live verification*)
 - [ ] **Admin "Retry" for Dead-Lettered Rows**: A failed notification stays queryable in the log; flipping `failed → scheduled` to retry manually is a follow-up, not core scope. (*Follow-up*)
 
@@ -141,7 +145,7 @@ Implements the T-24h/T-2h reminders and post-session review requests of `docs/pr
 
 ## 3. Specification-to-Code Divergences
 
-Divergences represent technical modifications made during implementation to solve security, scaling, or routing challenges. Entries 4–5 are historical implementation notes: on 2026-07-21 the product documents were reconciled to the voucher-only, overlay-first implementation and now classify their former prize and standalone-route proposals as historical design records.
+The implemented architecture is recorded in the current ADRs and product specifications. These entries describe current routing, authentication and reward decisions.
 
 1. **Query-String Destination Redirects**:
    - *Specification*: `03-UI-UX-SPECIFICATION.md` does not specify redirection behaviors for users returning to the checkout booking process from onboarding screens.
@@ -152,9 +156,5 @@ Divergences represent technical modifications made during implementation to solv
 3. **Reward Management Routes Under `/rewards` (not `/admin`)**:
    - *Specification*: `02-API-SPECIFICATION.md` originally placed reward management under `/admin/venues/:id/reward-mechanisms` and `/admin/reward-instances`.
    - *Codebase Reality*: Reward management lives under `/rewards` with per-route `edit_pricing` / `manage_bookings` guards, mirroring ADR-009's reviews-moderation precedent. Later venue-owned admin operations use `/admin/venues/:venueId` (ADR-014 and ADR-015).
-4. **Voucher-Only Reward Prizes**:
-   - *Specification*: `02-BUSINESS-LOGIC.md` §12.5 defines `wallet_credit`, `coupon`, and `free_booking` prize fulfillment.
-   - *Codebase Reality*: Product direction (2026-07-16) requires rewards to be external offer vouchers (venue F&B stall etc.) with staff-tracked redemption — rewards never touch wallet credits. `PrizeType` is `no_prize | voucher`; the fulfillment columns were reshaped (`voucher_code`, `voucher_valid_until`, `redeemed_at`, `redemption_note`). The PO-owned product document §12.5 still shows the old prize table; the authoritative model is ADR-010 and `01-DATABASE-SCHEMA.md` Domain F. Pending PO sign-off to update §12.5.
-5. **Overlay Reward Reveal (no `/rewards/[instanceId]` route)**:
-   - *Specification*: `03-UI-UX-SPECIFICATION.md` §3.4 describes a standalone scratch-card screen at `/rewards/[instanceId]`.
-   - *Codebase Reality*: Product direction (2026-07-16) requires the reveal to happen in context, like payment/booking apps: the scratch overlay auto-presents once on the booking-confirmation page and, if dismissed unscratched, persists as a tappable foil teaser card in the right panel above the map (`RewardExperience`); the same teaser/overlay pair powers `/dashboard/rewards`. No standalone reveal route exists; the "Scratch Card waiting!" badge links to `/dashboard/rewards`. The PO-owned UX document §3.4 still shows the routed screen; the authoritative shape is ADR-010's frontend revision. Pending PO sign-off to update §3.4.
+4. **Voucher-only reward prizes** — ADR-010 and Business Logic §12.5 define the current `no_prize`/voucher model. Reveal atomically issues a voucher code and validity window when applicable, and authorized staff record redemption.
+5. **Reward reveal overlay** — The current UI specification describes one overlay in booking confirmation and My Rewards. The server controls the outcome; the scratch animation is cosmetic.

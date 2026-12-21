@@ -1,25 +1,15 @@
 import { VENUE } from "../config/venue.config.js";
-import { MAX_SESSION_COURTS, MAX_SESSION_SLOTS } from "./bookingEngine.js";
+import { isConsecutiveSlotRange, MAX_SESSION_COURTS, MAX_SESSION_SLOTS } from "./bookingEngine.js";
 import { formatTime12Hour } from "./formatters.js";
 
-const DEFAULT_BRAND = "Baseline Arena";
-
-export function enrichVenueConfiguration(venue = {}) {
-  const config = VENUE;
-  
-  // Use database coordinates if they exist (latitude/longitude), otherwise fall back to configuration
-  const hasDbLocation = venue.latitude !== undefined && venue.latitude !== null &&
-                        venue.longitude !== undefined && venue.longitude !== null;
-  const location = hasDbLocation
-    ? { lat: Number(venue.latitude), lng: Number(venue.longitude) }
-    : config.location || { lat: 21.0907, lng: 79.0834 };
-
+function enrichVenueConfiguration(venue) {
+  const isLaunchVenue = venue.slug === VENUE.slug;
   return {
     ...venue,
-    brandName: venue.brandName || config.brandName || DEFAULT_BRAND,
-    googleMapsLink: venue.googleMapsLink || config.googleMapsLink || "",
-    hours: venue.hours || config.hours || "Mon-Sun: 7 AM to 12 AM",
-    location,
+    brandName: isLaunchVenue ? VENUE.brandName : venue.name,
+    googleMapsLink: isLaunchVenue ? VENUE.googleMapsLink : "",
+    hours: isLaunchVenue ? VENUE.hours : "",
+    location: isLaunchVenue ? VENUE.location : null,
   };
 }
 
@@ -44,16 +34,13 @@ export function normalizeVenueResponse(venue = {}) {
     slug: venue.slug,
     address: venue.address || "",
     city: venue.city || "",
-    timezone: venue.timezone || "Asia/Kolkata",
-    currency: venue.currency || "INR",
-    advanceBookingDays: venue.advance_booking_days ?? 7,
-    rolloverTime: venue.rollover_time ?? "08:00",
+    timezone: venue.timezone,
+    currency: venue.currency,
+    advanceBookingDays: venue.advance_booking_days,
+    rolloverTime: venue.rollover_time,
     phone: venue.phone || "",
     secondaryPhone: venue.secondary_phone ?? "",
     email: venue.email || "",
-    // Backend coordinates (temporary schema gaps representation)
-    latitude: venue.latitude !== undefined ? venue.latitude : null,
-    longitude: venue.longitude !== undefined ? venue.longitude : null,
     courts: (venue.courts || []).map(normalizeCourt),
   };
 
@@ -76,34 +63,41 @@ export function normalizeAvailabilityResponse(payload = {}) {
 }
 
 export function normalizePricePreviewResponse(payload = {}) {
-  const breakdown = payload.price_breakdown || {};
+  const breakdown = payload.price_breakdown;
+  if (!breakdown || !Array.isArray(breakdown.units) ||
+      ![breakdown.subtotal, breakdown.coupon_discount, breakdown.tax, breakdown.total].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)) {
+    throw new Error("Invalid price preview data");
+  }
   const grouped = new Map();
 
-  for (const unit of breakdown.units || []) {
-    const key = unit.court_id || unit.court_name;
+  for (const unit of breakdown.units) {
+    if (typeof unit.court_id !== "string" || !unit.court_id || typeof unit.court_name !== "string" || !unit.court_name
+      || !unit.slot_start_time || !unit.slot_end_time || typeof unit.unit_price !== "number" || !Number.isFinite(unit.unit_price) || unit.unit_price < 0) {
+      throw new Error("Invalid price unit data");
+    }
+    const key = unit.court_id;
     const current = grouped.get(key) || {
-      label: unit.court_name || key,
+      label: unit.court_name,
       amount: 0,
       slotCount: 0,
     };
-    current.amount += Number(unit.unit_price ?? 0);
+    current.amount += unit.unit_price;
     current.slotCount += 1;
     grouped.set(key, current);
   }
 
   return {
-    subtotal: Number(breakdown.subtotal || 0),
-    courtFee: Number(breakdown.subtotal || 0),
-    discountAmount: Number(breakdown.coupon_discount || 0),
+    subtotal: breakdown.subtotal,
+    discountAmount: breakdown.coupon_discount,
     ...(payload.coupon_check_pending !== undefined ? { couponCheckPending: payload.coupon_check_pending } : {}),
-    taxAmount: Number(breakdown.tax || 0),
-    totalAmount: Number(breakdown.total || 0),
-    units: (breakdown.units || []).map((unit) => ({
+    taxAmount: breakdown.tax,
+    totalAmount: breakdown.total,
+    units: breakdown.units.map((unit) => ({
       courtId: unit.court_id,
       courtName: unit.court_name,
       slotStartTime: unit.slot_start_time,
       slotEndTime: unit.slot_end_time,
-      unitPrice: Number(unit.unit_price ?? 0),
+      unitPrice: unit.unit_price,
     })),
     breakdown: [...grouped.values()].map((item) => ({
       ...item,
@@ -115,16 +109,13 @@ export function normalizePricePreviewResponse(payload = {}) {
 export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
   if (!booking) return null;
 
-  // Trust backend API contract for unique, sorted court_names.
-  // Fallback to slots extraction without sorting if court_names is missing.
-  const rawCourts = booking.court_names ||
-    [...new Set((booking.slots || []).map((s) => s.court?.name).filter(Boolean))];
-  const courtNames = rawCourts.length > 0 ? rawCourts : [booking.court?.name || "Court"];
-
-  // The list endpoint returns `slot_start_time`/`slot_end_time`; the detail
-  // endpoint returns `session_start_time`/`session_end_time`. Read both shapes.
-  const startTime = booking.slot_start_time || booking.session_start_time;
-  const endTime = booking.slot_end_time || booking.session_end_time;
+  if (!Array.isArray(booking.court_names) || !booking.session_start_time || !booking.session_end_time
+    || booking.total_amount == null || !Number.isFinite(Number(booking.total_amount)) || Number(booking.total_amount) < 0) {
+    throw new Error("Invalid booking data");
+  }
+  const courtNames = booking.court_names;
+  const startTime = booking.session_start_time;
+  const endTime = booking.session_end_time;
   const time = startTime && endTime ? `${formatTime12Hour(startTime)} - ${formatTime12Hour(endTime)}` : "";
 
   const base = {
@@ -134,9 +125,11 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
     courtNames,
     venueName: booking.venue?.name || "Venue",
     venueSlug: booking.venue?.slug || "",
-    date: booking.slot_date,
+    slotDate: booking.slot_date,
+    sessionStartTime: startTime,
+    sessionEndTime: endTime,
     time,
-    amount: Number(booking.total_amount ?? 0),
+    totalAmount: Number(booking.total_amount),
     hasReview: Boolean(booking.has_review),
   };
 
@@ -146,13 +139,9 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
 
   return {
     ...base,
-    slotDate: booking.slot_date,
-    sessionStartTime: booking.session_start_time || startTime,
-    sessionEndTime: booking.session_end_time || endTime,
     sessionDurationMins: Number(booking.session_duration_mins ?? 0),
     courtCount: Number(booking.court_count ?? 0),
     slotUnitCount: Number(booking.slot_unit_count ?? 0),
-    totalAmount: Number(booking.total_amount ?? 0),
     taxAmount: Number(booking.tax_amount ?? 0),
     discountAmount: Number(booking.discount_amount ?? 0),
     creditsApplied: Number(booking.credits_applied ?? 0),
@@ -188,13 +177,11 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
 }
 
 export function normalizeUserBookingsResponse(payload = {}) {
-  const rows = Array.isArray(payload) ? payload : payload.data || [];
-  return rows.map((booking) => normalizeBooking(booking, { isDetail: false }));
+  return payload.map((booking) => normalizeBooking(booking, { isDetail: false }));
 }
 
 export function normalizeBookingDetailResponse(booking = {}) {
-  const data = booking?.data || booking;
-  return normalizeBooking(data, { isDetail: true });
+  return normalizeBooking(booking, { isDetail: true });
 }
 
 /**
@@ -300,8 +287,7 @@ export function normalizeRewardInstance(instance) {
 }
 
 export function normalizeMyRewardsResponse(payload = {}) {
-  const rows = Array.isArray(payload) ? payload : payload.data || [];
-  return rows.map(normalizeRewardInstance);
+  return payload.map(normalizeRewardInstance);
 }
 
 /**
@@ -389,6 +375,7 @@ export function normalizeNotificationLogRow(row) {
   return {
     id: row.id,
     bookingId: row.booking_id,
+    walletTransactionId: row.wallet_transaction_id,
     type: row.type,
     status: row.status,
     scheduledFor: row.scheduled_for || null,
@@ -397,8 +384,8 @@ export function normalizeNotificationLogRow(row) {
     provider: row.provider || null,
     lastError: row.last_error || null,
     createdAt: row.created_at || null,
-    customerName: row.booking?.user?.name || row.user?.name || "",
-    customerPhone: row.booking?.user?.phone || row.user?.phone || "",
+    customerName: row.user?.name || "",
+    customerPhone: row.user?.phone || "",
   };
 }
 
@@ -412,18 +399,20 @@ export function buildBookingSelectionPayload({
     return { ok: false, message: "Select at least one court and time slot." };
   }
 
-  const slotRanges = selectedCourtsData.map(({ slots }) => (
-    (slots || []).map((slot) => [slot.startTime, slot.endTime])
-  ));
-
-  if (slotRanges.some((range) => range.length === 0)) {
+  if (selectedCourtsData.some(({ slots }) => !isConsecutiveSlotRange(slots || []))) {
     return { ok: false, message: "Select a valid consecutive slot range." };
   }
+  const slotRanges = selectedCourtsData.map(({ slots }) => (
+    slots.map((slot) => [slot.startTime, slot.endTime])
+  ));
 
   const reference = JSON.stringify(slotRanges[0]);
   const allMatch = slotRanges.every((range) => JSON.stringify(range) === reference);
   if (!allMatch) {
     return { ok: false, message: "Select the same time range for each selected court." };
+  }
+  if (new Set(selectedCourtsData.map(({ courtId }) => courtId)).size !== selectedCourtsData.length) {
+    return { ok: false, message: "Select each court only once." };
   }
 
   // Backend session limits (Joi caps in bookings.validators.js). The selection

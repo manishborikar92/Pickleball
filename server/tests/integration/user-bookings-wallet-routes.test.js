@@ -37,8 +37,8 @@ test('user routes expose owner-scoped bookings and wallet summaries', async () =
                 venue: { id: 'venue-1', name: 'Besa, Nagpur' },
                 court: { id: 'court-1', name: 'Court 1' },
                 slot_date: '2026-06-18',
-                slot_start_time: '09:00',
-                slot_end_time: '10:00',
+                session_start_time: '09:00',
+                session_end_time: '10:00',
                 has_review: false,
               }],
               pagination: { page, limit, total: 1 },
@@ -68,8 +68,8 @@ test('user routes expose owner-scoped bookings and wallet summaries', async () =
     .set('Authorization', 'Bearer test');
 
   assert.equal(bookings.status, 200);
-  assert.equal(bookings.body.data.data[0].status, 'confirmed');
-  assert.deepEqual(bookings.body.data.pagination, { page: 2, limit: 5, total: 1 });
+  assert.equal(bookings.body.data[0].status, 'confirmed');
+  assert.deepEqual(bookings.body.meta.pagination, { page: 2, limit: 5, total: 1 });
 
   const wallet = await request(app)
     .get('/api/v1/users/me/wallet')

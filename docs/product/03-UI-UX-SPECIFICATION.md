@@ -300,7 +300,6 @@ Protected routes are guarded in two layers: an optimistic edge pass in the proxy
 
 **The optimistic proxy (`web/src/proxy.js`) handles:**
 
-> **Implemented route correction.** The booking surface is `/venues/[slug]/book`; protected customer pages are `/dashboard/bookings`, `/dashboard/wallet`, and `/dashboard/rewards`. The older short route labels in the table are retained only as pre-implementation product-plan terminology.
 - No JWT present on `/dashboard/*` or `/admin/*` → redirect to `/login` / `/admin/login` carrying `?next=[current path]`.
 - Expired access token with a valid refresh token → proactive refresh, forwarding fresh cookies to the render.
 - Authenticated users landing on `/login` / `/onboarding` → bounced to `next` (or the dashboard overview).
@@ -504,7 +503,7 @@ The verified sign-in phone number is displayed as read-only account context. Pho
 
 Lists all reward instances for the user, grouped by: **Pending** (unrevealed, not expired) and **Past** (revealed or expired).
 
-**Pending card (scratch card):** Shows a scratch card graphic with an unscratched surface, the booking it was earned from, and an expiry countdown ("Expires in 5 days"). Tapping navigates to the Scratch Card screen.
+**Pending card (scratch card):** Shows a scratch card graphic with an unscratched surface, the booking it was earned from, and an expiry countdown ("Expires in 5 days"). Tapping opens the reward overlay.
 
 **Past card (revealed):** Shows the scratch card in revealed state with the prize label. A "won" badge in accent green for prizes; a subtle grey tone for `no_prize`.
 
@@ -516,32 +515,15 @@ Lists all reward instances for the user, grouped by: **Pending** (unrevealed, no
 
 **Implemented interaction (authoritative):** Rewards are revealed in the `RewardExperience` overlay, not at a standalone route. On a booking-confirmation page, a pending reward can auto-present after a short delay; if dismissed, a foil teaser card reopens the same overlay. The same experience is available on `/dashboard/rewards`. The overlay is a bottom sheet on mobile and a centered dialog on desktop, with an explicit keyboard/assistive-technology reveal button as well as the cosmetic scratch gesture.
 
-> **Historical standalone-screen notes below.** The routed `/rewards/[instanceId]` screen and its wallet-credit/coupon/free-booking outcomes were superseded by the overlay-first, voucher-only implementation documented in ADR-010 and `docs/specs/01-DATABASE-SCHEMA.md`.
+**Overlay states:**
 
-**Route:** `/rewards/[instanceId]`
+1. The header identifies the reward and earning booking. The user can dismiss the overlay.
+2. A pending card displays its configured scratch theme and an accessible reveal control.
+3. A scratch gesture or reveal control calls `POST /rewards/instances/:id/reveal`. The returned outcome determines the reveal animation.
+4. A `no_prize` outcome displays its label. A `voucher` outcome displays its label, code, terms, validity and redemption state.
+5. Expired instances display an expired state and cannot be revealed. Previously revealed instances display their recorded outcome and voucher status.
 
-**Trigger:** User taps a pending reward instance from My Bookings or My Rewards.
-
-**Layout:**
-
-1. **Header** — "Your Reward" heading, subtitle "From your booking on [date]". Close button top-right.
-2. **Card Area** — Full-width dark card with a scratch surface rendered using an HTML5 Canvas or CSS mask animation. The scratch surface uses the `card_theme` from `config_snapshot`.
-3. **Instruction** — "Scratch to reveal your prize!" shown before interaction begins.
-4. **Interaction** — User drags finger/mouse across the card to erase the scratch layer. At ~70% coverage, the card calls `POST /rewards/instances/:id/reveal` and receives the outcome.
-5. **Reveal State** — The scratch layer fully clears to reveal the prize:
-   - `no_prize`: Muted text, "Better luck next time!" No accent color.
-   - `wallet_credit`: Bold accent headline "₹50 Added to Your Wallet!". Wallet balance shown updating.
-   - `coupon`: Coupon code displayed in a tappable chip. "Copied!" on tap.
-   - `free_booking`: "Free session on us!" message with an instruction to contact the facility.
-6. **CTA** — "View My Wallet" (for credit prizes) or "Book Again" (for all others).
-
-**Frontend rules:**
-- The scratch interaction is cosmetic. The reveal API is called server-side; the frontend animates to display whatever the server returns.
-- If the user partially scratches and leaves the page, the instance remains `pending`. On return, the screen shows a "Continue Scratching" state.
-- If `expires_at` has passed when the user opens the screen, show an "Expired" state with no scratch interaction.
-- The screen is not accessible for `revealed` instances — redirect to My Rewards.
-
-**The `mechanism_type` field drives which frontend component renders.** The backend response shape is standardized; the frontend renders the corresponding active mechanism component.
+The scratch animation is cosmetic. The server controls the outcome, voucher issuance and redemption. The same overlay is reused on booking confirmation and My Rewards.
 
 ---
 

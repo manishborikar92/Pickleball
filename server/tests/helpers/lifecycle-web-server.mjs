@@ -1,11 +1,5 @@
-import { URL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
-const databaseUrl = new URL(process.env.LIFECYCLE_TEST_DATABASE_URL || '');
-if (!['localhost', '127.0.0.1'].includes(databaseUrl.hostname) || !/[_-](test|lifecycle)$/.test(databaseUrl.pathname)) {
-  throw new Error('Use a disposable loopback PostgreSQL database with a test or lifecycle suffix');
-}
-process.env.DATABASE_URL = databaseUrl.href;
 process.env.DATABASE_ENABLED = 'false';
 process.env.NODE_ENV = 'test';
 process.env.OTP_MODE = 'test';
@@ -24,6 +18,7 @@ const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.per
 let lifecycleClockOffset = 0;
 let pricing;
 let courtManagement;
+let overview;
 let failCourtAvailability = false;
 let managementCustomer;
 const customerAuthFixtures = new Map();
@@ -37,6 +32,26 @@ const fixture = await createAdminLifecycleFixture({
     // real login limiter between them, so each exercises the normal quota.
     router.post('/__test/reset-login-limit', (req, res) => {
       loginLimiter.resetKey(req.ip);
+      res.sendStatus(204);
+    });
+    router.post('/__test/overview/launch-venue-unavailable', async (req, res) => {
+      loginLimiter.resetKey(req.ip);
+      overview = await createAdminOperationsFixture({ app: fixture.app });
+      const admin = await overview.person('manager');
+      const manager = await prisma.role.findUniqueOrThrow({ where: { name: 'manager' } });
+      await overview.court('Overview fallback court', { withSchedule: false });
+      await prisma.venueUserRole.create({
+        data: { venueId: operations.venue.id, userId: admin.user.id, roleId: manager.id },
+      });
+      await prisma.venue.update({ where: { id: operations.venue.id }, data: { isActive: false } });
+      res.json({ email: admin.email, password: admin.password });
+    });
+    router.delete('/__test/overview/launch-venue-unavailable', async (_req, res) => {
+      if (overview) {
+        await prisma.venue.update({ where: { id: operations.venue.id }, data: { isActive: operations.venue.isActive } });
+        await overview.cleanUp();
+        overview = null;
+      }
       res.sendStatus(204);
     });
     router.get('/__test/customer-auth', async (req, res) => {

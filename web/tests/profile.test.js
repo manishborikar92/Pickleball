@@ -16,7 +16,7 @@ const profileFormSource = readFileSync(
 );
 
 test("customer profile route is available to authenticated customers", () => {
-  assert.equal(canAccessRoute("/dashboard/profile", "customer"), true);
+  assert.equal(canAccessRoute("/dashboard/profile", ["view_own_bookings"]), true);
   assert.equal(canAccessRoute("/dashboard/profile", null), false);
 });
 

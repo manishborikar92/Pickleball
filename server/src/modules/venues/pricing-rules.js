@@ -17,7 +17,7 @@ const ruleSchema = Joi.object({
   value: Joi.number().strict().min(-MAX_PRICE).max(MAX_PRICE).invalid(0).required()
     .when('adjustment_type', { is: 'percentage', then: Joi.number().min(-100) })
     .when('type', { is: 'flash_sale', then: Joi.number().less(0) }),
-}).rename('startTime', 'start_time').rename('endTime', 'end_time').rename('adjustmentType', 'adjustment_type')
+})
   .and('start_time', 'end_time')
   .custom((rule, helpers) => {
     if (rule.start_time && rule.start_time >= rule.end_time) return helpers.error('any.invalid', { reason: 'End time must be later than start time' });

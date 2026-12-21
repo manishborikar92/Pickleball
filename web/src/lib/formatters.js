@@ -36,28 +36,6 @@ export function formatTime12Hour(timeStr) {
 }
 
 /**
- * Formats a date value/string into a readable local date string (e.g. "Monday, 15 Jul 2026").
- *
- * @param {string|Date} dateVal - ISO date string or Date object
- * @returns {string} Formatted date string
- */
-export function formatDate(dateVal) {
-  if (!dateVal) return "";
-  try {
-    const d = new Date(dateVal);
-    if (isNaN(d.getTime())) return String(dateVal);
-    return d.toLocaleDateString("en-IN", {
-      weekday: "long",
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return String(dateVal);
-  }
-}
-
-/**
  * Formats a date-time value into a 12-hour date-time string (e.g. "15 Jul, 7:00 AM").
  *
  * @param {string|Date} dateVal - ISO date-time string or Date object

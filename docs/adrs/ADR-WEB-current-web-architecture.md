@@ -1,0 +1,43 @@
+# Web architecture decisions
+
+The identifiers below record the decisions that apply to the current JavaScript Next.js application. Current product gaps and deferred work are maintained in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [Future Work](../product/04-FUTURE-WORK.md).
+
+## ADR-W001 — Data access
+
+Reads use domain DAL modules in `web/src/lib/dal` with the shared HTTP transport. Server Actions handle mutations and service modules orchestrate multi-step business UI flows. Server Components read the DAL; Client Components interact through the appropriate actions.
+
+## ADR-W002 — Authorization
+
+The DAL verifies the session against `/users/me`, using API-provided permissions and venue assignments. Protected routes are checked against their actual paths, unmapped paths fail closed, and owner-scoped resources enforce ownership. The backend and transaction-level venue authorization are authoritative. The proxy provides optimistic navigation hints and proactive refresh. SSR and 401 recovery share the refresh exchange and cookie security policy while retaining their own request execution and persistence contexts.
+
+## ADR-W003 — Input validation
+
+Client and Server Actions share Zod schemas in `web/src/lib/schemas`. Backend Joi validation and domain invariants remain authoritative. Typed errors and action results drive error states.
+
+## ADR-W004 — Caching
+
+Use per-read caching for public slow-changing data and tagged invalidation for current cached resources. Availability, session, personal bookings, wallet and other time-sensitive or private data are uncached. React request caching removes duplicate session reads.
+
+## ADR-W005 — Forms and checkout
+
+Use React 19 form actions where appropriate. Booking selection is interval-based and checkout orchestration preserves the hold, waiver and payment flow. Keep genuine interactive components and existing product UX. The authoritative quote and final transactions remain server-controlled.
+
+## ADR-W006 — Browser security
+
+Use the centralized static CSP with SRI, HSTS and other existing security headers. Preserve HttpOnly, Secure policy, SameSite controls and safe redirect validation. The privileged admin marker uses strict SameSite. The frontend API origin is configured by `API_BASE_URL`.
+
+## ADR-W007 — JavaScript and type checking
+
+The current product remains JavaScript with JSDoc documentation. Optional `checkJs` and CI type checks are deferred with the rest of the web tooling work.
+
+## ADR-W008 — Testing
+
+Current tests use the native Node.js runner and Playwright. Component test expansion, CI, and additional performance instrumentation remain deferred. Real database-backed fixtures require the approved isolated scratch schema and restricted synthetic credentials.
+
+## ADR-W009 — Module boundaries
+
+The `app/` layer consumes reusable modules. Reusable components, hooks and library code must not import routes or actions from `app/`. Actions live in domain-specific `lib/actions` modules, enforced through the existing ESLint module boundary.
+
+## Deferred web responsibilities
+
+Live overview metrics, multi-venue operations, landing reviews/moderation UI, and additional development tooling remain in the product audit. Existing static marketing and map information is scoped to the launch venue; live venue identity and operational data come from the API.

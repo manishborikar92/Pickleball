@@ -1,85 +1,14 @@
 import { NextResponse } from "next/server";
-import { COOKIE_NAMES, COOKIE_MAX_AGE, CUSTOMER_ROLE } from "@/config/auth.config";
-import {
-  secureCookieOptions,
-  extractCookieValue,
-  getApiBaseUrl,
-  isTokenExpired,
-  resolveRole,
-} from "@/lib/auth";
-import { getSetCookieHeader } from "@/lib/httpHeaders";
+import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
+import { exchangeRefreshToken, isTokenExpired, setRefreshedCookies } from "@/lib/auth";
 import { safeNext } from "@/lib/safeNext";
 import { PUBLIC_ADMIN_PATHS } from "@/lib/admin-navigation";
 
 // ── Cookie helpers (NextResponse context) ──
 
-function setTokenCookies(response, { accessToken, refreshToken, refreshTokenRotated, role, adminRole, onboarded }) {
-  if (accessToken) {
-    response.cookies.set(COOKIE_NAMES.ACCESS_TOKEN, accessToken, secureCookieOptions(COOKIE_MAX_AGE.ACCESS_TOKEN));
-  }
-  // A grace refresh reuses the already-rotated credential for this request but
-  // intentionally has no Set-Cookie header. Never persist that revoked token
-  // back to the browser, or it can overwrite a concurrent refresh's successor.
-  if (refreshToken && refreshTokenRotated) {
-    response.cookies.set(COOKIE_NAMES.REFRESH_TOKEN, refreshToken, secureCookieOptions(COOKIE_MAX_AGE.REFRESH_TOKEN));
-  }
-  if (role) {
-    response.cookies.set(COOKIE_NAMES.AUTH_ROLE, role, secureCookieOptions(COOKIE_MAX_AGE.SESSION));
-  } else {
-    response.cookies.delete({ name: COOKIE_NAMES.AUTH_ROLE, path: "/" });
-  }
-  if (adminRole) {
-    // Privileged marker — sameSite "strict" (admin flows are same-site). LO-12.
-    response.cookies.set(COOKIE_NAMES.ADMIN_ROLE, adminRole, secureCookieOptions(COOKIE_MAX_AGE.SESSION, { sameSite: "strict" }));
-  } else {
-    response.cookies.delete({ name: COOKIE_NAMES.ADMIN_ROLE, path: "/" });
-  }
-  if (onboarded !== undefined) {
-    response.cookies.set(COOKIE_NAMES.USER_ONBOARDED, String(onboarded), secureCookieOptions(COOKIE_MAX_AGE.SESSION));
-  }
-}
-
 function clearAllAuthCookies(response) {
   for (const name of Object.values(COOKIE_NAMES)) {
     response.cookies.delete({ name, path: "/" });
-  }
-}
-
-// ── Token refresh ──
-
-async function refreshTokens(refreshToken) {
-  try {
-    const response = await fetch(`${getApiBaseUrl()}/api/v1/auth/refresh`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: `${COOKIE_NAMES.REFRESH_TOKEN}=${refreshToken}`,
-      },
-      cache: "no-store",
-    });
-
-    if (!response.ok) return null;
-
-    const payload = await response.json();
-    const setCookieHeader = getSetCookieHeader(response.headers);
-    const rotatedRefreshToken = extractCookieValue(setCookieHeader, COOKIE_NAMES.REFRESH_TOKEN);
-    const newRefreshToken = rotatedRefreshToken || refreshToken;
-    const user = payload.data?.user;
-    const role = resolveRole(user);
-    if (!role) return null;
-    const adminRole = role !== CUSTOMER_ROLE ? role : "";
-
-    return {
-      accessToken: payload.data.access_token,
-      refreshToken: newRefreshToken,
-      refreshTokenRotated: Boolean(rotatedRefreshToken),
-      role,
-      adminRole,
-      onboarded: Boolean(user?.onboarding_complete),
-    };
-  } catch (err) {
-    console.error("Proxy token refresh failed:", err.message);
-    return null;
   }
 }
 
@@ -107,7 +36,7 @@ export async function proxy(request) {
   // forwarded request headers, so Server Components see fresh tokens immediately.
 
   if (isTokenExpired(accessToken) && refreshToken) {
-    newTokens = await refreshTokens(refreshToken);
+    newTokens = await exchangeRefreshToken(refreshToken);
 
     if (newTokens) {
       accessToken = newTokens.accessToken;
@@ -134,7 +63,7 @@ export async function proxy(request) {
 
   function redirectWithCookies(url) {
     const response = NextResponse.redirect(url);
-    if (tokensRefreshed && newTokens) setTokenCookies(response, newTokens);
+    if (tokensRefreshed && newTokens) setRefreshedCookies(response.cookies, newTokens);
     if (!hasToken && (request.cookies.has(COOKIE_NAMES.ACCESS_TOKEN) || request.cookies.has(COOKIE_NAMES.REFRESH_TOKEN))) {
       clearAllAuthCookies(response);
     }
@@ -205,7 +134,7 @@ export async function proxy(request) {
     requestHeaders.set("cookie", cookieParts);
 
     const response = NextResponse.next({ request: { headers: requestHeaders } });
-    setTokenCookies(response, newTokens);
+    setRefreshedCookies(response.cookies, newTokens);
     return response;
   }
 

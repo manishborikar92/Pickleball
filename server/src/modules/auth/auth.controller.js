@@ -3,7 +3,7 @@ import { asyncHandler } from '../../utils/api-error.js';
 import {
   createExpiredRefreshCookieOptions,
   createRefreshCookieOptions,
-  getRefreshCookieName,
+  REFRESH_COOKIE_NAME,
 } from './auth.utils.js';
 
 const serializeOtpSend = (result) => ({
@@ -15,7 +15,7 @@ const serializeOtpSend = (result) => ({
 
 const setRefreshCookie = (res, config, rawRefreshToken) => {
   res.cookie(
-    getRefreshCookieName(config),
+    REFRESH_COOKIE_NAME,
     rawRefreshToken,
     createRefreshCookieOptions({
       apiPrefix: config.app.apiPrefix,
@@ -28,7 +28,7 @@ const setRefreshCookie = (res, config, rawRefreshToken) => {
 
 const clearRefreshCookie = (res, config) => {
   res.cookie(
-    getRefreshCookieName(config),
+    REFRESH_COOKIE_NAME,
     '',
     createExpiredRefreshCookieOptions({
       apiPrefix: config.app.apiPrefix,
@@ -122,7 +122,7 @@ export const createAuthController = ({ authService, adminLifecycle }) => ({
   refresh: asyncHandler(async (req, res) => {
     const config = req.app.get('config');
     const result = await authService.refreshSession({
-      refreshToken: req.cookies?.[getRefreshCookieName(config)],
+      refreshToken: req.cookies?.[REFRESH_COOKIE_NAME],
     });
 
     if (!result.skipCookieUpdate) {
@@ -134,7 +134,7 @@ export const createAuthController = ({ authService, adminLifecycle }) => ({
   logout: asyncHandler(async (req, res) => {
     const config = req.app.get('config');
     await authService.logoutCurrent({
-      refreshToken: req.cookies?.[getRefreshCookieName(config)],
+      refreshToken: req.cookies?.[REFRESH_COOKIE_NAME],
     });
 
     clearRefreshCookie(res, config);

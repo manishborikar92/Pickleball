@@ -18,10 +18,6 @@ const testTimezone = () => {
 };
 
 export const createAdminOperationsFixture = async ({ app, primaryVenue = false } = {}) => {
-  const url = new URL(process.env.DATABASE_URL);
-  if (!['127.0.0.1', 'localhost'].includes(url.hostname) || !/[_-](test|lifecycle)$/.test(url.pathname)) {
-    throw new Error('Admin operations tests require a disposable loopback database with a test or lifecycle suffix');
-  }
   const prisma = getPrisma();
   const suffix = randomUUID();
   const timezone = testTimezone();

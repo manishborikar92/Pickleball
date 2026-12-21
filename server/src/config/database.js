@@ -2,13 +2,13 @@ import { getPrisma, disconnectPrisma } from '../lib/prisma.js';
 import logger from '../utils/logger.js';
 
 export const connectDatabase = async (config) => {
-  if (!config.database.enabled) {
+  if (config.isTest && !config.database.enabled) {
     logger.info('Database connection disabled');
     return null;
   }
 
-  if (!config.database.url) {
-    throw new Error('DATABASE_URL is required when DATABASE_ENABLED=true');
+  if (!config.isTest && !config.database.url) {
+    throw new Error('DATABASE_URL is required for application startup');
   }
 
   const prisma = getPrisma();

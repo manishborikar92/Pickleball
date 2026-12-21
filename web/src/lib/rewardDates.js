@@ -4,19 +4,6 @@
  * as the services/ modules).
  */
 
-/** "Sunday, 13 Jul 2026" — same locale/format family as the booking receipt. */
-export function formatRewardDate(dateStr) {
-  if (!dateStr) return "";
-  const d = new Date(dateStr.includes("T") ? dateStr : `${dateStr}T00:00:00`);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString("en-IN", {
-    weekday: "long",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
 /** Short form: "13 Jul 2026" — for compact card rows and voucher validity. */
 export function formatRewardDateShort(dateStr) {
   if (!dateStr) return "";

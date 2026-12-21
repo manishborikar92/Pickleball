@@ -72,7 +72,7 @@ const selectionFields = {
   slot_date: adminDate,
   slot_start_times: z.array(time).min(1, "Select a time range.").max(12),
 };
-export const adminSelectionSchema = z.strictObject(selectionFields);
+const adminSelectionSchema = z.strictObject(selectionFields);
 export const adminWalkInPreviewSchema = adminSelectionSchema.extend({ player_phone: phoneSchema.optional(), coupon_code: couponSchema.optional() });
 export const adminWalkInSchema = z.strictObject({
   ...selectionFields,

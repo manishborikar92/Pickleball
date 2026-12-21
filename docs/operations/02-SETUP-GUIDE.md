@@ -174,12 +174,12 @@ The invitation and recovery endpoints use a separate transactional sender. Keep 
 1. Verify the sender domain in Resend and configure its sending DNS records. Use a restricted send-only `RESEND_API_KEY` and set `ADMIN_AUTH_EMAIL_FROM` to an address on the verified domain. Disable click and open tracking for the authentication sender.
 2. Set `FRONTEND_BASE_URL` to the public HTTPS origin without a path, and include that exact origin in `ALLOWED_ORIGINS`. Keep tokens out of proxy logs, access analytics, and referrers on `/admin/activate` and `/admin/reset-password`.
 3. Provide `ADMIN_AUTH_OUTBOX_KEY` as an independently generated 32-byte secret encoded in 64 hex characters. Store it in the secret manager and share it across the API and scheduler instances. Drain pending jobs before rotating it. After an emergency rotation, reissue outstanding invitations and let admins request new resets.
-4. Apply the [admin lifecycle migration](03-DATABASE-OPERATIONS.md#admin-lifecycle-migration) during the coordinated rollout. Keep the in-process scheduler enabled on at least one API instance. Configure ingress rate limits for authenticated and public lifecycle traffic with the deployed proxy trust settings.
+4. Apply the committed migrations during the coordinated rollout. The admin lifecycle schema is included in the [consolidated baseline](03-DATABASE-OPERATIONS.md#4-database-migrations-and-initialization). Keep the in-process scheduler enabled on at least one API instance. Configure ingress rate limits for authenticated and public lifecycle traffic with the deployed proxy trust settings.
 5. Set `ADMIN_AUTH_EMAIL_MODE=resend` in the authorized environment. Monitor `admin:email_accepted`, `admin:email_failed`, `admin:email_queue_error`, and scheduler health. Acceptance is a provider outcome. Verify actual delivery through Resend or an approved recipient before relying on it. Use a replacement invitation after the cooldown if the first link needs to be retired.
 
-The optional first-install seed reads `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` from the environment. It creates the first super admin with a temporary password, requires a password change on first login, and skips bootstrap once a super admin is assigned. Remove those bootstrap secrets after successful first sign-in and password change. Provision later admins from `/admin/users`.
+The first-install seed reads `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` from the environment. On an empty application schema, it creates launch configuration and the first super admin with a temporary password and requires a password change on first login. Reseeding initialized application data validates configuration and reports discrepancies without changing records. Remove those bootstrap secrets after successful first sign-in and password change. Provision later admins from `/admin/users`.
 
-Account management and customer support use the [administrative user management migration](03-DATABASE-OPERATIONS.md#administrative-user-management-migration). Verify reset mail and replacement-phone OTP delivery using authorized test recipients before enabling the production workflows. Apply ingress redaction to authentication payloads and customer lookup query strings. A wallet-credit utility notification requires an approved template containing the credit amount and resulting balance.
+Account management and customer support use the administrative user management schema in the consolidated baseline. Verify reset mail and replacement-phone OTP delivery using authorized test recipients before enabling the production workflows. Apply ingress redaction to authentication payloads and customer lookup query strings. A wallet-credit utility notification requires an approved template containing the credit amount and resulting balance.
 
 ## Step 5 — Deploy Backend & Database via Dokploy
 
@@ -196,7 +196,7 @@ Account management and customer support use the [administrative user management 
 ### 5.3 Deploy the Backend (Node.js API)
 1. Inside the project, click **Create Service → Application**
 2. Select **GitHub** and pick the repository with `server/` as the application directory.
-3. Use Node.js 24, install with `npm ci`, generate the client with `npm run prisma:generate`, and start with `npm start`. Apply committed migrations using `npm run prisma:deploy` as a coordinated deployment step.
+3. Use Node.js 24, install with `npm ci --include=dev` for the build and migration stages, generate the client with `npm run prisma:generate`, and start with `npm start`. Prisma CLI is a development dependency, so the release migration job needs it available even when `NODE_ENV=production`. Apply committed migrations using `npm run prisma:deploy` as a coordinated deployment step. The equivalent root command is `npm run db:deploy`. Author new migrations locally with `npm run db:migrate` when shadow database use is permitted, then review and commit the SQL before deploying. See the [development and production migration workflows](03-DATABASE-OPERATIONS.md#development-and-production-migration-workflows).
 4. Set the **port** your app listens on (e.g., `5000`)
 5. Under **Environment Variables**, add all required variables (see checklist below)
 6. Under **Domains**, add `api.baselinearena.in` — SSL is issued automatically
@@ -215,7 +215,7 @@ Account management and customer support use the [administrative user management 
 ### 5.5 Enable Database Backups
 1. In the database service, go to **Backups**
 2. Enable and schedule daily backups (e.g., 2 AM)
-3. Use the existing approved backup destination and verify that a restore succeeds in a disposable database.
+3. Use the existing approved encrypted backup destination. For the pre-launch development reset verify archive integrity and readability. A separate restore exercise requires explicit authorization and an approved target.
 
 > **Docs:** https://docs.dokploy.com/docs/core/databases/backups
 
@@ -234,13 +234,13 @@ Confirm that the existing deployment environment supports the full Next.js 16 No
 
 ### 6.2 Configure Build Settings
 
-- Node.js 24, install command `npm ci`
+- Node.js 24, build-stage install command `npm ci --include=dev` so the Next.js build tools are available
 - Build command `npm run build`
 - Start command `npm start`, with the configured web port (default 3000)
 
 ### 6.3 Add Environment Variables
 
-Configure the web application at build and runtime with `API_BASE_URL=https://api.baselinearena.in`, `NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in`, and the existing MapTiler key. Configure secure cookies for HTTPS and trusted Server Action origins if the proxy requires them.
+Configure the web application at build and runtime with `API_BASE_URL=https://api.baselinearena.in`, and the existing MapTiler key. Configure secure cookies for HTTPS and trusted Server Action origins if the proxy requires them.
 
 ### 6.4 Connect the Canonical Domain
 
@@ -273,10 +273,12 @@ Follow the [Razorpay Test Mode setup](../integrations/04-RAZORPAY-TEST-SETUP.md)
 
 ## Environment Variables Checklist
 
-**Backend — add in Dokploy → Application → Environment Variables:**
+**Backend — add in Dokploy → Application → Environment Variables or the connected secret manager:**
 ```
 # Database (from Dokploy PostgreSQL service)
-DATABASE_URL=postgresql://arena_user:your_password@localhost:5432/baseline_arena
+DATABASE_URL=postgresql://<DB_USER>:<DB_PASSWORD>@<INTERNAL_DB_HOST>:5432/<DB_NAME>
+# Independently generated secret for this deployment
+JWT_ACCESS_SECRET=<DEPLOYMENT_JWT_SECRET>
 
 # WhatsApp (Meta Cloud API)
 WHATSAPP_PHONE_NUMBER_ID=
@@ -305,16 +307,19 @@ NODE_ENV=production
 PORT=5000
 FRONTEND_BASE_URL=https://baselinearena.in
 ALLOWED_ORIGINS=https://baselinearena.in
+CORS_CREDENTIALS=true
 ```
 
-Use [server/.env.example](../../server/.env.example) as the complete reference for required variables, OTP mode, JWT secrets and cookie configuration. Activate live provider modes only after approved verification.
+Use [server/.env.example](../../server/.env.example) as the configuration reference. Supply `NODE_ENV=production` to the API and each production migration or initialization job before execution. For staging, set backend `NODE_ENV=staging` and use separate database, JWT and Razorpay Test Mode credentials. The backend loads its ignored `.env.local` only during development. Deployments should receive credentials through their own environment or secret manager. Activate live provider modes only after approved verification.
 
-**Frontend — configure in the existing Node.js application:**
+**Frontend — configure in the existing Node.js application for both build and runtime:**
 ```
-NEXT_PUBLIC_API_BASE_URL=https://api.baselinearena.in
+NODE_ENV=production
 API_BASE_URL=https://api.baselinearena.in
 NEXT_PUBLIC_MAPTILER_KEY=your_maptiler_api_key_here
 ```
+
+Use `NODE_ENV=production` for both staging and production Next.js deployments, with the API origin and browser-restricted MapTiler key supplied for the respective deployment. Public Next.js variables are bundled at build time. Keep developer `.env.local` files out of deployment artifacts and keep backend credentials in the API service only.
 
 ---
 

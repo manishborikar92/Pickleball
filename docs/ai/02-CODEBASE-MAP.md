@@ -13,6 +13,8 @@ The platform has a private root npm package for development orchestration and in
 ├── package.json, package-lock.json # Root install, development and verification commands
 ├── .nvmrc                         # Recommended Node.js version
 ├── scripts/init-local-env.mjs     # Initializes missing environment files
+├── scripts/run-npm-workflow.mjs   # Sequential root npm workflows and argument routing
+├── scripts/run-node-tests.mjs    # Portable test discovery and Node test option forwarding
 ├── docs/                          # All documentation and AI context
 │   ├── product/                   # Business rules and specs
 │   ├── specs/                     # API and DB specs
@@ -23,12 +25,13 @@ The platform has a private root npm package for development orchestration and in
 ├── server/                        # Express.js REST API
 │   ├── prisma/                    # Schema definition and seeding
 │   │   ├── schema.prisma          # Database schemas and index designs
+│   │   ├── migrations/            # Consolidated baseline and forward migrations
 │   │   ├── seed.mjs               # Seed script for roles and venues
-│   │   └── seed-courts.mjs        # Venue-locked launch court initialization
+│   │   └── seed-courts.mjs        # Create-only launch courts within the initialization transaction
 │   ├── src/                       # Source files
-│   │   ├── config/                # Environment configuration
+│   │   ├── config/                # Shared development-only local env loader and validated runtime settings
 │   │   ├── core/                  # Lifecycle hooks
-│   │   ├── lib/                   # Database client (Prisma connection)
+│   │   ├── lib/                   # Prisma client and restricted scratch-test connection guard
 │   │   ├── middleware/            # Rate limiting, auth, logging guards
 │   │   └── modules/               # Domain-driven backend modules
 │   │       ├── auth/              # Customer OTP & admin password logic
@@ -41,7 +44,7 @@ The platform has a private root npm package for development orchestration and in
 │   │       ├── rewards/           # Reward engine: issuance, reveal, vouchers, mechanisms, moderation
 │   │       ├── users/             # User profile, wallet, and history
 │   │       └── venues/            # Venues, courts, and availability
-│   └── tests/                     # Node.js native test suite
+│   └── tests/                     # Node.js unit, injected HTTP integration and isolated PostgreSQL tests
 └── web/                           # Next.js 16 App Router Frontend
     └── src/
         ├── app/                   # Next.js Page routes (grouped by domain) — routing/composition only
@@ -78,7 +81,7 @@ The platform has a private root npm package for development orchestration and in
 - **Administrative identity management (`server/src/modules/auth/admin-accounts.*`, `server/src/shared/admin-management.js`)**: Venue account management, transaction-scoped authorization, deterministic identity locks and audit events. `admin-users.spec.js` describes both management APIs for generated Postman resources.
 
 ### 2.2 Frontend Components (`web/src/`)
-- **Optimistic Proxy (`web/proxy.js`)**: Cookie-presence redirects + proactive token refresh at the edge (not the authoritative authz gate). *Owner: Security Engineer*.
+- **Optimistic Proxy (`web/src/proxy.js`)**: Cookie-presence redirects and proactive token refresh before rendering. The backend and verified DAL session enforce authorization. *Owner: Security Engineer*.
 - **Data Access Layer (`web/src/lib/dal/`)**: Cacheable reads + the `verifySession()` authorization boundary (`session.js`) with role/permissions from `/users/me`; `httpClient.js` is the stateless transport with refresh-on-401; `dal/notifications.js` reads venue toggles and dispatch logs. *Owner: Security Engineer / Core Developer*.
 - **Server Actions (`web/src/lib/actions/`)**: Route-independent mutation entry points (auth/profile, booking, review, rewardsAdmin, notificationsAdmin) — validate (Zod) → authorize → call backend → revalidate. Imported by both components and route files; nothing under `components/`/`lib/`/`hooks/` imports from `@/app/` (ADR-W009, lint-enforced). *Owner: Core Developer*.
 - **Shared Form Controls (`web/src/components/shared/Form.js`)**: Provides the stable dashboard form primitives reused by the profile editor (`Input` and `FormAlert`) and other application forms. The profile editor owns its explicit label, description, and error associations so this shared component remains backward-compatible. *Owner: Frontend Engineer*.

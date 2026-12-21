@@ -92,5 +92,5 @@ When a customer attempts to secure a court booking, the system coordinates avail
 
 ## 5. Architectural Tradeoffs & Constraints
 
-- **Single-Server Concurrent Refresh Limit**: Concurrent silent refreshes are handled via an in-memory grace period. Scaling out horizontally to multiple VM instances will require migrating this grace period cache to a shared Redis store.
-- **PostgreSQL Session Storage Write Volume**: Reading and rotating session tokens on every API call increases database write IOPS. This will eventually be moved from PostgreSQL tables to Redis caching.
+- **Concurrent Refresh Handling**: The 10-second grace window is derived from persisted token revocation timestamps, successor references and active session state. Multi-instance deployment requires verification of refresh behavior and shared rate limiting.
+- **PostgreSQL Session Storage Write Volume**: Authenticated requests check persisted session state. Refresh rotation writes token history on refresh requests. Optional Redis integration remains deferred pending observed scaling needs.

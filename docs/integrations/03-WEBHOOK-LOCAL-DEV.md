@@ -13,9 +13,9 @@ Razorpay ──signed callback──▶ Hookdeck ──tunnel──▶ localhost
 | Requirement | Details |
 | --- | --- |
 | Node.js | Use the version specified in the server package |
-| Running API | `npm run dev` in `server/` against disposable PostgreSQL, default port 5000 |
+| Running API | Explicitly approved local test API connected to an isolated scratch schema, default port 5000 |
 | Hookdeck CLI | [Installation instructions](https://hookdeck.com/docs/cli#installation) |
-| Razorpay Test Mode | Test API keypair and an independent webhook secret in the ignored `server/.env` |
+| Razorpay Test Mode | Test API keypair and an independent webhook secret in the ignored `server/.env.local` |
 
 ## 1. Install Hookdeck CLI
 

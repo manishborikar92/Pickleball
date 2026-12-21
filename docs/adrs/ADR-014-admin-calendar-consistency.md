@@ -23,4 +23,4 @@ Exact-start uniqueness alone leaves shifted overlaps unprotected. A venue-wide e
 
 ## Consequences
 
-The migration needs `btree_gist` and a preflight for existing overlaps. Calendar mutations serialize within a venue. The transactional read may be briefly delayed when an operator edits the calendar. See the [database operations guide](../operations/03-DATABASE-OPERATIONS.md#admin-booking-calendar-migration).
+The consolidated baseline includes `btree_gist` and both active-booking overlap protections. Calendar mutations serialize within a venue. The transactional read may be briefly delayed when an operator edits the calendar. See the [database migration workflow](../operations/03-DATABASE-OPERATIONS.md#development-and-production-migration-workflows).

@@ -4,18 +4,15 @@
  * lib/actions/review.js — Review mutation action (route-independent, ADR-W009).
  *
  * Validates authoritatively with the shared `reviewSchema` (HI-2), gates on a
- * real session (CR-3), forwards only whitelisted fields, and revalidates the
- * venue's cached reviews list on success (ADR-W004). Failures keep their typed
+ * real session (CR-3) and forwards only whitelisted fields. Failures keep their typed
  * `code`/`status` so the form can branch (conflict → already-reviewed state,
  * unauthorized → sign-in prompt) instead of matching message strings (ME-1).
  */
 
 import { cookies } from "next/headers";
-import { revalidateTag } from "next/cache";
 
 import { apiRequest } from "@/lib/dal/httpClient";
 import { verifySession } from "@/lib/dal/session";
-import { reviewsTag } from "@/lib/dal/reviews";
 import { normalizeReviewResponse } from "@/lib/normalizers";
 import { reviewSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
@@ -54,11 +51,6 @@ export async function submitReview(bookingId, reviewData) {
       refreshToken,
       retryOnUnauthorized: true,
     });
-
-    const venueId = payload.data?.venue_id;
-    if (venueId) {
-      revalidateTag(reviewsTag(venueId), "max");
-    }
 
     return ok(normalizeReviewResponse(payload.data));
   } catch (error) {

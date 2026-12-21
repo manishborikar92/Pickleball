@@ -11,7 +11,7 @@ export const DEFAULT_CUSTOMER_PERMISSIONS = ['view_own_bookings'];
 // Used only to choose a deterministic top-level role for an identity that has
 // assignments at more than one venue. Authorization remains venue-scoped and
 // is always resolved from the database at the requested venue.
-export const ROLE_PRIORITY = [
+const ROLE_PRIORITY = [
   Roles.SUPER_ADMIN,
   Roles.MANAGER,
   Roles.STAFF,

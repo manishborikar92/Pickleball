@@ -78,17 +78,17 @@ export default async function BookPage({ params, searchParams }) {
     "email": venue.email,
     "address": {
       "@type": "PostalAddress",
-      "streetAddress": "Baseline Arena, Plot No. 78, Sanskriti Society, Behind Puma Outlet, Besa–Manish Nagar Road",
-      "addressLocality": "Nagpur",
+      "streetAddress": venue.address,
+      "addressLocality": venue.city,
       "addressRegion": "Maharashtra",
       "postalCode": "440037",
       "addressCountry": "IN",
     },
-    "geo": {
+    ...(venue.location && { "geo": {
       "@type": "GeoCoordinates",
       "latitude": venue.location.lat,
       "longitude": venue.location.lng,
-    },
+    } }),
     "url": `https://baselinearena.in/venues/${slug}/book`,
     "openingHoursSpecification": {
       "@type": "OpeningHoursSpecification",

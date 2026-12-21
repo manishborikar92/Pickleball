@@ -20,13 +20,8 @@
 import { cookies } from "next/headers";
 import { cache } from "react";
 
-import { COOKIE_NAMES, COOKIE_MAX_AGE, CUSTOMER_ROLE } from "@/config/auth.config";
-import {
-  getApiBaseUrl,
-  extractCookieValue,
-  resolveRole,
-  secureCookieOptions,
-} from "@/lib/auth";
+import { COOKIE_NAMES } from "@/config/auth.config";
+import { exchangeRefreshToken, getApiBaseUrl, setRefreshedCookies } from "@/lib/auth";
 import { getSetCookieHeader } from "@/lib/httpHeaders";
 
 /**
@@ -94,41 +89,7 @@ function buildHeaders({ accessToken, refreshToken }) {
  *
  * @returns {Promise<{ accessToken: string, refreshToken: string, refreshTokenRotated: boolean, role: string, adminRole: string, onboarded: boolean } | null>}
  */
-const refreshSession = cache(async function refreshSession(refreshToken) {
-  if (!refreshToken) return null;
-  try {
-    const response = await fetch(`${getApiBaseUrl()}/api/v1/auth/refresh`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: `${COOKIE_NAMES.REFRESH_TOKEN}=${refreshToken}`,
-      },
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-
-    const payload = await response.json();
-    const setCookie = getSetCookieHeader(response.headers);
-    const user = payload.data?.user;
-    const role = resolveRole(user);
-    if (!role) return null;
-
-    const rotatedRefreshToken = extractCookieValue(setCookie, COOKIE_NAMES.REFRESH_TOKEN);
-
-    return {
-      accessToken: payload.data.access_token,
-      // Keep the original credential for this retry when the backend returns
-      // a grace response, but do not persist it as the browser's credential.
-      refreshToken: rotatedRefreshToken || refreshToken,
-      refreshTokenRotated: Boolean(rotatedRefreshToken),
-      role,
-      adminRole: role !== CUSTOMER_ROLE ? role : "",
-      onboarded: Boolean(user?.onboarding_complete),
-    };
-  } catch {
-    return null;
-  }
-});
+const refreshSession = cache(exchangeRefreshToken);
 
 /**
  * Best-effort persistence of refreshed tokens to cookies. Works in Server Action
@@ -137,21 +98,7 @@ const refreshSession = cache(async function refreshSession(refreshToken) {
 async function persistRefreshedTokens(tokens) {
   try {
     const store = await cookies();
-    store.set(COOKIE_NAMES.ACCESS_TOKEN, tokens.accessToken, secureCookieOptions(COOKIE_MAX_AGE.ACCESS_TOKEN));
-    if (tokens.refreshTokenRotated) {
-      store.set(COOKIE_NAMES.REFRESH_TOKEN, tokens.refreshToken, secureCookieOptions(COOKIE_MAX_AGE.REFRESH_TOKEN));
-    }
-    if (tokens.role) {
-      store.set(COOKIE_NAMES.AUTH_ROLE, tokens.role, secureCookieOptions(COOKIE_MAX_AGE.SESSION));
-    } else {
-      store.delete({ name: COOKIE_NAMES.AUTH_ROLE, path: "/" });
-    }
-    if (tokens.adminRole) {
-      store.set(COOKIE_NAMES.ADMIN_ROLE, tokens.adminRole, secureCookieOptions(COOKIE_MAX_AGE.SESSION, { sameSite: "strict" }));
-    } else {
-      store.delete({ name: COOKIE_NAMES.ADMIN_ROLE, path: "/" });
-    }
-    store.set(COOKIE_NAMES.USER_ONBOARDED, String(tokens.onboarded), secureCookieOptions(COOKIE_MAX_AGE.SESSION));
+    setRefreshedCookies(store, tokens);
   } catch {
     // RSC render context — cookies are read-only here. The retry below still
     // uses the fresh token in-memory; the proxy persists on the next request.

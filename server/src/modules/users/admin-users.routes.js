@@ -11,10 +11,10 @@ import { myBookingsQuerySchema } from './users.validators.js';
 const venue = Joi.object({ venueId: uuid.required() });
 const item = venue.keys({ id: uuid.required() });
 const phone = Joi.string().trim().max(25).pattern(/^[+\d\s()-]+$/).custom((value, helpers) => normalizeIndianPhone(value) || helpers.error('any.invalid')).required();
-export const searchQuery = Joi.object({ phone }).required();
-export const creditBody = Joi.object({ amount: Joi.number().min(0.01).max(99999999.99).custom((value, helpers) => Math.round(value * 100) / 100 === value ? value : helpers.error('number.precision', { limit: 2 })).required(), reason: Joi.string().trim().min(1).max(500).required(), booking_id: uuid }).required().prefs({ stripUnknown: false });
-export const phoneChallengeBody = Joi.object({ phone }).required().prefs({ stripUnknown: false });
-export const phoneUpdateBody = phoneChallengeBody.keys({ challenge_id: uuid.required(), otp: Joi.string().pattern(/^\d{6}$/).required() });
+const searchQuery = Joi.object({ phone }).required();
+const creditBody = Joi.object({ amount: Joi.number().min(0.01).max(99999999.99).custom((value, helpers) => Math.round(value * 100) / 100 === value ? value : helpers.error('number.precision', { limit: 2 })).required(), reason: Joi.string().trim().min(1).max(500).required(), booking_id: uuid }).required().prefs({ stripUnknown: false });
+const phoneChallengeBody = Joi.object({ phone }).required().prefs({ stripUnknown: false });
+const phoneUpdateBody = phoneChallengeBody.keys({ challenge_id: uuid.required(), otp: Joi.string().pattern(/^\d{6}$/).required() });
 
 export function createAdminUsersRouter({ service, authMiddleware = authenticate() }) {
   const router = Router({ mergeParams: true });

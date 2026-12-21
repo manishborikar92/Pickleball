@@ -3,7 +3,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 
 const PHONE_REGEX = /^[6-9]\d{9}$/;
-const REFRESH_COOKIE_NAME = 'pb_refresh_token';
+export const REFRESH_COOKIE_NAME = 'pb_refresh_token';
 
 export const normalizeIndianPhone = (input) => {
   const digits = String(input || '').replace(/\D/g, '');
@@ -74,10 +74,6 @@ export const createRefreshToken = ({
     hash: hashRefreshToken(raw),
   };
 };
-
-export const getRefreshCookieName = (config = {}) => (
-  config?.auth?.refreshCookieName || REFRESH_COOKIE_NAME
-);
 
 export const createRefreshCookieOptions = ({
   apiPrefix = '/api/v1',

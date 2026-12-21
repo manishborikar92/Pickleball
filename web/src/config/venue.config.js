@@ -5,16 +5,11 @@
  */
 
 export const VENUE = {
-  id: "venue-besa",
   slug: "besa-nagpur",
   name: "Besa, Nagpur",
   brandName: "Baseline Arena",
   address: "Baseline Arena, Plot No. 78, Sanskriti Society, Behind Puma Outlet, Besa-Manish Nagar Road, Nagpur",
   city: "Nagpur",
-  timezone: "Asia/Kolkata",
-  currency: "INR",
-  rolloverTime: "08:00",
-  advanceBookingDays: 7,
   phone: "+91 99704 09410",
   secondaryPhone: "+91 90960 30362",
   email: "support@baselinearena.in",

@@ -14,7 +14,7 @@ Separate the authentication (AuthN) and authorization (AuthZ) domains conceptual
 1.  **Authentication**: Handled via token signature verification, database session validation, and completing user profile onboarding. These act as runtime gating mechanisms.
 2.  **Authorization**: Evaluated through specific database capability queries (`VenueUserRole` and `RolePermission` tables) resolving user permissions contextually.
 
-The runtime `hasPermission` methods are kept clean, while deprecated middleware guards like `authorize` and `requirePermissions` are deleted.
+The authorization service exposes `hasPermission` for contextual capability lookups. Venue-guarded routes use `requireVenuePermission` together with authentication.
 
 ## Alternatives Considered
 

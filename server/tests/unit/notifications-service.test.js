@@ -52,6 +52,30 @@ const makeTransport = ({ deliveries = [], throwOn = null } = {}) => ({
   },
 });
 
+test('dispatch log presents the same recipient contract for booking and wallet notifications and redacts mismatched sources', async () => {
+  const recipient = { id: 'u1', name: 'Player', phone: '+919876543210' };
+  const common = { venueId: 'v1', userId: 'u1', user: recipient, status: 'sent' };
+  const repository = {
+    async findLog() {
+      return { total: 3, rows: [
+        { ...common, id: 'n1', bookingId: 'b1', booking: { id: 'b1', venueId: 'v1', userId: 'u1' } },
+        { ...common, id: 'n2', walletTransactionId: 'w1', walletTransaction: { issuanceVenueId: 'v1', userId: 'u1' } },
+        { ...common, id: 'n3', bookingId: 'b2', booking: { id: 'b2', venueId: 'other', userId: 'u1' } },
+      ] };
+    },
+    async statusCounts() { return { sent: 3 }; },
+  };
+  const service = createNotificationsService({ repository, transport: makeTransport(), config: baseConfig });
+  const { data } = await service.getNotificationLog({ venueId: 'v1' });
+  assert.deepEqual(data[0].user, recipient);
+  assert.equal(data[0].booking_id, 'b1');
+  assert.equal(data[0].booking.user, undefined);
+  assert.deepEqual(data[1].user, recipient);
+  assert.equal(data[1].wallet_transaction_id, 'w1');
+  assert.equal(data[2].user, null);
+  assert.equal(data[2].booking_id, null);
+});
+
 test('sends a reminder for an upcoming (confirmed) booking and marks it sent', async () => {
   const rows = [claimedRow({ id: 'n1', type: NotificationType.REMINDER_T24, bookingStatus: 'confirmed' })];
   const repository = makeRepository({ rows });

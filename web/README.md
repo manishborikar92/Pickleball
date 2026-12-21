@@ -28,11 +28,7 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 - **Session check**: Server layouts/pages call `verifySession()` (memoized via React `cache()`), which reads cookies and calls `/api/v1/users/me`
 - **Admin password changes and users**: Restricted sessions use `/admin/change-password` and API-authoritative force status. `/admin/users` provides the venue account directory, invitations, lifecycle controls, customer history, credits and phone changes. Permissions are resolved by the backend, and login shows the actual lockout expiry in IST.
 
-The Playwright admin lifecycle, booking operations and pricing tests run against `npm run build` output on localhost. For the test build, set `API_BASE_URL` and `NEXT_PUBLIC_API_BASE_URL` to `http://127.0.0.1:5501`. Apply server migrations and run the seed in a disposable PostgreSQL database whose name ends in `_lifecycle` or `_test`. Point `LIFECYCLE_TEST_DATABASE_URL` at that loopback database, install Chromium with `npx playwright install chromium`, and run `npm run test:e2e`. The test API uses an in-memory email transport. Browser workflows run serially because they share venue fixtures and authentication quotas. Use `npm run test:e2e -- e2e/admin-pricing.spec.js` to verify rule priority, coupon management, walk-in pricing, and customer coupon feedback and checkout.
-- **No client-side auth context**: Session passed as props from server components
-- **Customer OTP**: `useCustomerOtp()` coordinates the shared login and checkout authentication forms with validated Server Actions, server-authoritative resend cooldown and masked phone. Dedicated onboarding collects the customer's name. Run `npm run test:e2e -- e2e/customer-auth.spec.js --workers=1` against the same disposable test database for the dedicated login and checkout workflows.
-- **Court management**: `npm run test:e2e -- e2e/admin-courts.spec.js --workers=1` exercises editing, conflict recovery, role restrictions, availability and daily exception filtering with pagination against the same test database.
-- **Token refresh**: Proactive in `proxy.js` — an expired access token is refreshed at the edge before the render runs (it forwards the new cookies to the render and sets them on the browser response). As a fallback for client-invoked Server Actions, an expired token is also refreshed on a 401 inside the transport (`lib/dal/httpClient.js`).
+The Playwright admin lifecycle, booking operations and pricing tests run against a built frontend on loopback. Build with `API_BASE_URL=http://127.0.0.1:5501`. Supply the approved restricted scratch-schema connection via `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` to the test process. The scratch schema must contain the verified baseline and synthetic seed, with no access to application tables in `public`. Install Chromium with `npx playwright install chromium` and run `npm run test:e2e`. Set `ADMIN_DESKTOP_AUDIT=1` in the test process to include the full desktop authorization audit. The test API uses an in-memory email transport. Browser workflows run serially because they share venue fixtures and authentication quotas. Use `npm run test:e2e -- e2e/admin-pricing.spec.js` for the pricing and customer checkout workflows.
 
 ### Data & Dependency Direction
 The dependency direction is strictly one-way: `app/` (routing/composition) → inner reusable
@@ -74,10 +70,13 @@ For the full platform, follow the [root quick start](../README.md#4-local-develo
    cd web/
    npm ci
    ```
-2. Copy environment keys:
-   ```bash
-   cp .env.example .env.local
-   ```
+2. Copy `.env.example` to `.env.local` if it is absent, or run `npm run env:init` from the repository root to preserve existing local files.
+
+#### Environment configuration
+
+Next.js resolves environment values in this order: injected process variables, `.env.<NODE_ENV>.local`, `.env.local` (skipped in test mode), `.env.<NODE_ENV>`, then `.env`. This project uses the ignored `web/.env.local` for local development and local production build verification. The checked-in `.env.example` documents the supported variables. [Next.js environment resolution](https://nextjs.org/docs/app/guides/environment-variables#environment-variable-load-order).
+
+For deployed staging and production, supply the environment through the deployment platform and use `NODE_ENV=production` for Next.js. Set `API_BASE_URL` for the server-side API connection during build and runtime. Provide `NEXT_PUBLIC_MAPTILER_KEY` at build time because Next.js exposes it in the browser bundle. Backend secrets belong in the separate API service environment.
 
 ### 3.2 Running Development Server
 Start the dev server (runs on `http://localhost:3000`):
@@ -103,6 +102,7 @@ npm run start
   ```bash
   npm run test
   ```
+  Pass Node test flags with `--`, for example `npm test -- --test-name-pattern=normalize`. The shared test launcher discovers the test files and places the flags before those paths.
 - **Lint** (ESLint, incl. the `@/app/*` module-boundary rule — ADR-W009):
   ```bash
   npm run lint

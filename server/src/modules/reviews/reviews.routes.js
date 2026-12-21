@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { authenticate, requireAdminSession } from '../../middleware/authenticate.middleware.js';
 import { requireOnboarding } from '../../middleware/require-onboarding.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { createReviewsController } from './reviews.controller.js';
 import {
   createReviewSchema,
@@ -53,7 +54,7 @@ export const createReviewsRouter = ({
     '/moderation',
     authMiddleware,
     requireVenuePermission({
-      permission: 'manage_bookings',
+      permission: Permissions.MANAGE_BOOKINGS,
       venueResolver: (req) => req.query.venue_id,
     }),
     validate(moderationReviewsQuerySchema, 'query'),

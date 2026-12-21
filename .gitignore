@@ -10,9 +10,9 @@ logs/
 # Env Files
 .env*
 !.env.example
+!/server/.env.test
 
 # Server-specific Ignores
-/server/src/generated/
 
 # Web-specific Ignores
 /web/.pnp

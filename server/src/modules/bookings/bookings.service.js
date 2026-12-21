@@ -178,7 +178,7 @@ export const createBookingsService = ({
       tx, coupon: context.coupon, venueId: input.venue_id, userId, phone, now,
     });
     const quote = pricingService.buildQuote({
-      courts: kind === 'admin_block' ? selection.courts.map(({ id, name }) => ({ id, name })) : selection.courts,
+      courts: kind === 'admin_block' ? selection.courts.map(({ id, name }) => ({ id, name, basePrice: { amount: 0 } })) : selection.courts,
       slotDate: input.slot_date,
       slotStartTimes: selection.slotStartTimes,
       slotDurationMins: selection.slotDurationMins,

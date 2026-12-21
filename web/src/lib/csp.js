@@ -22,8 +22,10 @@
  * allowlist below, which blocks XSS exfiltration regardless of inline execution.
  */
 
+import { getApiBaseUrl } from "./auth.js";
+
 /** Third-party origins the app legitimately talks to. */
-export const MAPTILER_ORIGIN = "https://api.maptiler.com";
+const MAPTILER_ORIGIN = "https://api.maptiler.com";
 const RAZORPAY_CHECKOUT_ORIGIN = "https://checkout.razorpay.com";
 const RAZORPAY_API_ORIGIN = "https://api.razorpay.com";
 
@@ -31,11 +33,8 @@ const RAZORPAY_API_ORIGIN = "https://api.razorpay.com";
  * Resolves the backend API origin (scheme + host) for the `connect-src` allowlist.
  * @returns {string}
  */
-export function getApiOrigin() {
-  const raw =
-    process.env.NEXT_PUBLIC_API_BASE_URL ||
-    process.env.API_BASE_URL ||
-    "http://localhost:5000";
+function getApiOrigin() {
+  const raw = getApiBaseUrl();
   try {
     return new URL(raw).origin;
   } catch {

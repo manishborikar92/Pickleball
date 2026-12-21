@@ -1,13 +1,22 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
 
 import config from '../config/env.js';
 import logger from '../utils/logger.js';
+import { ScratchClient, scratchDatabaseOptions } from './scratch-database.js';
 
 let prismaInstance;
 
 export const getPrisma = () => {
   if (prismaInstance) {
+    return prismaInstance;
+  }
+
+  if (config.isTest || process.env.NODE_TEST_CONTEXT) {
+    const { schema, ...connection } = scratchDatabaseOptions();
+    const pool = new pg.Pool({ ...connection, Client: ScratchClient });
+    prismaInstance = new PrismaClient({ adapter: new PrismaPg(pool, { schema, disposeExternalPool: true }) });
     return prismaInstance;
   }
 

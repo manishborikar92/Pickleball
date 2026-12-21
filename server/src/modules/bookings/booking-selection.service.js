@@ -55,6 +55,7 @@ export const createBookingSelectionService = ({ clock = () => new Date() } = {})
     });
 
     const reference = ranges[0];
+    const slotDurationMins = timeToMinutes(reference[0]?.end_time) - timeToMinutes(reference[0]?.start_time);
     for (const [courtIndex, range] of ranges.entries()) {
       for (const [index, slot] of range.entries()) {
         const previous = range[index - 1];
@@ -69,13 +70,17 @@ export const createBookingSelectionService = ({ clock = () => new Date() } = {})
         if (slot.end_time !== reference[index].end_time) {
           throw new BadRequestError('Select matching slot times across all courts', { code: 'INCOMPATIBLE_SLOT_GRIDS' });
         }
+        if (![30, 60, 90, 120].includes(slotDurationMins)
+          || timeToMinutes(slot.end_time) - timeToMinutes(slot.start_time) !== slotDurationMins) {
+          throw new BadRequestError('Select matching slot times across all courts', { code: 'INCOMPATIBLE_SLOT_GRIDS' });
+        }
       }
     }
 
     return {
       courts: selectedCourts,
       slotStartTimes,
-      slotDurationMins: timeToMinutes(reference[0].end_time) - timeToMinutes(reference[0].start_time),
+      slotDurationMins,
     };
   },
 });

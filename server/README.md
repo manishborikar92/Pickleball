@@ -35,28 +35,42 @@ For the full platform, follow the [root quick start](../README.md#4-local-develo
    cd server/
    npm ci
    ```
-2. Create environment file:
-   ```bash
-   cp .env.example .env
-   ```
-   *Configure the `DATABASE_URL` with your local PostgreSQL credentials.*
+2. Copy `.env.example` to `.env.local` if the destination is absent, or run `npm run env:init` from the repository root to initialize missing local files safely. If an older private `server/.env` exists, rename it to `server/.env.local` only if the destination is absent. Configure `DATABASE_URL` with the existing local PostgreSQL credentials.
+
+#### Environment configuration
+
+| Mode | Source |
+| --- | --- |
+| Development or unset `NODE_ENV` | Injected process variables first, then `server/.env.local` for missing values |
+| Test | Explicit `server/.env.test`, optional restricted `server/.env.scratch`, and test-process variables |
+| Staging | Deployment-injected variables with backend `NODE_ENV=staging` |
+| Production | Deployment-injected variables with backend `NODE_ENV=production` |
+
+The API and Prisma use the same [local environment loader](src/config/load-environment.js). The local file is resolved relative to the server package, so startup, maintenance tools and Prisma commands use the same configuration regardless of the invoking directory. Existing process variables, including intentionally empty ones, take precedence. Local file loading is disabled in test, staging and production modes. Backend Node test processes require `NODE_ENV=test` and fail if an inherited mode conflicts. Keep `NODE_ENV=development` in the local file and select deployed modes through the process environment before starting the API or running Prisma commands.
+
+Keep real local credentials in the ignored `server/.env.local`. Use `.env.example` as the versioned configuration reference. `.env.test` contains synthetic test settings, and `.env.scratch` is optional, private and restricted to database-backed test processes. Store production and staging credentials separately in the deployment platform's secret store. Set `DATABASE_URL` on migration jobs as well as the deployed API. Client generation and schema validation can run without database credentials.
 
 ### 3.2 Initialize Database
-1. Run Prisma migrations:
-   ```bash
-   npm run prisma:migrate
-   ```
-   *Note: Do NOT use `npx prisma db push` as it will drop custom PostgreSQL partial indexes (such as the double-booking concurrency index).*
-2. Seed the database with base venues, courts, roles, and pricing variables:
-   ```bash
-   npm run prisma:seed
-   ```
 
-For the initial super admin, provide `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` through the environment before seeding. Subsequent application users are invited by an authorized venue super admin.
-3. Generate the Prisma client build:
-   ```bash
-   npm run prisma:generate
-   ```
+The verified baseline has been applied to the existing `pickleball_razorpay_dev` database. Use the following commands when initializing an explicitly configured empty application schema. For routine updates to an initialized development database, run `prisma:deploy` and `prisma:generate`.
+
+```bash
+npm run prisma:deploy
+npm run prisma:generate
+npm run prisma:seed
+```
+
+On an empty application schema the seed requires the designated private `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD`, and creates launch configuration and the first super-admin in one transaction. When application records already exist, it validates and reports differences without application data writes. Subsequent administrators are invited using the normal authorized workflow.
+
+For future changes to the Prisma schema, run the development-only command from `server/`:
+
+```bash
+npm run prisma:migrate -- --name add_feature --create-only
+```
+
+This drafts the next migration. Prisma requires a shadow database even with `--create-only`, so use the command only when shadow database use is permitted. Review the generated SQL, then apply the migration with `npm run prisma:deploy` and regenerate Prisma Client with `npm run prisma:generate`. Keep `prisma:deploy` as the migration command for staging and production releases. Its root equivalent is `npm run db:deploy`.
+
+See the [database migration workflows](../docs/operations/03-DATABASE-OPERATIONS.md#development-and-production-migration-workflows) for details.
 
 ### 3.3 Running Development Server
 Start the Express server on port `5000`:
@@ -76,25 +90,31 @@ To run all unit and integration tests:
 npm run test
 ```
 
-The full suite includes PostgreSQL-backed tests. Set `DATABASE_URL` to a disposable loopback database with a name ending in `_test`, apply `npm run prisma:deploy`, generate the client, and run `npm run prisma:seed` to initialize roles and permissions. Set `ADMIN_AUTH_EMAIL_MODE=disabled` for this test process if local email configuration enables Resend.
+`npm run test:pure` runs unit tests and HTTP route tests with injected dependencies. `npm run test:database` runs the isolated PostgreSQL suites serially; it requires the approved restricted connection and scratch schema. The optional ignored `.env.scratch` file can provide `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` only for these test processes.
+
+Use `npm run test:unit` or `npm run test:integration` for one database-independent suite. The shared test launcher discovers the selected `.test.js` files and forwards Node test options before the file paths on all supported Node versions. For example, `npm run test:pure -- --test-name-pattern=pricing` filters by test name. The full and database suites enforce serial execution.
+
+The full suite includes PostgreSQL-backed tests. Use the existing development database `pickleball_razorpay_dev` with a separately authorized scratch schema and a verified restricted login (`pickleball_user` or an explicitly authorized temporary role matching `pickleball_<scratch-schema>`). Set `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` explicitly in the test process. A verified scratch connection checks the database, schema, login, search path and absence of access to application tables in `public` on every connection. Apply the verified baseline and synthetic initialization only in the scratch schema before running mutations. The test entry points load `.env.test` explicitly, and the backend loader skips `.env.local` in test processes. Admin email and notifications use test/dry-run transports.
 
 Customer OTP tests cover the 30-second send cooldown, retry metadata, latest-code verification, concurrent sends and consumption on PostgreSQL, and linked admin identity isolation. The generated Auth Postman collection validates resend timing and the customer scope on verification. Test mode uses the configured deterministic OTP without live WhatsApp delivery.
 
-Admin operations tests cover calendar changes, date/court exception filters, venue authorization, competing interval reservations, cash and outbox atomicity, and the legacy migration preflight. `admin-courts.test.js` also verifies court metadata, revision conflicts, booking and payment races, and seed preservation. Use the generated Admin Operations Postman collection with a test admin session, venue and court IDs, venue-local date, and a fresh UUID for each new reservation. Set `courtUpdatedAt` from the selected court's `updated_at` before PATCH and refresh it after updates. Enable the optional query parameters in the daily exception list request to test court, date and pagination filters.
+Admin operations tests cover calendar changes, date/court exception filters, venue authorization, competing interval reservations, cash and outbox atomicity, and direct current database integrity constraints. `admin-courts.test.js` also verifies court metadata, revision conflicts, booking and payment races, and seed preservation. Use the generated Admin Operations Postman collection with a test admin session, venue and court IDs, venue-local date, and a fresh UUID for each new reservation. Set `courtUpdatedAt` from the selected court's `updated_at` before PATCH and refresh it after updates. Enable the optional query parameters in the daily exception list request to test court, date and pagination filters.
 
-Pricing tests use the same disposable database. `admin-pricing.test.js` covers venue access, coupon and rule CRUD, and CLI parity. `coupon-redemption.test.js` checks wallet, cash and Razorpay confirmation, including racing confirmations and rollback. `coupon-redemption-migration.test.js` verifies a populated upgrade. In Postman, set `couponId` or `pricingRuleId` from the create response before exercising PATCH. Add the next eligible `coupon_code` to the booking or walk-in example to exercise redemption. Use the discounted walk-in quote as `amount_paid`.
+Pricing tests use the same verified scratch schema. `admin-pricing.test.js` covers venue access, coupon and rule CRUD, and CLI parity. `coupon-redemption.test.js` checks wallet, cash and Razorpay confirmation, including racing confirmations and rollback. `coupon-redemption-constraints.test.js` verifies current redemption uniqueness and terminal rejection constraints. In Postman, set `couponId` or `pricingRuleId` from the create response before exercising PATCH. Add the next eligible `coupon_code` to the booking or walk-in example to exercise redemption. Use the discounted walk-in quote as `amount_paid`.
 
 ### 4.2 Coverage
-To run tests with code coverage metrics:
+To run database-independent tests with code coverage metrics:
 ```bash
-npm run test:coverage
+npm run test:pure -- --experimental-test-coverage
 ```
+
+With the authorized scratch schema available, use `npm test -- --experimental-test-coverage` to include the PostgreSQL suite.
 
 ---
 
 ## 5. Operational Scripts
 
-Standalone maintenance and provisioning utilities live in `server/scripts/` and are run directly with Node (they load `.env` via the shared config, so run them from the `server/` directory).
+Standalone maintenance and provisioning utilities live in `server/scripts/` and are run directly with Node from the `server/` directory. They use the shared backend environment configuration. Run `node scripts/generate-token-secrets.mjs --check` to verify the effective JWT and admin-outbox secret settings without displaying their values.
 
 ### 5.1 Create a Promo Code
 Provisions one coupon through the same creation service used by the venue pricing API. Codes are normalized to uppercase and must be unique. Duplicates and unknown venues are rejected with a clear message and a non-zero exit code. Omit `--venue` for a platform-wide coupon. Usage limits apply on booking confirmation.

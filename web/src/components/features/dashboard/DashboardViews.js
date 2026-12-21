@@ -30,7 +30,7 @@ const BOOKING_COLUMNS = [
     ),
   },
   {
-    key: "date",
+    key: "slotDate",
     label: "Reservation Date",
     sortable: true,
     render: (val, row) => <DateTime date={val} time={row.time} />,
@@ -43,7 +43,7 @@ const BOOKING_COLUMNS = [
     render: (val) => <StatusBadge value={val} />,
   },
   {
-    key: "amount",
+    key: "totalAmount",
     label: "Paid",
     sortable: true,
     render: (val) => <Currency value={val} />,
@@ -277,7 +277,7 @@ function MobileBookingCard(row) {
           {row.courtNames?.join(", ") || "Court"} <span className="text-muted/65 font-normal mx-1">&mdash;</span> {row.venueName}
         </p>
         <div className="mt-1">
-          <DateTime date={row.date} time={row.time} />
+          <DateTime date={row.slotDate} time={row.time} />
         </div>
         {row.pendingRewardId && (
           <div className="mt-2">
@@ -289,7 +289,7 @@ function MobileBookingCard(row) {
       <div className="flex items-center justify-between border-t border-line/40 pt-2.5">
         <div className="flex items-center gap-2">
           <StatusBadge value={row.status} />
-          <Currency value={row.amount} />
+          <Currency value={row.totalAmount} />
         </div>
         
         <div className="flex items-center justify-start gap-2">

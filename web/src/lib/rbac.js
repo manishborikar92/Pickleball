@@ -1,32 +1,3 @@
-import { CUSTOMER_ROLE } from "../config/auth.config.js";
-
-export const roles = {
-  super_admin: {
-    label: "Super Admin",
-    inherits: ["manager"],
-    permissions: ["manage_courts", "manage_venues"],
-  },
-  manager: {
-    label: "Manager",
-    inherits: ["staff"],
-    permissions: [
-      "edit_pricing",
-      "edit_schedule",
-      "issue_credits",
-    ],
-  },
-  staff: {
-    label: "Staff",
-    inherits: [CUSTOMER_ROLE],
-    permissions: ["manage_bookings", "walk_in_entry"],
-  },
-  [CUSTOMER_ROLE]: {
-    label: "Customer",
-    inherits: [],
-    permissions: ["view_own_bookings"],
-  },
-};
-
 export const routeAccess = {
   // Group roots — carry the baseline permission for the area so the redirect
   // stubs (/dashboard → /dashboard/overview, /admin → /admin/overview) resolve.
@@ -54,7 +25,7 @@ export const routeAccess = {
  * is NOT explicitly mapped in `routeAccess` is denied (fail-closed), so a
  * missing table entry can never silently grant access.
  */
-export const PROTECTED_PREFIXES = ["/admin", "/dashboard"];
+const PROTECTED_PREFIXES = ["/admin", "/dashboard"];
 
 function isProtectedPath(pathname) {
   return PROTECTED_PREFIXES.some(
@@ -62,27 +33,7 @@ function isProtectedPath(pathname) {
   );
 }
 
-const collectPermissions = (roleName, visited = new Set()) => {
-  const role = roles[roleName];
-  if (!role || visited.has(roleName)) return [];
-  visited.add(roleName);
-
-  const inherited = role.inherits.flatMap((parent) =>
-    collectPermissions(parent, visited),
-  );
-
-  return [...new Set([...inherited, ...role.permissions])];
-};
-
-export function getRolePermissions(roleName = CUSTOMER_ROLE) {
-  return collectPermissions(roleName);
-}
-
-export function hasPermission(roleName, permission) {
-  return getRolePermissions(roleName).includes(permission);
-}
-
-export function getRouteAccess(pathname) {
+function getRouteAccess(pathname) {
   return routeAccess[pathname] || null;
 }
 
@@ -94,7 +45,7 @@ export function canAccessAdminPage(pathname, permissions = []) {
     || (pathname === "/admin/bookings" && permissions.includes("walk_in_entry"));
 }
 
-export function canAccessRoute(pathname, roleName) {
+export function canAccessRoute(pathname, permissions = []) {
   const access = getRouteAccess(pathname);
   if (!access) {
     // Fail-closed: an unmapped route under a protected prefix is denied (CR-1).
@@ -102,6 +53,7 @@ export function canAccessRoute(pathname, roleName) {
     return !isProtectedPath(pathname);
   }
   if (!access.auth) return true;
-  if (!roleName) return false;
-  return hasPermission(roleName, access.permission);
+  if (!Array.isArray(permissions)) return false;
+  if (pathname.startsWith("/admin")) return canAccessAdminPage(pathname, permissions);
+  return permissions.includes(access.permission);
 }

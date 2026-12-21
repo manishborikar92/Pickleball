@@ -87,17 +87,19 @@ This platform solves these friction points through:
    npm run setup
    ```
 
-   This installs the root, server and web dependencies using their respective lockfiles and creates `server/.env` and `web/.env.local` from their templates if absent. Existing environment files are preserved. Run `npm run env:init` separately to create missing files without reinstalling.
-2. Configure `server/.env` with a local `DATABASE_URL`, a unique JWT secret, and Razorpay Test Mode credentials (see the [Test Mode setup](docs/integrations/04-RAZORPAY-TEST-SETUP.md)). Keep OTP in sandbox mode, notification dispatch in dry-run mode and admin email disabled until you configure their existing providers. In `web/.env.local`, keep the local API URL and configure MapTiler if needed.
+   This installs the root, server and web dependencies using their respective lockfiles and creates `server/.env.local` and `web/.env.local` from their templates if absent. Existing environment files are preserved. Run `npm run env:init` separately to create missing files without reinstalling. If updating an older checkout, rename the existing private `server/.env` to `server/.env.local` before running setup, provided the destination does not already exist.
+
+   On npm versions that require explicit dependency install-script approvals, the package manifests allow the locked Prisma and native-module setup hooks by version. Review the applicable approvals when updating those dependency versions. The Scarf install analytics hook is denied.
+2. Configure `server/.env.local` with a local `DATABASE_URL`, a unique JWT secret, and Razorpay Test Mode credentials (see the [Test Mode setup](docs/integrations/04-RAZORPAY-TEST-SETUP.md)). Keep OTP in sandbox mode, notification dispatch in dry-run mode and admin email disabled until you configure their existing providers. In `web/.env.local`, keep the local API URL and configure MapTiler if needed.
 3. Initialize your local development database explicitly:
 
    ```bash
    npm run db:generate
-   npm run db:migrate
+   npm run db:deploy
    npm run db:seed
    ```
 
-   Optional initial admin credentials are documented in [server/README.md](server/README.md#32-initialize-database). The setup script performs no migrations or seeding.
+   Required designated first-admin credentials are documented in [server/README.md](server/README.md#32-initialize-database). The setup script performs no migrations or seeding.
 4. Start both applications:
 
    ```bash
@@ -106,21 +108,28 @@ This platform solves these friction points through:
 
    Open the frontend at [http://localhost:3000](http://localhost:3000). The API runs at [http://localhost:5000](http://localhost:5000) by default. The root combined commands use port 3000 for web and the API's configured `PORT`; both processes share the terminal, and Ctrl+C stops them.
 
+Both local files are Git-ignored. Local environment initialization creates them only when `NODE_ENV` is unset or `development`. The backend and Prisma load `server/.env.local` under those same mode rules, and injected process variables take precedence. Backend tests explicitly use synthetic test configuration. Staging and production deployments supply environment variables through the platform or secret manager, including an explicit backend `NODE_ENV=staging` or `NODE_ENV=production` for the API and migration jobs. Next.js uses its native environment resolution and `NODE_ENV=production` for deployed staging and production builds. See the [backend environment rules](server/README.md#environment-configuration) and [frontend environment rules](web/README.md#environment-configuration).
+
 ### 4.3 Root commands
 
 | Command | Purpose |
 |---|---|
 | `npm run dev:server` / `npm run dev:web` | Run a single development process |
-| `npm run db:deploy` | Apply committed migrations to the explicitly configured database |
+| `npm run db:migrate` | Create and apply migrations during local development (requires a shadow database) |
+| `npm run db:deploy` | Apply reviewed, committed migrations in local development, staging and production |
 | `npm run lint` | Lint both packages |
 | `npm test` | Run server tests, then frontend tests |
 | `npm run test:server` / `npm run test:web` | Run one test suite |
 | `npm run build` | Generate Prisma client and compile the Next.js production build |
 | `npm start` | Start both built/configured applications locally |
-| `npm run test:e2e` | Run Playwright workflows with a test database and prepared frontend build |
+| `npm run test:e2e` | Run Playwright workflows with an approved isolated scratch schema and prepared frontend build |
 | `npm run postman:generate` | Regenerate API collections |
 
-For backend tests, point `DATABASE_URL` at a disposable loopback PostgreSQL database ending in `_test`, apply `npm run db:deploy` and seed it. Disable live admin email for tests. For browser tests, build with `API_BASE_URL` and `NEXT_PUBLIC_API_BASE_URL` set to `http://127.0.0.1:5501`, set `LIFECYCLE_TEST_DATABASE_URL` to the disposable database, and install Chromium using `npm --prefix web exec -- playwright install chromium`. See the [backend](server/README.md#4-testing-instructions) and [frontend](web/README.md) guides for fixture details. The application packages retain independent lockfiles, environment files and deployment commands.
+When changing `server/prisma/schema.prisma`, use `npm run db:migrate -- --name add_feature --create-only` to draft a migration once shadow database use is permitted in the development environment. Review the SQL before applying it with `npm run db:deploy`, then run `npm run db:generate` to update Prisma Client. Use `db:deploy` in production release pipelines. See the [migration workflow](docs/operations/03-DATABASE-OPERATIONS.md#development-and-production-migration-workflows) for shadow database requirements and SQL review guidance.
+
+Use `--` before options for an underlying command, for example `npm run test:web -- --test-name-pattern=normalize` or `npm run lint:server -- --max-warnings=0`. The combined `test` and `lint` workflows forward options to both packages in sequence. Options to `npm run setup` apply to each `npm ci` step; run `npm ci` in an individual package for location-specific options. Options to `npm run build` apply to the Next.js build after Prisma Client generation. Use `dev:server` for Nodemon options and `dev:web` or `start:web` for Next.js options. Configure the API through environment variables such as `PORT`. API startup, database seeding, Postman generation and local environment initialization accept `--help` for usage and otherwise require no command-line options.
+
+Database-backed tests require the current development database and a verified scratch schema with a restricted login. The default application connection must never be used by mutation fixtures. Set the separately provided `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` for the test process only. The browser test build uses `API_BASE_URL=http://127.0.0.1:5501`. See the [backend](server/README.md#4-testing-instructions), [frontend](web/README.md), and [database operations guide](docs/operations/03-DATABASE-OPERATIONS.md) for the required isolation proof. The application packages retain independent lockfiles, environment files and deployment commands.
 
 ---
 

@@ -17,7 +17,6 @@ const courts = [
 ];
 
 const availability = {
-  slot_duration_mins: 60,
   courts: courts.map((court) => ({
     court_id: court.id,
     slots: [
@@ -27,6 +26,22 @@ const availability = {
     ],
   })),
 };
+
+test('selection validates actual grid widths across courts before pricing', () => {
+  const service = createBookingSelectionService({ clock: () => new Date('2026-06-17T03:00:00.000Z') });
+  const select = (grids, starts) => service.validateSelection({ venue, courts,
+    availability: { courts: grids.map((grid, index) => ({ court_id: courts[index].id, slots: grid.map(([start_time, end_time]) => ({ start_time, end_time, status: 'available' })) })) },
+    input: { court_ids: grids.map((_, index) => courts[index].id), slot_date: '2026-06-18', slot_start_times: starts },
+  });
+  for (const [end, duration] of [['09:30', 30], ['10:00', 60], ['10:30', 90], ['11:00', 120]]) {
+    assert.equal(select([[['09:00', end]]], ['09:00']).slotDurationMins, duration);
+  }
+  const grid = [['09:00', '09:30'], ['09:30', '10:00']];
+  assert.equal(select([grid, grid], ['09:00', '09:30']).slotDurationMins, 30);
+  assert.throws(() => select([[['09:00', '09:30'], ['09:30', '10:30']]], ['09:00', '09:30']), (e) => e.details.code === 'INCOMPATIBLE_SLOT_GRIDS');
+  assert.throws(() => select([[['09:00', '09:30'], ['10:00', '11:00']]], ['09:00', '10:00']), (e) => e.details.code === 'SLOTS_NOT_CONSECUTIVE');
+  assert.throws(() => select([[['09:00', '09:30']], [['09:00', '10:00']]], ['09:00']), (e) => e.details.code === 'INCOMPATIBLE_SLOT_GRIDS');
+});
 
 test('selection validation accepts active courts and consecutive available slots', () => {
   const service = createBookingSelectionService({

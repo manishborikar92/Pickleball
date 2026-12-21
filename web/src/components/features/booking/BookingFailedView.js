@@ -20,6 +20,7 @@ export function BookingFailedView({ booking }) {
     try {
       const result = await retryPaymentAction(bookingId);
       if (result.kind === "confirmed" || result.kind === "payment_pending" || result.code === "gone") {
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Reload the status page after the payment retry changes its state.
         window.location.assign(`/booking/${bookingId}`);
         return;
       }
@@ -27,6 +28,7 @@ export function BookingFailedView({ booking }) {
         const outcome = await openRazorpayCheckout(result);
         if (outcome.kind === "submitted") {
           await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => {});
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Reload the status page after verifying the payment.
           window.location.assign(`/booking/${bookingId}`);
         } else {
           setError(outcome.kind === "failed" ? "Payment failed. You can try again." : "Checkout closed.");

@@ -135,10 +135,10 @@ function PricingItemDetail({ kind, row, venue }) {
     </div>;
   }
   const rule = row.rule;
-  const start = rule.start_time ?? rule.startTime;
-  const end = rule.end_time ?? rule.endTime;
+  const start = rule.start_time;
+  const end = rule.end_time;
   const court = row.court_id ? venue.courts.find(({ id }) => id === row.court_id)?.name ?? "Unavailable court" : "All courts";
-  const adjustment = (rule.adjustment_type ?? rule.adjustmentType) === "percentage" ? `${rule.value}%` : money(rule.value);
+  const adjustment = (rule.adjustment_type) === "percentage" ? `${rule.value}%` : money(rule.value);
   return <div className="text-sm text-muted">
     <p>{ruleTypes[rule.type] || rule.type} · {adjustment} · {court}{rule.environment && ` · ${rule.environment}`} · Priority {row.priority}</p>
     {(start || rule.days?.length > 0) && <p>{[start && end && `${start}–${end}`, rule.days?.join(", ")].filter(Boolean).join(" · ")}</p>}
@@ -183,9 +183,9 @@ function PricingEditor({ kind, noun, venue, row, pending, error, onSave, onClose
     if (row) {
       const { rule: original, ...rest } = row;
       const canonical = {
-        type: original.type, value: Number(original.value), adjustment_type: original.adjustment_type ?? original.adjustmentType,
+        type: original.type, value: Number(original.value), adjustment_type: original.adjustment_type,
         days: original.days?.length ? pricingWeekdays.filter((day) => original.days.includes(day)) : undefined,
-        start_time: original.start_time || original.startTime, end_time: original.end_time || original.endTime,
+        start_time: original.start_time, end_time: original.end_time,
         environment: original.environment || undefined,
       };
       const fields = Object.fromEntries(Object.entries(input).filter(([key, value]) => key === "rule"
@@ -240,12 +240,12 @@ function RuleFields({ row, venue, type, setType, fieldError }) {
         {venue.courts.map((court) => <option key={court.id} value={court.id}>{court.name}</option>)}
       </OperationsField>
       <OperationsField label="Priority (higher runs first)" type="number" name="priority" min="-32768" max="32767" defaultValue={row?.priority ?? 0} required error={fieldError("priority")} />
-      <OperationsField as="select" label="Adjustment type" name="adjustment_type" defaultValue={rule.adjustment_type ?? rule.adjustmentType ?? "percentage"} error={fieldError("rule.adjustment_type")}>
+      <OperationsField as="select" label="Adjustment type" name="adjustment_type" defaultValue={rule.adjustment_type ?? "percentage"} error={fieldError("rule.adjustment_type")}>
         <option value="percentage">Percentage</option><option value="flat">Flat amount</option>
       </OperationsField>
       <OperationsField label="Adjustment value" type="number" name="value" min="-99999999.99" max="99999999.99" step="0.01" defaultValue={rule.value} required error={fieldError("rule.value")} />
-      <OperationsField label="Start time" type="time" name="start_time" defaultValue={rule.start_time ?? rule.startTime} required={type === "flash_sale"} error={fieldError("rule.start_time")} />
-      <OperationsField label="End time (24-hour, HH:mm)" name="end_time" placeholder="18:00" maxLength={5} pattern="(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)" defaultValue={rule.end_time ?? rule.endTime} required={type === "flash_sale"} error={fieldError("rule.end_time")} />
+      <OperationsField label="Start time" type="time" name="start_time" defaultValue={rule.start_time} required={type === "flash_sale"} error={fieldError("rule.start_time")} />
+      <OperationsField label="End time (24-hour, HH:mm)" name="end_time" placeholder="18:00" maxLength={5} pattern="(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)" defaultValue={rule.end_time} required={type === "flash_sale"} error={fieldError("rule.end_time")} />
       {type === "court_modifier" && <OperationsField as="select" label="Court environment" name="environment" defaultValue={rule.environment || ""} error={fieldError("rule.environment")}>
         <option value="">Any environment</option><option value="indoor">Indoor</option><option value="outdoor">Outdoor</option>
       </OperationsField>}

@@ -12,7 +12,7 @@ test("coupon feedback requires positive savings and distinguishes provisional an
   assert.equal(couponQuoteFeedback("FIRST10", { discountAmount: 10 }).message, "FIRST10 applied.");
   assert.equal(isCouponError("COUPON_LIMIT_REACHED"), true);
   assert.equal(isCouponError("SLOT_NOT_AVAILABLE"), false);
-  assert.equal(normalizePricePreviewResponse({ coupon_check_pending: true, price_breakdown: { coupon_discount: 30 } }).couponCheckPending, true);
+  assert.equal(normalizePricePreviewResponse({ coupon_check_pending: true, price_breakdown: { units: [{ court_id: 'c1', court_name: 'Court 1', slot_start_time: '09:00', slot_end_time: '10:00', unit_price: 500 }], subtotal: 500, coupon_discount: 30, tax: 0, total: 470 } }).couponCheckPending, true);
 });
 
 test("venue date editing uses the venue zone and rejects an ambiguous or missing local time", () => {
@@ -24,7 +24,7 @@ test("venue date editing uses the venue zone and rejects an ambiguous or missing
 });
 
 test("a fully discounted online booking reports that no payment was required", () => {
-  const receipt = getPaymentReceiptDetails({ totalAmount: 0, discountAmount: 500, payments: [{ gateway: "wallet", amount: 0, status: "success" }] });
+  const receipt = getPaymentReceiptDetails({ totalAmount: 0, creditsApplied: 0, taxAmount: 0, discountAmount: 500, payments: [{ gateway: "wallet", amount: 0, status: "success" }] });
   assert.equal(receipt.paymentModeLabel, "No payment required");
   assert.equal(receipt.displayAmount, 0);
   assert.equal(receipt.isWalletOnly, false);

@@ -8,13 +8,13 @@ import { calendarAllowsInterval, resolveCourtCalendar } from './venue-calendar.j
 
 const timeValue = (value) => minutesToTimeDate(timeToMinutes(value));
 const replace = (rows, id, next) => [...rows.filter((row) => row.id !== id), ...(next ? [next] : [])];
-const overlapsWeekday = (a, b) => a.isActive && b.isActive && a.dayOfWeek.some((day) => b.dayOfWeek.includes(day));
+const overlapsWeekday = (a, b) => a.isActive && b.isActive && (a.dayOfWeek || []).some((day) => (b.dayOfWeek || []).includes(day));
 const isTimedBlock = (row) => row.exceptionType === 'blocked';
 
 const serializeSchedule = (row) => ({
   id: row.id,
   court_id: row.courtId,
-  day_of_week: row.dayOfWeek,
+  day_of_week: row.dayOfWeek || [],
   open_time: formatTime(row.openTime),
   close_time: formatTime(row.closeTime),
   slot_duration_mins: row.slotDurationMins,
@@ -53,7 +53,7 @@ const assertCommitments = ({ rows, schedules, exceptions, nextSchedules, nextExc
       ]);
     }
     const [before, after] = calendars.get(key);
-    if (calendarAllowsInterval(before, row.slotStartTime, row.slotEndTime)
+    if ((before.configurationInvalid || calendarAllowsInterval(before, row.slotStartTime, row.slotEndTime))
       && !calendarAllowsInterval(after, row.slotStartTime, row.slotEndTime)) {
       throw new ConflictError('This calendar change conflicts with an existing booking or hold', {
         code: 'CALENDAR_BOOKING_CONFLICT', booking_id: row.bookingId, court_id: row.courtId,

@@ -190,7 +190,7 @@ export const createPostmanCollections = (spec, { baseUrl = 'http://localhost:500
   }));
 };
 
-export const createPostmanEnvironment = ({
+const createPostmanEnvironment = ({
   name = 'Baseline Arena Local',
   baseUrl = 'http://localhost:5000',
 } = {}) => ({

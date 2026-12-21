@@ -17,7 +17,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { apiRequest } from "@/lib/dal/httpClient";
-import { canAccessAdminPage, canAccessRoute, hasPermission } from "@/lib/rbac";
+import { canAccessAdminPage, canAccessRoute } from "@/lib/rbac";
 import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
 import { ADMIN_CHANGE_PASSWORD_PATH } from "@/lib/admin-navigation";
 
@@ -145,56 +145,20 @@ export async function requireRouteAccess(pathname) {
       if (pathname === "/admin/overview" || !canAccessAdminPage("/admin/overview", session.permissions)) notFound();
       redirect("/admin/overview");
     }
-  } else if (!canAccessRoute(pathname, session.role)) {
+  } else if (!canAccessRoute(pathname, session.permissions)) {
+    if (pathname === "/dashboard/overview" || !canAccessRoute("/dashboard/overview", session.permissions)) notFound();
     redirect("/dashboard/overview");
   }
   return session;
 }
 
 /**
- * Asserts the caller holds a specific permission. For use inside mutation
- * actions / route handlers where there is no pathname. Returns the session on
- * success; throws a NEXT_REDIRECT via `redirect` is inappropriate here (actions
- * return typed results), so callers should check the boolean form when they want
- * to return an error result instead of redirecting.
- *
- * @param {string} permission
- * @returns {Promise<Session>}
- * @throws {Error} when unauthenticated or unauthorized (caught by actions).
- */
-export async function requirePermission(permission) {
-  const session = await verifySession();
-  if (!session) {
-    const err = new Error("Authentication required");
-    err.code = "unauthorized";
-    throw err;
-  }
-  if (session.forcePasswordChange) {
-    const err = new Error("Change your password to continue");
-    err.code = "FORCE_PASSWORD_CHANGE_REQUIRED";
-    throw err;
-  }
-  if (permission && !hasPermission(session.role, permission)) {
-    const err = new Error("You do not have permission to perform this action");
-    err.code = "forbidden";
-    throw err;
-  }
-  return session;
-}
-
-/**
- * Resource-level ownership check (IDOR guard — CR-2). Returns true when the
- * resource belongs to the session user or the caller holds an override
- * permission (e.g. staff `manage_bookings`).
+ * Resource-level ownership check for owner-scoped reads.
  *
  * @param {Session} session
  * @param {string} resourceOwnerId
- * @param {string} [overridePermission]
  * @returns {boolean}
  */
-export function ownsResource(session, resourceOwnerId, overridePermission) {
-  if (!session?.user) return false;
-  if (resourceOwnerId && session.user.id === resourceOwnerId) return true;
-  if (overridePermission && hasPermission(session.role, overridePermission)) return true;
-  return false;
+export function ownsResource(session, resourceOwnerId) {
+  return Boolean(resourceOwnerId && session?.user?.id === resourceOwnerId);
 }

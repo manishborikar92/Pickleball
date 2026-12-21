@@ -197,7 +197,7 @@ function WaiverStep({
         {/* Per-court rows */}
         <div className="divide-y divide-line/20">
           {courts.map(({ courtId, courtName, slots }) => {
-            const { startTime, endTime, durationMins, courtTotal } =
+            const { startTime, endTime, durationMins, courtTotal, isValidSelection } =
               summarizeCourtSlots(slots);
 
             return (
@@ -209,11 +209,11 @@ function WaiverStep({
                   <p className="font-semibold text-foreground [overflow-wrap:anywhere]">{courtName}</p>
                   <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
                     <Clock className="h-3 w-3 shrink-0" />
-                    {formatTime12Hour(startTime)}–{formatTime12Hour(endTime)} · {durationMins} min
+                    {isValidSelection ? `${formatTime12Hour(startTime)}–${formatTime12Hour(endTime)} · ${durationMins} min` : "Invalid time selection"}
                   </p>
                 </div>
                 <span className="shrink-0 font-bold text-foreground">
-                  {formatCurrency(courtTotal)}
+                  {isValidSelection && formatCurrency(courtTotal)}
                 </span>
               </div>
             );

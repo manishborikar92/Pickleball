@@ -7,10 +7,12 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "lint": "eslint src tests scripts --ignore-pattern src/generated/**",
-    "test": "node --env-file=.env.test --test \"tests/**/*.test.js\"",
-    "test:unit": "node --env-file=.env.test --test \"tests/unit/**/*.test.js\"",
-    "test:integration": "node --env-file=.env.test --test \"tests/integration/**/*.test.js\"",
+    "lint": "eslint src tests scripts",
+    "test": "node --env-file-if-exists=.env.scratch --env-file=.env.test ../scripts/run-node-tests.mjs --serial tests --",
+    "test:pure": "node --env-file=.env.test ../scripts/run-node-tests.mjs tests/unit tests/integration --",
+    "test:unit": "node --env-file=.env.test ../scripts/run-node-tests.mjs tests/unit --",
+    "test:integration": "node --env-file=.env.test ../scripts/run-node-tests.mjs tests/integration --",
+    "test:database": "node --env-file-if-exists=.env.scratch --env-file=.env.test ../scripts/run-node-tests.mjs --serial tests/database --",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -21,9 +23,15 @@
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   },
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "@scarf/scarf": false,
+    "bcrypt@6.0.0": true,
+    "prisma@7.10.1": true
+  },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.8.0",
-    "@prisma/client": "^7.8.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -31,18 +39,25 @@
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.1",
     "helmet": "^8.1.0",
-    "joi": "^18.0.1",
-    "joi-to-swagger": "^6.2.0",
+    "joi": "^18.3.1",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.21.0",
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.5.0",
+    "eslint": "^10.15.0",
     "globals": "^17.6.0",
     "nodemon": "^3.1.10",
-    "prisma": "^7.8.0",
+    "prisma": "^7.10.1",
     "supertest": "^7.2.2"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "nodemon": {
+      "minimatch": "11.0.10"
+    }
   }
 }

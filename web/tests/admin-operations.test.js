@@ -24,7 +24,7 @@ test("customer date buttons include the API-provided last bookable date", () => 
 });
 
 test("a successful walk-in payment is presented as cash in the customer receipt", () => {
-  const receipt = getPaymentReceiptDetails({ total_amount: 500, payments: [{ gateway: "cash", status: "success", amount: 500 }] });
+  const receipt = getPaymentReceiptDetails({ totalAmount: 500, creditsApplied: 0, taxAmount: 0, payments: [{ gateway: "cash", status: "success", amount: 500 }] });
   assert.equal(receipt.paymentModeLabel, "Payment Method: Cash");
   assert.equal(receipt.displayAmount, 500);
   assert.equal(receipt.upiAmount, 0);

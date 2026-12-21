@@ -40,16 +40,29 @@ export function buildDateWindow({ startDate, advanceBookingDays, lastBookableDat
   });
 }
 
-/**
- * Extract a consecutive range of slots between startTime and endTime (inclusive).
- * Returns [] if the range is invalid or has gaps.
- */
+function intervalWidth(slot) {
+  const start = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slot?.startTime);
+  const end = /^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/.test(slot?.endTime);
+  if (!start || !end) return NaN;
+  const minutes = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  return minutes(slot.endTime) - minutes(slot.startTime);
+}
+
+export function isConsecutiveSlotRange(slots) {
+  if (!Array.isArray(slots)) return false;
+  const width = intervalWidth(slots[0] || {});
+  return [30, 60, 90, 120].includes(width) && slots.every((slot, index) => (
+    intervalWidth(slot) === width && (index === 0 || slot.startTime === slots[index - 1].endTime)
+  ));
+}
+
+/** Extract a valid consecutive range with matching slot widths. */
 export function getSlotRange(slots, startTime, endTime) {
   const startIdx = slots.findIndex((s) => s.startTime === startTime);
   const endIdx = slots.findIndex((s) => s.endTime === endTime);
   if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) return [];
   const range = slots.slice(startIdx, endIdx + 1);
-  return range.every((slot, index) => index === 0 || slot.startTime === range[index - 1].endTime) ? range : [];
+  return isConsecutiveSlotRange(range) ? range : [];
 }
 
 /**
@@ -272,19 +285,22 @@ export function formatCountdown(totalSeconds) {
  */
 export function summarizeCourtSlots(slots = []) {
   const slotCount = slots.length;
+  const widths = slots.map(intervalWidth);
+  const validIntervals = widths.every((width, index) => width > 0 && (index === 0 || slots[index].startTime >= slots[index - 1].endTime));
   return {
     startTime: slots[0]?.startTime,
     endTime: slots[slotCount - 1]?.endTime,
     slotCount,
-    durationMins: slotCount * 60, // one-hour slots
+    durationMins: validIntervals ? widths.reduce((sum, width) => sum + width, 0) : 0,
+    isValidSelection: isConsecutiveSlotRange(slots),
     courtTotal: slots.reduce((sum, slot) => sum + Number(slot.price || 0), 0),
   };
 }
 
 export function getPaymentReceiptDetails(booking) {
-  const totalAmount = Number(booking.total_amount || booking.totalAmount || 0);
-  const creditsApplied = Number(booking.credits_applied || booking.creditsApplied || 0);
-  const taxAmount = Number(booking.tax_amount || booking.taxAmount || 0);
+  const totalAmount = Number(booking.totalAmount);
+  const creditsApplied = Number(booking.creditsApplied);
+  const taxAmount = Number(booking.taxAmount);
   const cash = booking.payments?.find((payment) => payment.gateway === "cash" && payment.status === "success");
   if (cash) {
     return {
@@ -329,7 +345,7 @@ export function getPaymentReceiptDetails(booking) {
   }
 
   return {
-    paymentModeLabel: totalAmount === 0 && Number(booking.discountAmount ?? booking.discount_amount) > 0
+    paymentModeLabel: totalAmount === 0 && Number(booking.discountAmount) > 0
       ? "No payment required" : "Payment Method: UPI",
     displayAmount: upiAmount,
     upiAmount,

@@ -1,8 +1,3 @@
-generator client {
-  provider = "prisma-client"
-  output   = "../src/generated"
-}
-
 generator clientJs {
   provider = "prisma-client-js"
 }
@@ -361,7 +356,6 @@ model AuthSession {
   authMethod    AuthMethod        @default(customer_otp) @map("auth_method")
   ipAddress     String?           @map("ip_address") @db.Inet
   userAgent     String?           @map("user_agent")
-  lastSeenAt    DateTime          @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   expiresAt     DateTime          @map("expires_at") @db.Timestamptz(6)
   revokedAt     DateTime?         @map("revoked_at") @db.Timestamptz(6)
   revokeReason  String?           @map("revoke_reason") @db.VarChar(100)

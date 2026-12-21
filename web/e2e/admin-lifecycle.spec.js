@@ -140,6 +140,7 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
     await admin.getByRole("link", { name: "Back to admin sign-in" }).click();
     await signIn(admin, browserEmail, initialPassword);
     await expect(admin).toHaveURL(/\/admin\/overview$/);
+    await expect(admin.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
   }
 
   await admin.goto("/admin/forgot-password");
@@ -167,6 +168,8 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   await fillNewPassword(admin, changedPassword);
   await admin.getByRole("button", { name: "Change password" }).click();
   await expect(admin).toHaveURL(/\/admin\/overview$/);
+  await expect(admin.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
+  await expect(admin.getByText("Active Courts", { exact: true }).locator("..")).toContainText("0");
   await admin.goto("/admin/users");
   await expect(admin.getByText("Invite an administrator", { exact: true })).toHaveCount(role === "super_admin" ? 1 : 0);
   await context.close();

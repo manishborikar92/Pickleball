@@ -119,7 +119,7 @@ function BookingItems({ selectedCourtsData, selectedDate }) {
     <div className="space-y-2">
       {/* Per-court booking cards */}
       {selectedCourtsData.map(({ courtId, courtName, slots }) => {
-        const { startTime, endTime, slotCount, durationMins, courtTotal } =
+        const { startTime, endTime, slotCount, durationMins, courtTotal, isValidSelection } =
           summarizeCourtSlots(slots);
 
         return (
@@ -132,14 +132,14 @@ function BookingItems({ selectedCourtsData, selectedDate }) {
                 {courtName}
               </p>
               <p className="mt-0.5 text-xs text-muted">
-                {selectedDate} · {formatTime12Hour(startTime)}–{formatTime12Hour(endTime)}
+                {selectedDate} · {isValidSelection ? `${formatTime12Hour(startTime)}–${formatTime12Hour(endTime)}` : "Invalid time selection"}
               </p>
               <p className="mt-0.5 text-xs text-muted/60">
                 {slotCount} slot{slotCount > 1 ? "s" : ""} · {durationMins} min
               </p>
             </div>
             <span className="shrink-0 font-bold text-foreground">
-              {formatCurrency(courtTotal)}
+              {isValidSelection && formatCurrency(courtTotal)}
             </span>
           </div>
         );

@@ -5,7 +5,8 @@
  * Safe to import from ANY context: proxy, server components, server actions, tests.
  */
 
-import { REFRESH_BUFFER_SECONDS } from "@/config/auth.config";
+import { COOKIE_NAMES, COOKIE_MAX_AGE, CUSTOMER_ROLE, REFRESH_BUFFER_SECONDS } from "../config/auth.config.js";
+import { getSetCookieHeader } from "./httpHeaders.js";
 
 /**
  * Constructs cookie options for secure HttpOnly cookies.
@@ -40,7 +41,6 @@ export function secureCookieOptions(maxAge, { sameSite = "lax" } = {}) {
  */
 export function getApiBaseUrl() {
   return process.env.API_BASE_URL
-    || process.env.NEXT_PUBLIC_API_BASE_URL
     || "http://localhost:5000";
 }
 
@@ -57,7 +57,7 @@ export function extractCookieValue(setCookieHeader, name) {
  * Decodes a JWT payload without signature verification.
  * Used only for reading the `exp` claim — the backend validates the signature.
  */
-export function decodeJwtPayload(token) {
+function decodeJwtPayload(token) {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -87,4 +87,50 @@ export function resolveRole(user) {
   return typeof user?.role === "string" && user.role.length > 0
     ? user.role
     : "";
+}
+
+/** Exchange an opaque refresh credential. Cookie persistence belongs to its caller. */
+export async function exchangeRefreshToken(refreshToken) {
+  if (!refreshToken) return null;
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/v1/auth/refresh`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `${COOKIE_NAMES.REFRESH_TOKEN}=${refreshToken}`,
+      },
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const { data } = await response.json();
+    const role = resolveRole(data?.user);
+    if (!role || typeof data?.access_token !== "string" || !data.access_token) return null;
+    const rotatedRefreshToken = extractCookieValue(getSetCookieHeader(response.headers), COOKIE_NAMES.REFRESH_TOKEN);
+    return {
+      accessToken: data.access_token,
+      refreshToken: rotatedRefreshToken || refreshToken,
+      refreshTokenRotated: Boolean(rotatedRefreshToken),
+      role,
+      adminRole: role !== CUSTOMER_ROLE ? role : "",
+      onboarded: Boolean(data.user.onboarding_complete),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Apply the same security attributes in either writable Next cookie context. */
+export function setRefreshedCookies(store, tokens) {
+  store.set(COOKIE_NAMES.ACCESS_TOKEN, tokens.accessToken, secureCookieOptions(COOKIE_MAX_AGE.ACCESS_TOKEN));
+  // Grace responses carry no successor cookie. Do not persist their old credential.
+  if (tokens.refreshTokenRotated) {
+    store.set(COOKIE_NAMES.REFRESH_TOKEN, tokens.refreshToken, secureCookieOptions(COOKIE_MAX_AGE.REFRESH_TOKEN));
+  }
+  store.set(COOKIE_NAMES.AUTH_ROLE, tokens.role, secureCookieOptions(COOKIE_MAX_AGE.SESSION));
+  if (tokens.adminRole) {
+    store.set(COOKIE_NAMES.ADMIN_ROLE, tokens.adminRole, secureCookieOptions(COOKIE_MAX_AGE.SESSION, { sameSite: "strict" }));
+  } else {
+    store.delete({ name: COOKIE_NAMES.ADMIN_ROLE, path: "/" });
+  }
+  store.set(COOKIE_NAMES.USER_ONBOARDED, String(tokens.onboarded), secureCookieOptions(COOKIE_MAX_AGE.SESSION));
 }

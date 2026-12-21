@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { COOKIE_NAMES } from "../src/config/auth.config.js";
 
 const fixtureApi = "http://127.0.0.1:5501/api/v1/__test/customer-auth";
 test.use({ actionTimeout: 10000, trace: "retain-on-failure" });
@@ -35,7 +36,7 @@ async function expectNoProgressLabels(page) {
   }
 }
 
-test("dedicated login resends, recovers from errors and onboards without removed controls", async ({ page, request }) => {
+test("dedicated login resends, recovers, onboards and renews the browser session", async ({ page, request }) => {
   const fixture = await createFixture(request);
   try {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -90,6 +91,20 @@ test("dedicated login resends, recovers from errors and onboards without removed
     await page.getByPlaceholder("Enter your full name").fill("Customer Auth Tester");
     await page.getByRole("button", { name: /Complete Onboarding/ }).click();
     await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+
+    const context = page.context();
+    const previousRefresh = (await context.cookies()).find(({ name }) => name === COOKIE_NAMES.REFRESH_TOKEN);
+    expect(Boolean(previousRefresh?.value && previousRefresh.httpOnly)).toBe(true);
+    await context.clearCookies({ name: COOKIE_NAMES.ACCESS_TOKEN });
+    await page.reload();
+    await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+    const renewedCookies = await context.cookies();
+    const rotatedRefresh = renewedCookies.find(({ name }) => name === COOKIE_NAMES.REFRESH_TOKEN);
+    expect(Boolean(rotatedRefresh?.value && rotatedRefresh.value !== previousRefresh?.value)).toBe(true);
+    expect(renewedCookies.some(({ name }) => name === COOKIE_NAMES.ACCESS_TOKEN)).toBe(true);
+    await page.reload();
+    await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+
     await page.goto("/admin/overview");
     await expect(page).toHaveURL(/\/admin\/login/);
   } finally {

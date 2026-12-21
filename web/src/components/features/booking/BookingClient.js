@@ -222,6 +222,7 @@ export function BookingClient({
         if (cancelled) return;
         if (res.ok && res.data.status === "confirmed") {
           clearPersistedHold(venue.id);
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the confirmed booking in a fresh document request.
           window.location.assign(`/booking/${hold.bookingId}`);
         } else if ((res.ok && res.data.status !== "pending_payment") || res.error?.status === 404) {
           clearPersistedHold(venue.id);
@@ -372,6 +373,7 @@ export function BookingClient({
       if (result.kind === "confirmed") {
         persistCommitRequest(venue.id, null);
         clearPersistedHold(venue.id);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the confirmed booking in a fresh document request.
         window.location.assign(`/booking/${result.bookingId}`);
         return;
       }
@@ -400,6 +402,7 @@ export function BookingClient({
         });
 
         if (result.kind === "payment_pending") {
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the current payment status in a fresh document request.
           window.location.assign(`/booking/${result.bookingId}`);
           return;
         }
@@ -418,6 +421,7 @@ export function BookingClient({
               clearPersistedHold(venue.id);
               selection.removeCoupon();
             }
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the verified payment status in a fresh document request.
             window.location.assign(`/booking/${result.bookingId}`);
             return;
           }

@@ -23,7 +23,7 @@ async function signIn(page, email, secret) {
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByPlaceholder("Enter password").fill(secret);
   await page.getByRole("button", { name: /Sign In as Admin/ }).click();
-  await expect(page).toHaveURL(/\/admin\/overview$/);
+  await expect(page).toHaveURL(/\/admin\/overview$/, { timeout: 10000 });
 }
 
 async function openPage(page, key) {

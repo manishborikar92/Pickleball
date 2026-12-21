@@ -71,20 +71,17 @@ export async function resolveBookingResult(bookingId, session, { getBooking } = 
 
     return { status: "error", errorType: "unknown_status", booking };
   } catch (error) {
-    // Branch on the typed code, not the message (ME-1). Fall back to legacy
-    // message matching only when a code isn't present (injected test errors).
+    // Preserve typed API errors and HTTP status when transport supplies it.
     const code = error?.code;
-    const message = (error?.message || "").toLowerCase();
+    const status = error?.status;
 
-    if (code === "not_found" || message.includes("not found")) {
+    if (code === "not_found" || status === 404) {
       return { status: "error", errorType: "notFound", booking: null };
     }
     if (
       code === "unauthorized" ||
       code === "forbidden" ||
-      message.includes("unauthorized") ||
-      message.includes("forbidden") ||
-      message.includes("permission")
+      status === 401 || status === 403
     ) {
       return { status: "forbidden", booking: null };
     }

@@ -7,11 +7,18 @@ import {
 import { MAX_PRICE } from '../venues/coupons.js';
 import { ConflictError } from '../../utils/api-error.js';
 
-const getAmount = (value) => Number(value?.toString?.() ?? value ?? 0);
+const getAmount = (value) => {
+  const text = value?.toString().trim();
+  const amount = text ? Number(text) : NaN;
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new ConflictError('The price configuration is missing or invalid', { code: 'INVALID_PRICE_CONFIGURATION' });
+  }
+  return amount;
+};
 
 const matchesTimeWindow = (rule, slotStartTime) => {
-  const start = rule.start_time || rule.startTime;
-  const end = rule.end_time || rule.endTime;
+  const start = rule.start_time;
+  const end = rule.end_time;
   if (!start || !end) return true;
   const slotMinutes = timeToMinutes(slotStartTime);
   return slotMinutes >= timeToMinutes(start) && slotMinutes < timeToMinutes(end);
@@ -40,7 +47,7 @@ const matchesRule = ({ rule, court, slotDate, slotStartTime }) => {
 
 const applyAdjustment = (amount, rule) => {
   const value = Number(rule.value || 0);
-  if (rule.adjustment_type === 'percentage' || rule.adjustmentType === 'percentage') {
+  if (rule.adjustment_type === 'percentage') {
     return amount + (amount * value / 100);
   }
   return amount + value;
@@ -48,10 +55,13 @@ const applyAdjustment = (amount, rule) => {
 
 const normalizeCoupon = (coupon) => {
   if (!coupon) return null;
+  if (!['flat', 'percentage'].includes(coupon.discountType)) {
+    throw new ConflictError('The coupon configuration is invalid', { code: 'COUPON_INVALID' });
+  }
   return {
     code: coupon.code,
-    discountType: coupon.discountType || coupon.discount_type,
-    discountValue: getAmount(coupon.discountValue ?? coupon.discount_value),
+    discountType: coupon.discountType,
+    discountValue: getAmount(coupon.discountValue),
   };
 };
 
@@ -67,7 +77,7 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
       slotStartTime,
       pricingRules = [],
     }) {
-      const base = getAmount(court.basePrice?.amount ?? court.base_price?.amount ?? court.price);
+      const base = getAmount(court.basePrice?.amount);
       const activeRules = pricingRules
         .filter((rule) => rule?.isActive !== false && (!rule.courtId || rule.courtId === court.id))
         .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));

@@ -63,7 +63,7 @@ Live activation and verification of the existing WhatsApp, Resend and Razorpay i
 |---|---|---|
 | Frontend | Next.js (JavaScript) | Static landing pages + dynamic booking app |
 | Styling | Tailwind CSS | Utility-first; dark theme with yellow-green (`#CBFF00`) accent |
-| Backend | Express.js (JavaScript) | REST API; permission-guarded routes via `requirePermission()` middleware resolving through the RBAC tables |
+| Backend | Express.js (JavaScript) | REST API; permission-guarded routes via `requireVenuePermission` middleware resolving through the RBAC tables |
 | Database | PostgreSQL | ACID compliance, row-level locking, JSONB for flexible pricing rules |
 | Auth | Short-lived JWT access tokens + rotating opaque refresh tokens | Customers: WhatsApp OTP. Admin credential schema is in place for super_admin/manager/staff. Session revocation is backed by `auth_sessions` and `refresh_tokens`; role resolution always comes from `venue_user_roles` |
 | OTP & Messaging | Meta WhatsApp Cloud API (direct) | OTP. Scheduled reminders and review requests use a PostgreSQL outbox (dry-run until Meta templates are set — ADR-011) |

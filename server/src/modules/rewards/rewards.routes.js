@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { authenticate, requireAdminSession } from '../../middleware/authenticate.middleware.js';
 import { requireOnboarding } from '../../middleware/require-onboarding.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { createRewardsController } from './rewards.controller.js';
 import {
   createMechanismSchema,
@@ -41,7 +42,7 @@ export const createRewardsRouter = ({
     '/mechanisms',
     authMiddleware,
     requireVenuePermission({
-      permission: 'edit_pricing',
+      permission: Permissions.EDIT_PRICING,
       venueResolver: (req) => req.query.venue_id,
     }),
     validate(listMechanismsQuerySchema, 'query'),
@@ -53,7 +54,7 @@ export const createRewardsRouter = ({
     '/mechanisms',
     authMiddleware,
     requireVenuePermission({
-      permission: 'edit_pricing',
+      permission: Permissions.EDIT_PRICING,
       venueResolver: (req) => req.body.venue_id,
     }),
     validate(createMechanismSchema),
@@ -78,7 +79,7 @@ export const createRewardsRouter = ({
     '/instances/moderation',
     authMiddleware,
     requireVenuePermission({
-      permission: 'manage_bookings',
+      permission: Permissions.MANAGE_BOOKINGS,
       venueResolver: (req) => req.query.venue_id,
     }),
     validate(moderationInstancesQuerySchema, 'query'),

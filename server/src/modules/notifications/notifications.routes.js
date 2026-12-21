@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { authenticate } from '../../middleware/authenticate.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { createNotificationsController } from './notifications.controller.js';
 import {
   logQuerySchema,
@@ -34,7 +35,7 @@ export const createNotificationsRouter = ({
     '/settings',
     authMiddleware,
     requireVenuePermission({
-      permission: 'manage_venues',
+      permission: Permissions.MANAGE_VENUES,
       venueResolver: (req) => req.query.venue_id,
     }),
     validate(settingsQuerySchema, 'query'),
@@ -45,7 +46,7 @@ export const createNotificationsRouter = ({
     '/settings',
     authMiddleware,
     requireVenuePermission({
-      permission: 'manage_venues',
+      permission: Permissions.MANAGE_VENUES,
       venueResolver: (req) => req.body.venue_id,
     }),
     validate(updateSettingsSchema),
@@ -56,7 +57,7 @@ export const createNotificationsRouter = ({
     '/log',
     authMiddleware,
     requireVenuePermission({
-      permission: 'manage_bookings',
+      permission: Permissions.MANAGE_BOOKINGS,
       venueResolver: (req) => req.query.venue_id,
     }),
     validate(logQuerySchema, 'query'),

@@ -61,11 +61,11 @@ test("normalizeRewardInstance carries outcome and voucher for revealed instances
   });
 });
 
-test("normalizeMyRewardsResponse accepts both bare arrays and {data} envelopes", () => {
+test("normalizeMyRewardsResponse accepts canonical arrays and rejects retired envelopes", () => {
   const rows = [{ id: "r-1", mechanism_type: "scratch_card", status: "pending" }];
   assert.equal(normalizeMyRewardsResponse(rows).length, 1);
-  assert.equal(normalizeMyRewardsResponse({ data: rows }).length, 1);
-  assert.equal(normalizeMyRewardsResponse({}).length, 0);
+  assert.throws(() => normalizeMyRewardsResponse({ data: rows }));
+  assert.throws(() => normalizeMyRewardsResponse({}));
 });
 
 test("normalizeRevealResponse matches the instance shape so views are interchangeable", () => {

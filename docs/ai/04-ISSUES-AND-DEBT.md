@@ -16,7 +16,7 @@ The approved scope retains six application gaps for subsequent implementation. S
 
 ### 1.2 Environment Discrepancies
 - **Local OTP Provider**: Sandbox mode uses the deterministic code `123456` and returns it in the backend send response; test mode uses `OTP_TEST_CODE`. These modes simulate OTP delivery without calling Meta. Live resend delivery requires production WhatsApp provider configuration and an authorized delivery check.
-- **Test database**: Mocked route tests work with the database health probe disabled. Full tests need a disposable PostgreSQL database for migrations, authenticated fixtures, calendar concurrency, wallet accounting and booking repositories.
+- **Test database**: Mocked route tests work with the database health probe disabled. PostgreSQL-backed suites require a proven scratch schema within the existing development database, with a restricted login and synthetic rows.
 - **Prisma PostgreSQL adapter:** Integration/browser runs can emit the `pg` concurrent-query deprecation warning for relational includes inside interactive transactions. Current pg 8 regression suites pass; review the adapter behavior before upgrading to pg 9.
 
 ---
@@ -37,7 +37,7 @@ Our QA gating requires all tests to pass prior to merging.
 ### 2.2 Frontend Tests (`web/tests/`)
 - **Framework**: Node.js native test runner for pure logic (RBAC, Zod schemas — including the reward
   mechanism editor's, normalizers, booking engine, the checkout service, review-status resolvers, and notifications schemas/normalizers).
-- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against a disposable PostgreSQL database. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state.
+- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against an approved isolated scratch schema in the existing development database. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state.
 - **Execution Command**:
   ```bash
   cd web/
@@ -66,13 +66,12 @@ As development progresses, we record architectural compromises to ensure they ar
 
 ### 4.1 Database-Backed Session Rotation
 - **Compromise**: Session tokens and refresh histories are stored directly in PostgreSQL tables (`auth_sessions` and `refresh_tokens`).
-- **Debt Impact**: Rotating refresh tokens on every API call increases database write IOPS.
-- **Remediation Plan**: As traffic scales, we will migrate these active session tables to a Redis cache layer, using PostgreSQL only for persistent user profile backups.
+- **Debt Impact**: Session checks add database reads to authenticated requests, and refresh requests write the token rotation history.
+- **Remediation Plan**: Measure session-store scaling requirements before considering the deferred Redis integration. Preserve persisted session revocation and token reuse safeguards in any future design.
 
-### 4.2 In-Memory Silent Concurrent Refresh Grace Period
-- **Compromise**: To handle concurrent silent refresh requests from client applications, the Express backend verifies active refresh tokens using an in-memory rotation log.
-- **Debt Impact**: The grace period cache is instance-specific. If the backend scales horizontally to multiple VM instances, concurrent refreshes routed to different instances will fail.
-- **Remediation Plan**: Multi-instance scaling will require migrating the grace period cache from local in-memory stores to a shared Redis cluster.
+### 4.2 Concurrent Refresh in Multi-Instance Deployments
+- **Current behavior**: The backend derives the 10-second grace period from the persisted revocation timestamp, successor token reference and active session.
+- **Scaling verification**: Exercise concurrent refresh and reuse detection across API instances before scaling out. A shared rate-limit store remains deferred infrastructure work.
 
 ### 4.3 No Release-Hold Endpoint (Holds Only Time Out)
 - **Compromise**: ADR-004 deliberately provides no customer endpoint to release a booking hold. Abandoned holds expire after the 10-minute TTL. A terminal coupon rejection releases the hold through the payment flow described in ADR-015.

@@ -49,7 +49,7 @@ All outbound messages are fired from the backend (`otp.provider.js` for OTP; `no
 2. In Meta Business Manager → Business Settings → Security Center → **Start Verification**. Submit legal documents. Admin access required. Allow 1–3 business days.
 3. In WhatsApp Manager (Business Suite) → Add your phone number → verify via SMS/voice call → receive the **Phone Number ID**. Note both your **WABA ID** and **Phone Number ID** — used in every API call.
 4. Submit the WABA **display name** for approval before attempting to send.
-5. Business Settings → Users → **System Users** → Create a system user → assign it to the app with WhatsApp permissions → **Generate Token**. This is your permanent production token. Store it in your `.env` file. Never embed it in client-side code.
+5. Business Settings → Users → **System Users** → Create a system user → assign it to the app with WhatsApp permissions → **Generate Token**. This is your permanent production token. Store it in the production API service's secret store and inject it as `WHATSAPP_ACCESS_TOKEN`. Never embed it in client-side code.
 6. When activating inbound webhooks in the future: configure the HTTPS Callback URL + Verify Token in App Dashboard → WhatsApp → Configuration.
 7. Subscribe to `messages` and `message_status` webhook events (future).
 8. Create and submit all required templates for approval (see Section 4).

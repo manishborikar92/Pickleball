@@ -132,27 +132,25 @@ test('POST /auth/otp/verify sets refresh cookie and returns access token', async
   assert.match(response.headers['set-cookie'][0], /HttpOnly/);
 });
 
-test('refresh cookie settings honor configured name, domain, and API prefix', async () => {
+test('refresh cookie settings honor canonical cookie name and scope and configured domain', async () => {
   const app = createTestApp({}, {
-    app: { apiPrefix: '/internal' },
     auth: {
-      refreshCookieName: 'custom_refresh',
       refreshCookieDomain: 'baselinearena.in',
     },
   });
 
   const response = await request(app)
-    .post('/internal/auth/otp/verify')
+    .post('/api/v1/auth/otp/verify')
     .send({ phone: '+919876543210', otp: '123456' });
 
   const cookie = response.headers['set-cookie'][0];
   assert.equal(response.status, 200);
-  assert.match(cookie, /custom_refresh=refresh-1/);
+  assert.match(cookie, /pb_refresh_token=refresh-1/);
   assert.match(cookie, /Domain=baselinearena\.in/);
-  assert.match(cookie, /Path=\/internal\/auth/);
+  assert.match(cookie, /Path=\/api\/v1\/auth/);
 });
 
-test('refresh endpoint reads the configured refresh cookie name', async () => {
+test('refresh endpoint reads the canonical refresh cookie name', async () => {
   let receivedRefreshToken;
   const app = createTestApp({
     async refreshSession({ refreshToken }) {
@@ -170,13 +168,11 @@ test('refresh endpoint reads the configured refresh cookie name', async () => {
         },
       };
     },
-  }, {
-    auth: { refreshCookieName: 'custom_refresh' },
   });
 
   const response = await request(app)
     .post('/api/v1/auth/refresh')
-    .set('Cookie', 'custom_refresh=custom-token; Path=/api/v1/auth; HttpOnly')
+    .set('Cookie', 'pb_refresh_token=custom-token; Path=/api/v1/auth; HttpOnly')
     .send({});
 
   assert.equal(response.status, 200);

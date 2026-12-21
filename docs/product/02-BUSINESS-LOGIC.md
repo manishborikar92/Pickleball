@@ -8,7 +8,7 @@ This document defines all business rules, state transitions, edge cases, and ope
 
 ### 1.1 Permission Model
 
-Routes are guarded by **specific permissions**, not role names. The backend checks `requirePermission('edit_pricing')`, not `isAdmin`. This keeps the access control layer stable — roles can be reconfigured and new roles added without touching any route-level code.
+Routes are guarded by **specific permissions**. The backend uses `requireVenuePermission` with a capability such as `edit_pricing` and the target venue. Roles can be reconfigured and new roles added without touching route-level permission checks.
 
 ### 1.2 Roles & Permission Matrix
 
@@ -239,22 +239,22 @@ Both customer OTP auth and admin password auth issue the same JWT format:
 Authentication verifies the JWT and loads the persisted session. The session records whether it was created by customer OTP or admin password. Admin permissions require an eligible password session and a current venue assignment. Authentication responses expose the effective role and permissions for that session.
 
 ```
-requireAuth:
+authenticate:
   1. Extract Bearer token from Authorization header
   2. Verify JWT signature (same secret for both auth paths)
   3. Check exp > NOW()
   4. Load the persisted session by `sid`, validate its state and user, and attach the session method to `req.auth`
   5. For admin-password sessions, verify credential eligibility and enforce forced password change
 
-requirePermission('edit_pricing'):
-  1. requireAuth (above)
+requireVenuePermission (edit_pricing):
+  1. Authenticate the request (above)
   2. Require auth_method = 'admin_password'
   3. Load venue_user_roles for req.auth.subject at the target venue
   4. Load role_permissions for that role
   5. Check 'edit_pricing' permission exists → proceed or 403
 
 requireOnboarding:
-  1. requireAuth
+  1. Authenticate the request
   2. Check req.user.name IS NOT NULL and req.user.onboarding_completed_at IS NOT NULL → proceed or 403 ONBOARDING_INCOMPLETE
   (Note: provisioned admin users have both completion fields set, so this check
    trivially passes for all admins; requireOnboarding is only meaningful
@@ -263,7 +263,7 @@ requireOnboarding:
 
 ### 2.7 Route Protection Reference
 
-| Route | requireAuth | requireOnboarding | requirePermission | Notes |
+| Route | Authentication | Onboarding | Venue permission | Notes |
 |---|:---:|:---:|:---:|---|
 | Landing page, `/venues/[slug]/book`, availability API | | | | Fully public |
 | `POST /auth/otp/*` | | | | Customer OTP |
@@ -601,7 +601,7 @@ An operator with `issue_credits` issues positive INR credits to a venue-associat
 
 ### 7.4 Completion Processor Ownership
 
-The background lifecycle sweeper script (`cleanup-expired-records.mjs`) is the sole authority and owner of booking completion transitions. It is run every 5 minutes to sweep past `confirmed` and `walk_in` bookings whose scheduled play windows have ended, transitioning them to the `completed` state. All API GET routes and web requests are strictly read-only and must never perform lazy write-through updates to the booking status.
+The booking lifecycle service owns completion transitions. The in-process scheduler runs the completion sweep periodically, and the manual cleanup script delegates to the same service. It transitions past `confirmed` and `walk_in` bookings whose scheduled play windows have ended to `completed`. All API GET routes and web requests are strictly read-only and must never perform lazy write-through updates to the booking status.
 
 ---
 
@@ -719,7 +719,7 @@ One review is permitted per booking. The existing protected moderation API allow
 | `already_reviewed` | `GET /reviews/me` returns a review | Submitted state (stars, comment, submission date) |
 | `form` | Completed, owned, unreviewed | The review form with real court/venue/session context |
 
-The submitted state is intentionally identical for a fresh submission and a return visit — the submit action's cache revalidation re-renders the route in the same round trip, so a single unified view guarantees no divergent success flash. Duplicate submissions (double-click, second tab) surface the backend's 409 and settle on the same submitted state.
+The submitted state is intentionally identical for a fresh submission and a return visit — the submit action returns the canonical reviewed state and the next visit reads the stored review, so a single unified view guarantees no divergent success flash. Duplicate submissions (double-click, second tab) surface the backend's 409 and settle on the same submitted state.
 
 ---
 
@@ -727,8 +727,6 @@ The submitted state is intentionally identical for a fresh submission and a retu
 ## 12. Reward Engine
 
 > **Implemented reward model (authoritative).** A confirmed booking can issue a pending reward instance whose precomputed prize type is `no_prize` or `voucher`. Vouchers are external venue offers: reveal atomically issues a unique `RWD-XXXXXXXX` code and validity window, and authorized staff record redemption. Rewards never change wallet credits, create coupons, or produce free-booking fulfillment. The customer UI is the scratch-card overlay. See ADR-010 and `docs/specs/01-DATABASE-SCHEMA.md` Domain F.
-
-> **Historical design notes below.** The original wallet-credit, coupon, free-booking, and standalone screen details are retained for traceability only and are superseded by the voucher-only model above.
 
 > **Design principle:** The reward system is a pluggable engine. Each confirmed booking directly triggers active reward mechanisms (`scratch_card`). Disabling or configuring mechanisms is an admin configuration action.
 
@@ -764,7 +762,7 @@ At issuance time, the backend runs a server-side weighted random draw against `c
 
 ```
 outcome example:
-{ "prize_id": "p2", "label": "₹50 Court Credit", "type": "wallet_credit", "value": 50 }
+{ "prize_id": "p2", "label": "Free Iced Coffee", "type": "voucher", "terms": "Show this voucher at the café counter." }
 ```
 
 The draw is performed server-side every time. The frontend receives only the mechanism type and a token representing the instance — never the outcome. The outcome is revealed only when the user calls the reveal endpoint.
@@ -775,7 +773,7 @@ The draw is performed server-side every time. The frontend receives only the mec
 
 ### 12.4 Reveal Flow
 
-1. User opens the reward screen and sees a pending instance (scratch card).
+1. User opens the reward overlay and sees a pending scratch card.
 2. User interacts with the UI (scratches the card).
 3. Frontend calls `POST /rewards/instances/:id/reveal`.
 4. Backend verifies:
@@ -783,22 +781,20 @@ The draw is performed server-side every time. The frontend receives only the mec
    - `status = 'pending'`.
    - `expires_at > NOW()` (not expired).
 5. Backend marks `status = 'revealed'`, sets `revealed_at`.
-6. Backend executes prize fulfillment (Section 12.5).
+6. Backend atomically materializes the voucher code and validity window when the prize is a voucher.
 7. Backend returns the `outcome` in the response — this is the first time the client sees it.
 8. Frontend animates the reveal to land on the returned outcome (scratch reveals the prize). The animation is purely cosmetic — it does not affect the result.
 
-### 12.5 Prize Fulfillment
+### 12.5 Voucher issuance and redemption
 
-Fulfillment is executed atomically in the same transaction as the reveal status update.
+Reveal updates the reward instance and, for a voucher outcome, issues a unique voucher code and validity window in the same transaction.
 
-| Prize Type | Fulfillment Action |
+| Prize type | Reveal result |
 |---|---|
-| `no_prize` | No action. Mark `fulfillment_status = 'not_applicable'`. |
-| `wallet_credit` | Increment `users.wallet_credits` by `value`. Insert `wallet_transactions` row (type: `credit_issued`, reason: reward prize). Mark `fulfillment_status = 'fulfilled'`. |
-| `coupon` | Generate a new one-time `coupons` record from the template (`coupon_template_id`). Set `max_uses_total = 1`, `max_uses_per_phone = 1`, assign to the user's phone. Return the coupon code in the outcome. Mark `fulfillment_status = 'fulfilled'`. |
-| `free_booking` | Yet to be designed in detail. Mark `fulfillment_status = 'pending'` for admin follow-up. |
+| `no_prize` | Display the revealed outcome; no voucher is issued. |
+| `voucher` | Display the voucher code, terms and expiry. Authorized staff record redemption through the venue-scoped redemption operation. |
 
-**On fulfillment failure:** The reveal transaction rolls back. The instance remains in `pending` state. The user can retry. The error is logged for admin visibility.
+A reveal failure rolls back the transaction, leaving the pending instance retryable. Redemption is guarded by ownership of the venue permission, reveal state, validity and single-redemption checks. A voucher is an external venue offer and has no wallet or booking-price effect.
 
 ### 12.6 Instance Expiry
 
@@ -823,4 +819,4 @@ The `instance_expiry_days` is configured per mechanism (default: 7 days). A shor
 | Edit prize probabilities (config JSONB) | `edit_pricing` |
 | View a user's reward instance history | `manage_bookings` |
 | Manually expire an instance | `manage_bookings` |
-| Fulfill pending `free_booking` prizes | `manage_bookings` |
+| Record voucher redemption | `manage_bookings` |

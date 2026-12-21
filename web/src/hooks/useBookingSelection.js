@@ -16,7 +16,6 @@ import { couponErrorMessage, couponQuoteFeedback, isCouponError } from "@/lib/co
 
 const EMPTY_QUOTE = {
   subtotal: 0,
-  courtFee: 0,
   discountAmount: 0,
   taxAmount: 0,
   totalAmount: 0,

@@ -29,10 +29,10 @@ test('venue and availability routes expose server-owned booking metadata', async
       return {
         venue_id: venueId,
         date,
-        slot_duration_mins: 60,
         courts: [{
           court_id: '22222222-2222-4222-8222-222222222221',
           court_name: 'Court 1',
+          slot_duration_mins: 60,
           slots: [{ start_time: '09:00', end_time: '10:00', status: 'available', unit_price: 500 }],
         }],
       };
@@ -52,7 +52,7 @@ test('venue and availability routes expose server-owned booking metadata', async
   const availability = await request(app)
     .get('/api/v1/venues/11111111-1111-4111-8111-111111111111/availability?date=2026-06-18');
   assert.equal(availability.status, 200);
-  assert.equal(availability.body.data.slot_duration_mins, 60);
+  assert.equal(availability.body.data.courts[0].slot_duration_mins, 60);
   assert.equal(availability.body.data.courts[0].slots[0].unit_price, 500);
 });
 

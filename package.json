@@ -7,30 +7,30 @@
     "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   },
   "scripts": {
-    "setup": "npm ci && npm --prefix server ci && npm --prefix web ci && npm run env:init",
+    "setup": "node scripts/run-npm-workflow.mjs setup",
     "env:init": "node scripts/init-local-env.mjs",
     "dev": "concurrently --kill-others --names api,web \"npm run dev:server\" \"npm run dev:web\"",
-    "dev:server": "npm --prefix server run dev",
+    "dev:server": "npm --prefix server run dev --",
     "dev:web": "npm --prefix web run dev -- --port 3000",
     "start": "concurrently --kill-others --names api,web \"npm run start:server\" \"npm run start:web\"",
-    "start:server": "npm --prefix server run start",
+    "start:server": "npm --prefix server run start --",
     "start:web": "npm --prefix web run start -- --port 3000",
-    "db:generate": "npm --prefix server run prisma:generate",
-    "db:migrate": "npm --prefix server run prisma:migrate",
-    "db:deploy": "npm --prefix server run prisma:deploy",
-    "db:seed": "npm --prefix server run prisma:seed",
-    "test": "npm run test:server && npm run test:web",
-    "test:server": "npm --prefix server test",
-    "test:web": "npm --prefix web test",
+    "db:generate": "npm --prefix server run prisma:generate --",
+    "db:migrate": "npm --prefix server run prisma:migrate --",
+    "db:deploy": "npm --prefix server run prisma:deploy --",
+    "db:seed": "npm --prefix server run prisma:seed --",
+    "test": "node scripts/run-npm-workflow.mjs test",
+    "test:server": "npm --prefix server run test --",
+    "test:web": "npm --prefix web run test --",
     "test:e2e": "npm --prefix web run test:e2e --",
-    "lint": "npm run lint:server && npm run lint:web",
-    "lint:server": "npm --prefix server run lint",
-    "lint:web": "npm --prefix web run lint",
-    "build": "npm run db:generate && npm run build:web",
-    "build:web": "npm --prefix web run build",
-    "postman:generate": "npm --prefix server run postman:generate"
+    "lint": "node scripts/run-npm-workflow.mjs lint",
+    "lint:server": "npm --prefix server run lint --",
+    "lint:web": "npm --prefix web run lint --",
+    "build": "node scripts/run-npm-workflow.mjs build",
+    "build:web": "npm --prefix web run build --",
+    "postman:generate": "npm --prefix server run postman:generate --"
   },
   "devDependencies": {
-    "concurrently": "9.2.1"
+    "concurrently": "9.2.5"
   }
 }

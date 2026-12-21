@@ -215,12 +215,12 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
           <Card className="overflow-hidden p-0">
             {/* Map wrapper */}
             <div className="relative aspect-video w-full border-b border-line bg-surface-soft">
-              <Map
+              {venue.location ? <Map
                 lat={venue.location.lat}
                 lng={venue.location.lng}
                 name={venue.name}
                 address={venue.address}
-              />
+              /> : <p className="p-4 text-sm text-muted">Map unavailable. See the venue address below.</p>}
             </div>
 
             {/* Address & support details */}
@@ -237,9 +237,9 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
               <div className="grid grid-cols-2 gap-4 border-t border-line/60 pt-4">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-muted">Operating Hours</span>
-                  <p className="text-xs font-semibold text-foreground mt-1">{venue.hours}</p>
+                  <p className="text-xs font-semibold text-foreground mt-1">{venue.hours || "Contact venue for hours"}</p>
                 </div>
-                <div className="flex flex-col justify-end">
+                {venue.googleMapsLink && <div className="flex flex-col justify-end">
                   <a
                     href={venue.googleMapsLink}
                     target="_blank"
@@ -249,7 +249,7 @@ export function BookingDetailView({ booking, receipt, rewards = [] }) {
                     <span>Directions</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
-                </div>
+                </div>}
               </div>
 
               {/* Contact Front Desk Support */}

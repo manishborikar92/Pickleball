@@ -1,17 +1,14 @@
-import dotenv from 'dotenv';
 import Joi from 'joi';
-
-dotenv.config({ quiet: true });
+import './load-environment.js';
 
 const envSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'staging', 'production').default('development'),
   PORT: Joi.number().port().default(5000),
   HOST: Joi.string().default('0.0.0.0'),
-  API_PREFIX: Joi.string().pattern(/^\/[a-z0-9/-]*$/i).default('/api/v1'),
-  APP_NAME: Joi.string().default('Enterprise Express API'),
+  APP_NAME: Joi.string().default('Pickleball Platform API'),
   LOG_LEVEL: Joi.string().valid('debug', 'info', 'warn', 'error').default('info'),
   TRUST_PROXY: Joi.alternatives().try(Joi.boolean(), Joi.number()).default(1),
-  ALLOWED_ORIGINS: Joi.string().allow('').default('http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173'),
+  ALLOWED_ORIGINS: Joi.string().allow('').default('http://localhost:3000,http://127.0.0.1:3000'),
   CORS_CREDENTIALS: Joi.boolean().truthy('true').falsy('false').default(false),
   JSON_BODY_LIMIT: Joi.string().default('1mb'),
   URLENCODED_BODY_LIMIT: Joi.string().default('1mb'),
@@ -22,7 +19,6 @@ const envSchema = Joi.object({
   REFRESH_TOKEN_TTL_SECONDS: Joi.number().integer().positive().default(30 * 24 * 60 * 60),
   JWT_ISSUER: Joi.string().allow('').default('baseline-api'),
   JWT_AUDIENCE: Joi.string().allow('').default('baseline-web'),
-  REFRESH_COOKIE_NAME: Joi.string().pattern(/^[A-Za-z0-9_-]+$/).default('pb_refresh_token'),
   REFRESH_COOKIE_DOMAIN: Joi.string().hostname().allow('').default(''),
   DATABASE_URL: Joi.string().uri({ scheme: ['postgresql', 'postgres'] }).allow('').default(''),
   DATABASE_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
@@ -109,8 +105,8 @@ export const buildConfig = (overrides = {}) => {
       throw new Error('JWT_ACCESS_SECRET must be set in production/staging');
     }
 
-    if (value.DATABASE_ENABLED && !value.DATABASE_URL) {
-      throw new Error('DATABASE_URL must be set when DATABASE_ENABLED=true in production/staging');
+    if (!value.DATABASE_URL) {
+      throw new Error('DATABASE_URL must be set in production/staging');
     }
 
     if (value.NODE_ENV === 'production' && !value.CORS_CREDENTIALS) {
@@ -128,7 +124,7 @@ export const buildConfig = (overrides = {}) => {
     }
 
     // Scheduled notifications are dry-run by default; live delivery requires the
-    // WhatsApp credentials AND the three approved notification templates.
+    // WhatsApp credentials AND the four approved notification templates.
     if (value.NOTIFICATIONS_TRANSPORT_MODE === 'live') {
       if (!value.WHATSAPP_ACCESS_TOKEN || !value.WHATSAPP_PHONE_NUMBER_ID) {
         throw new Error('WhatsApp credentials must be set when NOTIFICATIONS_TRANSPORT_MODE=live');
@@ -165,7 +161,7 @@ export const buildConfig = (overrides = {}) => {
       || !parseCsv(value.ALLOWED_ORIGINS).includes(url.origin)) {
       throw new Error('Admin email requires FRONTEND_BASE_URL to be a trusted HTTPS origin');
     }
-    if (!value.DATABASE_ENABLED || !value.RESEND_API_KEY || !value.ADMIN_AUTH_EMAIL_FROM
+    if (!(value.NODE_ENV === 'test' ? value.DATABASE_ENABLED : value.DATABASE_URL) || !value.RESEND_API_KEY || !value.ADMIN_AUTH_EMAIL_FROM
       || !value.ADMIN_AUTH_OUTBOX_KEY || value.NODE_ENV === 'test') {
       throw new Error('Resend mode requires database, sender, API key and outbox key configuration outside test');
     }
@@ -180,7 +176,7 @@ export const buildConfig = (overrides = {}) => {
       name: value.APP_NAME,
       port: value.PORT,
       host: value.HOST,
-      apiPrefix: value.API_PREFIX,
+      apiPrefix: '/api/v1',
       trustProxy: value.TRUST_PROXY,
       shutdownTimeoutMs: value.SHUTDOWN_TIMEOUT_MS,
     },
@@ -201,7 +197,6 @@ export const buildConfig = (overrides = {}) => {
       refreshTokenTtlSeconds: value.REFRESH_TOKEN_TTL_SECONDS,
       issuer: value.JWT_ISSUER || undefined,
       audience: value.JWT_AUDIENCE || undefined,
-      refreshCookieName: value.REFRESH_COOKIE_NAME,
       refreshCookieDomain: value.REFRESH_COOKIE_DOMAIN || undefined,
     },
     adminEmail: {
@@ -212,7 +207,7 @@ export const buildConfig = (overrides = {}) => {
       outboxKey: value.ADMIN_AUTH_OUTBOX_KEY,
     },
     database: {
-      enabled: value.DATABASE_ENABLED,
+      enabled: value.NODE_ENV === 'test' ? value.DATABASE_ENABLED : true,
       url: value.DATABASE_URL || undefined,
       provider: 'postgresql',
     },

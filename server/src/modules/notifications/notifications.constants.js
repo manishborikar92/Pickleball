@@ -22,7 +22,7 @@ export const NotificationStatus = Object.freeze({
 });
 
 /** Lead time for each reminder, in hours before the session start. */
-export const REMINDER_LEAD_HOURS = Object.freeze({
+const REMINDER_LEAD_HOURS = Object.freeze({
   [NotificationType.REMINDER_T24]: 24,
   [NotificationType.REMINDER_T2H]: 2,
 });
@@ -44,12 +44,6 @@ export const DEFAULT_DISPATCH_LIMIT = 100;
  * booking gives up (the completion sweeper should have transitioned it by then).
  */
 export const REVIEW_MAX_DELAY_MS = 48 * HOUR_MS;
-
-export const NOTIFICATION_ERROR_CODES = Object.freeze({
-  NOT_FOUND: 'NOTIFICATION_NOT_FOUND',
-  TRANSPORT_NOT_CONFIGURED: 'NOTIFICATION_TRANSPORT_NOT_CONFIGURED',
-  INVALID_SETTING: 'INVALID_NOTIFICATION_SETTING',
-});
 
 /** Default WhatsApp template language for the notification templates. */
 export const DEFAULT_TEMPLATE_LANGUAGE = 'en_US';

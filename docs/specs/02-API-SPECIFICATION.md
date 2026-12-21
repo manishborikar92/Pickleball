@@ -453,20 +453,20 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 {
   "success": true,
   "message": "Success",
-  "data": {
-    "data": [
+  "data": [
       {
         "id": "<uuid>",
         "court_names": ["Court 1", "Court 2"],
         "venue": { "id": "<uuid>", "name": "Besa, Nagpur", "slug": "besa-nagpur" },
         "slot_date": "2025-05-17",
-        "slot_start_time": "09:00",
-        "slot_end_time": "10:00",
+        "session_start_time": "09:00",
+        "session_end_time": "10:00",
         "status": "confirmed",
         "total_amount": 590.00,
         "has_review": false
       }
-    ],
+  ],
+  "meta": {
     "pagination": { "page": 1, "limit": 20, "total": 5 }
   }
 }
@@ -575,12 +575,13 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
   "message": "Success",
   "data": {
     "date": "2025-05-17",
-    "slot_duration_mins": 60,
+    "booking_window": { "today": "2025-05-17", "last_bookable_date": "2025-05-23" },
     "courts": [
       {
         "court_id": "<uuid>",
         "court_name": "Court 1",
-        "environment": "Indoor",
+        "environment": "indoor",
+        "slot_duration_mins": 60,
         "slots": [
           { "start_time": "08:00", "end_time": "09:00", "status": "available", "unit_price": 500.00 },
           { "start_time": "09:00", "end_time": "10:00", "status": "booked" },
@@ -591,7 +592,8 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
       {
         "court_id": "<uuid>",
         "court_name": "Court 2",
-        "environment": "Indoor",
+        "environment": "indoor",
+        "slot_duration_mins": 60,
         "slots": [
           { "start_time": "08:00", "end_time": "09:00", "status": "available", "unit_price": 550.00 },
           { "start_time": "09:00", "end_time": "10:00", "status": "available", "unit_price": 660.00 },
@@ -610,7 +612,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 **Notes:**
 - Only dates within the advance booking window are returned with slot data.
-- Each court includes `slot_duration_mins`. The top-level value is a compatibility hint for a uniform grid. Use each unit's `start_time` and `end_time` to validate a consecutive selection across courts.
+- Each court includes `slot_duration_mins`. Use the actual unit intervals to validate a contiguous selection with matching grids across courts.
 - `booking_window` provides `today` and `last_bookable_date` in the venue's timezone.
 
 ---
@@ -1084,7 +1086,7 @@ Maintenance and offline courts cannot accept new holds, walk-ins or administrati
 
 All six operations require an admin-password session with the permission at the path venue. Lists use `page` and `limit`. A missing item or an item from a different venue returns `404` at an authorized venue. The scoped item paths replace the earlier flat PATCH paths.
 
-Coupon writes accept `code`, `discount_type`, `discount_value`, `max_uses_total`, `max_uses_per_phone`, `valid_from`, `valid_until`, and `is_active`. Create requires code, type and amount. Codes are normalized to uppercase and are globally unique (`409 DUPLICATE_COUPON`). The total cap and dates allow `null`. The per-phone cap defaults to one. PATCH validates the resulting definition, and activation checks the stored definition. Venue scope is fixed on creation. Platform-wide coupons are provisioned with `npm run promo:create`.
+Coupon writes accept `code`, `discount_type`, `discount_value`, `max_uses_total`, `max_uses_per_phone`, `valid_from`, `valid_until`, and `is_active`. Create requires code, type and amount. Codes are normalized to uppercase and are globally unique (`409 DUPLICATE_COUPON`). The total cap and dates allow `null`. The per-phone cap defaults to one. PATCH validates the resulting definition, and activation checks the stored definition. Venue scope is fixed on creation. Platform-wide coupons are provisioned with `npm run promo:create` from `server/`.
 
 Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_active`. Create requires `name` and `rule`. A supplied `rule` replaces its JSON definition. Priorities are signed small integers, with higher values evaluated first and ties ordered by creation time then ID. The [database specification](01-DATABASE-SCHEMA.md#pricing_rules) documents each payload type.
 
@@ -1408,54 +1410,37 @@ Returns a paginated list of notification outbox dispatch log records and per-sta
 ```json
 {
   "success": true,
-  "message": "Notification log retrieved",
-  "data": {
-    "notifications": [
-      {
+  "message": "Notification log",
+  "data": [
+    {
+      "id": "<uuid>",
+      "booking_id": "<uuid>",
+      "wallet_transaction_id": null,
+      "user": { "id": "<uuid>", "name": "Alex Player", "phone": "+919876543210" },
+      "type": "reminder_t24",
+      "status": "sent",
+      "scheduled_for": "2026-07-29T10:00:00.000Z",
+      "attempts": 1,
+      "sent_at": "2026-07-29T10:00:05.000Z",
+      "provider": "dry_run",
+      "last_error": null,
+      "created_at": "2026-07-28T10:00:00.000Z",
+      "booking": {
         "id": "<uuid>",
-        "booking_id": "<uuid>",
-        "venue_id": "<uuid>",
-        "user_id": "<uuid>",
-        "type": "reminder_t24",
-        "scheduled_for": "2026-07-29T10:00:00.000Z",
-        "status": "sent",
-        "attempts": 1,
-        "next_retry_at": null,
-        "sent_at": "2026-07-29T10:00:05.000Z",
-        "provider": "dry_run",
-        "last_error": null,
-        "created_at": "2026-07-28T10:00:00.000Z",
-        "updated_at": "2026-07-29T10:00:05.000Z",
-        "booking": {
-          "id": "<uuid>",
-          "display_id": "BK-1001",
-          "booking_type": "online",
-          "status": "confirmed"
-        },
-        "user": {
-          "id": "<uuid>",
-          "name": "Alex Player",
-          "phone": "+919876543210"
-        }
+        "slot_date": "2026-07-29T00:00:00.000Z",
+        "session_start_time": "1970-01-01T16:30:00.000Z",
+        "session_end_time": "1970-01-01T17:30:00.000Z"
       }
-    ],
-    "summary": {
-      "scheduled": 0,
-      "sending": 0,
-      "sent": 1,
-      "failed": 0,
-      "cancelled": 0,
-      "skipped": 0
-    },
-    "pagination": {
-      "page": 1,
-      "limit": 20,
-      "total": 1,
-      "total_pages": 1
     }
+  ],
+  "meta": {
+    "summary": { "sent": 1 },
+    "pagination": { "page": 1, "limit": 20, "total": 1, "total_pages": 1 }
   }
 }
 ```
+
+The recipient is always the top-level `user` associated with the notification. Wallet-credit rows have a `wallet_transaction_id`, null `booking_id`, and no booking object. The log remains venue-permission scoped.
 
 ---
 
@@ -1466,7 +1451,7 @@ All errors follow a consistent structure:
 ```json
 {
   "error": {
-    "code": "SLOT_ALREADY_BOOKED",
+    "code": "SLOT_NOT_AVAILABLE",
     "message": "This slot was just taken. Please select another.",
     "details": {}
   }
@@ -1477,9 +1462,12 @@ All errors follow a consistent structure:
 
 | Code | HTTP Status | Description |
 |---|---|---|
-| `SLOT_ALREADY_BOOKED` | 409 | Single slot taken during lock attempt (legacy alias) |
+| `SLOT_NOT_AVAILABLE` | 409 | A selected court unit is unavailable |
 | `SLOTS_UNAVAILABLE` | 409 | One or more slot units taken during multi-slot hold attempt; returns list of unavailable units |
 | `SLOTS_NOT_CONSECUTIVE` | 400 | Selected slot_start_times are not consecutive |
+| `INCOMPATIBLE_SLOT_GRIDS` | 400 | The selected intervals have incompatible widths or boundaries |
+| `INVALID_CALENDAR_CONFIGURATION` | 409 | The court calendar is ambiguous or invalid; requires operator intervention |
+| `INVALID_PRICE_CONFIGURATION` | 409 | Required effective price data is missing or invalid |
 | `HOLD_LIMIT_EXCEEDED` | 429 | Velocity check: 2 pending holds already active |
 | `INVALID_CREDENTIALS` | 401 | Admin login: email not found or password incorrect |
 | `ACCOUNT_SUSPENDED` | 403 | Admin account is suspended |

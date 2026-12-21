@@ -1,5 +1,6 @@
 import { adminOperationsPaths } from './admin-operations.spec.js';
 import { adminUsersPaths } from './admin-users.spec.js';
+import { REFRESH_COOKIE_NAME } from '../auth/auth.utils.js';
 
 const lifecyclePassword = { type: 'string', format: 'password', example: '{{newAdminPassword}}' };
 const lifecycleConfirmation = {
@@ -59,7 +60,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
         refreshCookie: {
           type: 'apiKey',
           in: 'cookie',
-          name: config?.auth?.refreshCookieName || 'pb_refresh_token',
+          name: REFRESH_COOKIE_NAME,
         },
       },
       schemas: {
@@ -79,6 +80,54 @@ export const createOpenApiSpec = ({ config } = {}) => {
             success: { type: 'boolean', example: false },
             message: { type: 'string', example: 'Error message details' },
             data: { type: 'object' },
+          },
+        },
+        BookingSummary: {
+          type: 'object',
+          required: ['id', 'court_names', 'venue', 'slot_date', 'session_start_time', 'session_end_time', 'status', 'total_amount', 'has_review'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            court_names: { type: 'array', items: { type: 'string' } },
+            venue: { type: 'object', nullable: true, properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' }, slug: { type: 'string' } } },
+            slot_date: { type: 'string', format: 'date' },
+            session_start_time: { type: 'string', example: '09:00' },
+            session_end_time: { type: 'string', example: '10:00' },
+            status: { type: 'string' }, total_amount: { type: 'number' }, has_review: { type: 'boolean' },
+          },
+        },
+        Pagination: {
+          type: 'object', required: ['page', 'limit', 'total'],
+          properties: { page: { type: 'integer' }, limit: { type: 'integer' }, total: { type: 'integer' }, total_pages: { type: 'integer' } },
+        },
+        VenueAvailability: {
+          type: 'object', required: ['date', 'booking_window', 'courts'],
+          properties: {
+            date: { type: 'string', format: 'date' },
+            booking_window: { type: 'object', required: ['today', 'last_bookable_date'], properties: { today: { type: 'string', format: 'date' }, last_bookable_date: { type: 'string', format: 'date' } } },
+            courts: { type: 'array', items: {
+              type: 'object', required: ['court_id', 'court_name', 'environment', 'slot_duration_mins', 'slots'],
+              properties: {
+                court_id: { type: 'string', format: 'uuid' }, court_name: { type: 'string' }, environment: { type: 'string', enum: ['indoor', 'outdoor'] },
+                slot_duration_mins: { type: 'integer', enum: [30, 60, 90, 120] },
+                slots: { type: 'array', items: { type: 'object', required: ['start_time', 'end_time', 'status'], properties: {
+                  start_time: { type: 'string', example: '09:00' }, end_time: { type: 'string', example: '09:30' },
+                  status: { type: 'string', enum: ['available', 'booked', 'blocked', 'pending', 'past'] }, unit_price: { type: 'number', minimum: 0 },
+                } } },
+              },
+            } },
+          },
+        },
+        NotificationLogRow: {
+          type: 'object', required: ['id', 'booking_id', 'wallet_transaction_id', 'user', 'type', 'status'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            booking_id: { type: 'string', format: 'uuid', nullable: true },
+            wallet_transaction_id: { type: 'string', format: 'uuid', nullable: true },
+            user: { type: 'object', nullable: true, properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string', nullable: true }, phone: { type: 'string', nullable: true } } },
+            type: { type: 'string' }, status: { type: 'string' }, attempts: { type: 'integer' },
+            scheduled_for: { type: 'string', format: 'date-time' }, sent_at: { type: 'string', format: 'date-time', nullable: true },
+            provider: { type: 'string', nullable: true }, last_error: { type: 'string', nullable: true }, created_at: { type: 'string', format: 'date-time' },
+            booking: { type: 'object', properties: { id: { type: 'string', format: 'uuid' }, slot_date: { type: 'string', format: 'date-time' }, session_start_time: { type: 'string' }, session_end_time: { type: 'string' } } },
           },
         },
         OtpSendResponse: {
@@ -266,7 +315,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
                     type: 'object',
                     properties: {
                       success: { type: 'boolean', example: true },
-                      message: { type: 'string', example: 'Enterprise Express API' },
+                      message: { type: 'string', example: 'Pickleball Platform API' },
                       data: { type: 'object' },
                     },
                   },
@@ -824,14 +873,17 @@ export const createOpenApiSpec = ({ config } = {}) => {
           summary: 'List current user bookings',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled'] } },
+            { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled', 'walk_in'] } },
             { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
             { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],
           responses: {
             200: {
               description: 'Owner-scoped booking history',
-              content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } },
+              content: { 'application/json': { schema: {
+                type: 'object', required: ['success', 'message', 'data', 'meta'],
+                properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } }, meta: { type: 'object', properties: { pagination: { $ref: '#/components/schemas/Pagination' } } } },
+              } } },
             },
             401: { description: 'Unauthorized access', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
@@ -886,8 +938,9 @@ export const createOpenApiSpec = ({ config } = {}) => {
             { name: 'date', in: 'query', required: true, schema: { type: 'string', format: 'date', example: '2026-06-18' } },
           ],
           responses: {
-            200: { description: 'Generated availability with server prices', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
+            200: { description: 'Generated availability with per-court slot durations and server prices', content: { 'application/json': { schema: { type: 'object', required: ['success', 'message', 'data'], properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { $ref: '#/components/schemas/VenueAvailability' } } } } } },
             400: { description: 'Invalid date or outside booking window', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            409: { description: 'Invalid or ambiguous calendar or price configuration', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },
@@ -1441,7 +1494,10 @@ export const createOpenApiSpec = ({ config } = {}) => {
             { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],
           responses: {
-            200: { description: 'Notification dispatch log with status summary', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
+            200: { description: 'Notification dispatch log with status summary', content: { 'application/json': { schema: {
+              type: 'object', required: ['success', 'message', 'data', 'meta'],
+              properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/NotificationLogRow' } }, meta: { type: 'object', properties: { pagination: { $ref: '#/components/schemas/Pagination' }, summary: { type: 'object', additionalProperties: { type: 'integer' } } } } },
+            } } } },
             403: { description: 'Missing manage_bookings permission for the venue', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },

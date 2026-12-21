@@ -2,7 +2,7 @@
 
 ## Completed in This Platform Slice
 
-- PostgreSQL/Prisma architecture decision and migrations (`schema.prisma`, `20260727104633_notifications`).
+- PostgreSQL/Prisma architecture decision and migrations (`schema.prisma`, current database constraints).
 - Existing application domain modules: `auth`, `venues`, `bookings`, `payments`, `users` (wallet), `reviews`, `rewards`, `notifications`. Pending features within those modules are tracked below.
 - Customer OTP authentication with environment-selected OTP providers.
 - Access tokens, refresh tokens, refresh-token rotation, current-device logout, all-device logout, and session revocation.
@@ -16,7 +16,7 @@
 - Admin settings UI (`/admin/settings`) with accessible notification toggles and recent activity log.
 - OpenAPI JSON and Swagger UI (`openapi.spec.js`).
 - Generated Postman collection (`notifications.postman_collection.json`).
-- Idempotent Prisma seed script for launch permissions, roles, venue, courts, base prices, standard schedules, and notification settings.
+- Transactional empty-schema initialization and read-only seed validation for launch permissions, roles, venue, courts, base prices, standard schedules, and notification settings.
 - Cookie-based frontend auth integration for customer login, onboarding, and route-guard session hydration.
 - Unit, integration, OpenAPI, Postman-generator, frontend lint, frontend unit, and frontend build validation.
 
@@ -58,6 +58,6 @@ Other deferred items (including Redis, WebSockets/SSE, SMS fallback, inbound sup
 
 ## Known Residual Risks
 
-- The development database contains the new schema and launch seed data. The first admin account is only created when seed admin environment variables are supplied.
+- The single baseline has passed catalog equivalence and scratch deployment. The actual populated development database reset remains subject to separate authorization. Empty-schema initialization requires the explicitly designated private bootstrap admin configuration.
 - Admin lifecycle tests exercise a simulated email transport. See the setup guide for the remaining live delivery and rollout checks.
 - `npm audit` reports moderate vulnerabilities in the current dependency tree; they should be reviewed before production hardening.

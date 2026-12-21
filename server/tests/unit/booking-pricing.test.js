@@ -113,3 +113,27 @@ test('pricing calculates 0 tax when taxRate is 0', () => {
   assert.equal(quote.price_breakdown.total, 500);
 });
 
+test('canonical prices preserve explicit zero and reject missing or retired representations', () => {
+  const service = createBookingPricingService({ taxRate: 0 });
+  const selection = { slotDate: '2026-06-18', slotStartTime: '09:00' };
+  assert.equal(service.calculateUnitPrice({ ...selection, court: { ...courtOne, basePrice: { amount: 0 } } }), 0);
+  assert.throws(() => service.calculateUnitPrice({ ...selection, court: { id: courtOne.id, price: 500 } }),
+    (error) => error.details.code === 'INVALID_PRICE_CONFIGURATION');
+});
+
+test('supported duration grids preserve per-court money and the shared session duration', () => {
+  const service = createBookingPricingService({ taxRate: 0 });
+  for (const [duration, end] of [[30, '09:30'], [60, '10:00'], [90, '10:30'], [120, '11:00']]) {
+    const quote = service.buildQuote({ courts: [courtOne, courtTwo], slotDate: '2026-06-18', slotStartTimes: ['09:00'], slotDurationMins: duration });
+    assert.equal(quote.session_duration_mins, duration);
+    assert.equal(quote.session_end_time, end);
+    assert.equal(quote.slot_unit_count, 2);
+    assert.deepEqual(quote.price_breakdown.units.map(({ unit_price }) => unit_price), [500, 550]);
+    assert.equal(quote.price_breakdown.total, 1050);
+  }
+  const quote = service.buildQuote({ courts: [courtOne, courtTwo], slotDate: '2026-06-18', slotStartTimes: ['09:00', '09:30'], slotDurationMins: 30 });
+  assert.equal(quote.session_duration_mins, 60);
+  assert.equal(quote.slot_unit_count, 4);
+  assert.equal(quote.price_breakdown.total, 2100);
+});
+

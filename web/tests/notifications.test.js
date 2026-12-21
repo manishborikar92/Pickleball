@@ -51,7 +51,7 @@ test("normalizeNotificationLogRow camelCases and surfaces the customer context",
     provider: "dry_run",
     last_error: null,
     created_at: "2026-07-27T03:30:00.000Z",
-    booking: { user: { id: "u-1", name: "Asha Mehta", phone: "+919876543210" } },
+    user: { id: "u-1", name: "Asha Mehta", phone: "+919876543210" },
   });
 
   assert.equal(normalized.bookingId, "b-1");

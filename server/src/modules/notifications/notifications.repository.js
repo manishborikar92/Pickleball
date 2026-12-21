@@ -1,7 +1,4 @@
-import { Prisma } from '@prisma/client';
-
 import { getPrisma } from '../../lib/prisma.js';
-import { NotFoundError } from '../../utils/api-error.js';
 import {
   DEFAULT_DISPATCH_LIMIT,
   DEFAULT_MAX_ATTEMPTS,
@@ -197,13 +194,15 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
         skip: (page - 1) * limit,
         include: {
           user: { select: { id: true, name: true, phone: true } },
+          walletTransaction: { select: { userId: true, issuanceVenueId: true } },
           booking: {
             select: {
               id: true,
+              userId: true,
+              venueId: true,
               slotDate: true,
               sessionStartTime: true,
               sessionEndTime: true,
-              user: { select: { id: true, name: true, phone: true } },
             },
           },
         },
@@ -258,5 +257,3 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
     statusCounts,
   };
 };
-
-export { NotificationType, NotificationStatus, Prisma, NotFoundError };

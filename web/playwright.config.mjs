@@ -13,7 +13,7 @@ export default defineConfig({
   use: { baseURL: web, browserName: "chromium" },
   webServer: [
     {
-      command: "node tests/helpers/lifecycle-web-server.mjs",
+      command: "node --env-file-if-exists=.env.scratch tests/helpers/lifecycle-web-server.mjs",
       cwd: fileURLToPath(new URL("../server", import.meta.url)),
       url: `${api}/api/v1/__test/fixture`,
     },

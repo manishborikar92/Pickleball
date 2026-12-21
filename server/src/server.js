@@ -15,7 +15,7 @@ import { createDefaultVenuesService } from './modules/venues/index.js';
 import { createDefaultRewardsService } from './modules/rewards/index.js';
 import { createDefaultNotificationsService } from './modules/notifications/index.js';
 
-export const startServer = async () => {
+const startServer = async () => {
   let shutdownManager;
 
   const handleFatalError = (type, error) => {
@@ -105,8 +105,16 @@ export const startServer = async () => {
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  startServer().catch((error) => {
-    logger.error('Failed to start server', { error });
-    process.exit(1);
-  });
+  const args = process.argv.slice(2);
+  if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
+    process.stdout.write('Usage: npm start. Configure the API through environment variables such as HOST and PORT.\n');
+  } else if (args.length) {
+    process.stderr.write('The API server accepts no command-line options. Run with --help for usage.\n');
+    process.exitCode = 1;
+  } else {
+    startServer().catch((error) => {
+      logger.error('Failed to start server', { error });
+      process.exit(1);
+    });
+  }
 }

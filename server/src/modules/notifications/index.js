@@ -32,8 +32,4 @@ export const createDefaultNotificationsService = ({
   });
 };
 
-export { createNotificationTransport } from './notifications.transport.js';
-export { createNotificationPlannerService } from './notifications.planner.js';
-export { createNotificationsService } from './notifications.service.js';
-export { createNotificationsRepository } from './notifications.repository.js';
 export { createNotificationsRouter } from './notifications.routes.js';

@@ -70,9 +70,9 @@ export async function getBooking(bookingId) {
   const booking = normalizeBookingDetailResponse(payload.data);
   if (!booking) return null;
 
-  // Ownership defense-in-depth. `manage_bookings` (staff+) may view any booking.
+  // The customer booking endpoint is owner-scoped, including for admin sessions.
   const ownerId = booking.userId;
-  if (ownerId && !ownsResource(session, ownerId, "manage_bookings")) {
+  if (!ownsResource(session, ownerId)) {
     const err = new Error("You do not have access to this booking");
     err.code = "forbidden";
     throw err;

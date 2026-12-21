@@ -1,3 +1,5 @@
+import '../config/load-environment.js';
+
 const LEVELS = {
   debug: 10,
   info: 20,
@@ -36,7 +38,7 @@ const redact = (value, seen = new WeakSet()) => {
   return value;
 };
 
-export const createLogger = ({ level = process.env.LOG_LEVEL || 'info', service = 'api' } = {}) => {
+const createLogger = ({ level = process.env.LOG_LEVEL || 'info', service = 'api' } = {}) => {
   const threshold = LEVELS[level] ?? LEVELS.info;
 
   const write = (logLevel, message, meta = {}) => {

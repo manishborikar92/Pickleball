@@ -8,32 +8,40 @@ import {
   toDateOnly,
   venueLocalDateTime,
 } from '../bookings/booking-time.js';
-import { BadRequestError, NotFoundError } from '../../utils/api-error.js';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 
 export const occupyingStatuses = ['pending_payment', 'confirmed', 'walk_in', 'admin_block'];
 
-// Keep legacy duplicate rows deterministic until an operator can repair them.
-const byId = (a, b) => String(a.id || '').localeCompare(String(b.id || ''));
-
 export const resolveCourtCalendar = ({ schedules, exceptions, courtId, date }) => {
   const weekday = getUtcDayOfWeek(date);
-  const schedule = schedules.filter((row) => (
-    row.courtId === courtId && row.isActive !== false && row.dayOfWeek.includes(weekday)
-  )).sort(byId)[0];
+  const activeSchedules = schedules.filter((row) => row.courtId === courtId && row.isActive !== false);
+  const matchingSchedules = activeSchedules.filter((row) => Array.isArray(row.dayOfWeek) && row.dayOfWeek.includes(weekday));
+  const schedule = matchingSchedules[0];
   const applicable = exceptions.filter((row) => (
     (!row.courtId || row.courtId === courtId) && toDateOnly(row.exceptionDate) === date
   ));
-  const hours = applicable.filter((row) => row.exceptionType !== 'blocked').sort(byId);
+  const hours = applicable.filter((row) => row.exceptionType !== 'blocked');
+  const blocks = applicable.filter((row) => row.exceptionType === 'blocked');
+  const invalid = activeSchedules.some((row) => !Array.isArray(row.dayOfWeek) || !row.dayOfWeek.length || row.dayOfWeek.some((day) => !Number.isInteger(day) || day < 0 || day > 6))
+    || blocks.some((row) => !(timeToMinutes(row.closeTime) > timeToMinutes(row.openTime)))
+    || matchingSchedules.length > 1
+    || hours.filter((row) => !row.courtId).length > 1
+    || hours.filter((row) => row.courtId === courtId).length > 1;
   const override = hours.find((row) => !row.courtId && row.exceptionType === 'closed')
     || hours.find((row) => row.courtId === courtId)
     || hours.find((row) => !row.courtId);
   const window = override || schedule;
+  const duration = schedule?.slotDurationMins ?? 60;
+  const invalidWindow = window && override?.exceptionType !== 'closed' && (
+    ![30, 60, 90, 120].includes(duration) || !(timeToMinutes(window.closeTime) > timeToMinutes(window.openTime))
+  );
   return {
     openTime: window?.openTime,
     closeTime: window?.closeTime,
-    closed: !window || override?.exceptionType === 'closed',
-    duration: schedule?.slotDurationMins || 60,
-    blocks: applicable.filter((row) => row.exceptionType === 'blocked'),
+    closed: invalid || Boolean(invalidWindow) || !window || override?.exceptionType === 'closed',
+    configurationInvalid: invalid || Boolean(invalidWindow),
+    duration,
+    blocks,
   };
 };
 
@@ -48,7 +56,7 @@ export const calendarAllowsInterval = (calendar, start, end) => (
   && !hasBlockedInterval(calendar, start, end)
 );
 
-export const isLiveOccupancy = (slot, now) => (
+const isLiveOccupancy = (slot, now) => (
   slot.status !== 'pending_payment' || !slot.booking?.expiresAt || slot.booking.expiresAt > now
 );
 
@@ -85,6 +93,11 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
     .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
     .map((court) => {
       const calendar = resolveCourtCalendar({ schedules, exceptions: scheduleExceptions, courtId: court.id, date });
+      if (calendar.configurationInvalid) {
+        throw new ConflictError('Court calendar configuration is ambiguous or invalid', {
+          code: 'INVALID_CALENDAR_CONFIGURATION', court_id: court.id, slot_date: date,
+        });
+      }
       const slots = [];
       if (!calendar.closed) {
         const close = timeToMinutes(calendar.closeTime);
@@ -110,7 +123,6 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
   return {
     date,
     booking_window: bookingWindow,
-    slot_duration_mins: courts.find((court) => court.slots.length)?.slot_duration_mins || 60,
     courts,
   };
 };

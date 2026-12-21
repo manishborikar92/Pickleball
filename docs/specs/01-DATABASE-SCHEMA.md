@@ -215,7 +215,6 @@ Tracks browser/device sessions for refresh-token lifecycle, revocation, audit, a
 | `status` | VARCHAR(20) | NOT NULL, default `active` | Enum: `active`, `revoked`, `expired` |
 | `ip_address` | INET | | First-seen client IP |
 | `user_agent` | TEXT | | First-seen user agent |
-| `last_seen_at` | TIMESTAMPTZ | NOT NULL, default now() | Updated on refresh |
 | `expires_at` | TIMESTAMPTZ | NOT NULL | Matches the refresh-token session horizon |
 | `revoked_at` | TIMESTAMPTZ | | Set by logout, logout-all, or token reuse detection |
 | `revoke_reason` | VARCHAR(100) | | e.g., `logout_current`, `logout_all`, `refresh_token_reuse` |

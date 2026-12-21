@@ -4,10 +4,7 @@ import {
   DEFAULT_MAX_ATTEMPTS,
   NotificationStatus,
   NotificationType,
-  TRANSPORT_PROVIDER,
 } from './notifications.constants.js';
-
-const HOUR_MS = 60 * 60 * 1000;
 
 /** Booking statuses that mean the session is still upcoming (reminders are valid). */
 const UPCOMING_STATUSES = new Set(['confirmed', 'walk_in']);
@@ -24,31 +21,31 @@ const serializeSettings = (settings) => ({
   updated_at: settings.updatedAt,
 });
 
-const serializeNotification = (row) => ({
-  id: row.id,
-  booking_id: row.bookingId,
-  wallet_transaction_id: row.walletTransactionId ?? null,
-  ...(row.walletTransactionId ? { user: row.user } : {}),
-  type: row.type,
-  status: row.status,
-  scheduled_for: row.scheduledFor,
-  attempts: row.attempts,
-  sent_at: row.sentAt,
-  provider: row.provider,
-  last_error: row.lastError,
-  created_at: row.createdAt,
-  booking: row.booking
-    ? {
+const serializeNotification = (row) => {
+  const bookingMatches = row.bookingId && row.booking?.venueId === row.venueId && row.booking?.userId === row.userId;
+  const walletMatches = row.walletTransactionId && row.walletTransaction?.issuanceVenueId === row.venueId && row.walletTransaction?.userId === row.userId;
+  const sourceMatches = Boolean(bookingMatches || walletMatches);
+  return {
+    id: row.id,
+    booking_id: bookingMatches ? row.bookingId : null,
+    wallet_transaction_id: walletMatches ? row.walletTransactionId : null,
+    user: sourceMatches && row.user?.id === row.userId ? { id: row.user.id, name: row.user.name, phone: row.user.phone } : null,
+    type: row.type,
+    status: row.status,
+    scheduled_for: row.scheduledFor,
+    attempts: row.attempts,
+    sent_at: row.sentAt,
+    provider: row.provider,
+    last_error: row.lastError,
+    created_at: row.createdAt,
+    booking: bookingMatches ? {
         id: row.booking.id,
         slot_date: row.booking.slotDate,
         session_start_time: row.booking.sessionStartTime,
         session_end_time: row.booking.sessionEndTime,
-        user: row.booking.user
-          ? { id: row.booking.user.id, name: row.booking.user.name, phone: row.booking.user.phone }
-          : undefined,
-      }
-    : undefined,
-});
+      } : undefined,
+  };
+};
 
 /**
  * Notifications service — backs the scheduler's `dispatch-due-notifications` job
@@ -304,5 +301,3 @@ export const createNotificationsService = ({
     getNotificationLog,
   };
 };
-
-export { NotificationType, NotificationStatus, TRANSPORT_PROVIDER, HOUR_MS };

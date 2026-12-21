@@ -34,7 +34,7 @@ export const createUsersController = ({ userService }) => ({
       page: req.validated.query.page,
       limit: req.validated.query.limit,
     });
-    res.json(ApiResponse.success(result));
+    res.json(ApiResponse.paginated(result.data, result.pagination));
   }),
 
   myWallet: asyncHandler(async (req, res) => {
