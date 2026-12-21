@@ -443,6 +443,8 @@ CANCELLED
 
 Status changes on `bookings` are always propagated to all child `booking_slots` rows in the same transaction.
 
+Upcoming `walk_in` bookings can also transition to `cancelled` strictly before session start. Active `admin_block` bookings can transition to `cancelled` before session end. Both retain their original booking type and stored intervals, and both release the active slot constraints. Administrative transitions write an audit event in the transaction.
+
 ---
 
 ### `booking_slots`
@@ -512,12 +514,12 @@ Audit trail for all platform credit movements.
 | `amount` | NUMERIC(10,2) | NOT NULL | |
 | `balance_after` | NUMERIC(10,2) | NOT NULL | Snapshot for audit |
 | `reason` | TEXT | | e.g., "Force majeure cancellation — Court 1" |
-| `issuance_venue_id` | UUID | Nullable | Originating venue of a manual credit |
+| `issuance_venue_id` | UUID | Nullable | Originating venue of an administrative credit |
 | `issued_by` | UUID | Nullable | Issuing administrator UUID |
-| `request_key` | UUID | Nullable | Manual credit submission key |
+| `request_key` | UUID | Nullable | Administrative credit submission key |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 
-Manual credit metadata is all-or-none, permitted only on `credit_issued` entries, with unique `(issuance_venue_id, issued_by, request_key)`. Legacy entries retain nullable metadata. The user row is locked during the balance increase, ledger insert, audit insert and notification enqueue.
+Administrative credit metadata is all-or-none, permitted only on `credit_issued` entries, with unique `(issuance_venue_id, issued_by, request_key)`. Legacy entries retain nullable metadata. The user row is locked during the balance increase, ledger insert and audit insert; manual credits also enqueue a notification. Booking cancellation uses the booking-linked credit and audit metadata to replay a matching submission. Free bookings record an audit event without a wallet movement.
 
 ---
 

@@ -15,6 +15,16 @@ test("overview uses an active authorized venue when the launch venue is unavaila
     await expect(page.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
     const activeCourts = page.getByText("Active Courts", { exact: true }).locator("..");
     await expect(activeCourts.getByText("1", { exact: true })).toBeVisible();
+    await expect(page.getByText("Revenue Today", { exact: true }).locator("..")).toContainText("₹0");
+    await expect(page.getByText("Pending Holds", { exact: true }).locator("..")).toContainText("0");
+    await expect(page.getByText("Utilization", { exact: true }).locator("..")).toContainText("N/A");
+    await expect(page.getByText("No operating slots today.")).toBeVisible();
+    await expect(page.getByText("No records in Today's Activity")).toBeVisible();
+    expect((await request.post("http://127.0.0.1:5501/api/v1/__test/overview/failure")).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Admin Error" })).toBeVisible();
+    await page.getByRole("button", { name: "Try Again" }).click();
+    await expect(page.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
   } finally {
     expect((await request.delete(fixtureUrl)).ok()).toBe(true);
   }

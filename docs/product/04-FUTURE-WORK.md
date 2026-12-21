@@ -12,6 +12,7 @@
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
 - Booking availability, hold lock concurrency, waiver, Razorpay payment, wallet credits, reviews, and reward engine APIs.
 - Venue-scoped operating hours, daily exceptions with date/court filtering, administrative court metadata and operational status management, cash walk-ins, administrative court blocks, and the admin bookings list.
+- Venue-scoped overview metrics, facility-initiated cancellation with transactional wallet credit, and administrative court-block release (Gaps 4.1–4.3).
 - In-process scheduler (`core/scheduler.js`) driving slot hold cleanup, payment reconciliation, reward expiry, and PostgreSQL outbox notification dispatch (T-24h/T-2h reminders, post-session review requests — ADR-011).
 - Admin settings UI (`/admin/settings`) with accessible notification toggles and recent activity log.
 - OpenAPI JSON and Swagger UI (`openapi.spec.js`).
@@ -22,11 +23,8 @@
 
 ## Retained Current-Scope Implementation Work
 
-These six items remain pending and are tracked in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#3-feature-implementation-register).
+These three items remain pending and are tracked in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#3-feature-implementation-register).
 
-- 4.1 — Venue overview metrics.
-- 4.2 — Facility-initiated cancellation with transactional wallet credit.
-- 4.3 — Release of administrative court blocks.
 - 6.1 — Customer choice to apply wallet credits at checkout.
 - 6.2 — Independent booking-time and waiver-policy acknowledgement controls.
 - 6.4 — Server-backed booking history pagination.

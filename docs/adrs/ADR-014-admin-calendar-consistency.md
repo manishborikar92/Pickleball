@@ -16,6 +16,8 @@ Operators can change hours, change slot duration, and apply daily exceptions whi
 - Court management uses `GET /admin/venues/:venueId/courts` and `PATCH /admin/venues/:venueId/courts/:courtId` with `manage_courts`. A court edit takes the venue edit lock. Before changing status to maintenance or offline, lock relevant pending bookings in ID order and re-read commitments so a payment confirmation started before expiry cannot race the closure. Reject ongoing/future customer sessions and live holds, preserve administrative blocks, and use `updated_at` as the revision for stale-edit protection. This extension requires no schema change.
 - Use the booking ledger and confirmation hooks for walk-ins. Store a successful cash payment, issue eligible rewards, and enqueue enabled notifications in the reservation transaction. An administrative block has zero value and no payment or customer side effects.
 - Use a venue- and actor-scoped request key and fingerprint to make admin booking creation replayable. A booking's stored interval is authoritative across schedule edits.
+- Administrative cancellation and block release use the same shared venue lock and a venue-qualified booking row lock, then transition every child slot and parent to `cancelled` together. Cancellation is strictly pre-start; block release is permitted until session end. Credit, notification voiding and audit are committed within the cancellation transaction.
+- The venue overview uses a repeatable-read reporting snapshot and the same effective calendar; customer utilization intersects confirmed, walk-in and completed stored intervals with eligible operating capacity.
 
 ## Alternatives considered
 

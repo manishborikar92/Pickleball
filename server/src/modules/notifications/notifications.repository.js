@@ -10,6 +10,13 @@ import {
 
 const isUniqueConflict = (error) => error?.code === 'P2002';
 
+export function voidBookingNotifications(tx, bookingId) {
+  return tx.notification.updateMany({
+    where: { bookingId, status: { in: [NotificationStatus.SCHEDULED, NotificationStatus.SENDING] } },
+    data: { status: NotificationStatus.CANCELLED, lastError: 'Booking cancelled', nextRetryAt: null },
+  });
+}
+
 /**
  * Notifications outbox repository. The `tx`-accepting methods are called inside
  * the booking-confirmation transaction (atomic scheduling); the rest back the
@@ -52,7 +59,8 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
    * for rows whose `scheduledFor <= now` and whose retry window is open, bounded
    * by `limit`. The status-guarded update makes the claim safe under future
    * multi-instance dispatchers — only one claimant can flip each row.
-   * @returns {Promise<object[]>} the claimed rows (with booking + venue + user).
+   * @returns {Promise<object[]>} claimed IDs and retry metadata. Recipient and
+   * booking state are read immediately before dispatch.
    */
   async function claimDue({ now, limit = DEFAULT_DISPATCH_LIMIT } = {}) {
     // A credit has already committed when its notification is claimed. If a
@@ -63,7 +71,7 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
       where: due,
       orderBy: { scheduledFor: 'asc' },
       take: limit,
-      select: { id: true, bookingId: true, venueId: true, userId: true, type: true, scheduledFor: true, attempts: true },
+      select: { id: true },
     });
 
     if (claimed.length === 0) return [];
@@ -72,13 +80,14 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
     const claimedRows = await db().notification.updateManyAndReturn({
       where: { id: { in: ids }, ...due },
       data: { status: NotificationStatus.SENDING },
-      select: { id: true },
+      select: { id: true, attempts: true, type: true },
     });
-    const claimedIds = claimedRows.map(({ id }) => id);
-    if (!claimedIds.length) return [];
+    return claimedRows;
+  }
 
-    return db().notification.findMany({
-      where: { id: { in: claimedIds } },
+  async function findClaimed(id) {
+    return db().notification.findFirst({
+      where: { id, status: NotificationStatus.SENDING },
       include: {
         user: { select: { id: true, phone: true, isPhoneVerified: true, deletedAt: true } },
         walletTransaction: { select: { amount: true, balanceAfter: true } },
@@ -99,23 +108,25 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
 
   /** Releases a claim back to `scheduled` (e.g. review_request awaiting completion). */
   async function releaseToScheduled({ id, nextRetryAt = null }) {
-    await db().notification.update({
-      where: { id },
+    await db().notification.updateMany({
+      where: { id, status: NotificationStatus.SENDING },
       data: { status: NotificationStatus.SCHEDULED, nextRetryAt },
     });
   }
 
   /** Marks a notification successfully delivered. */
   async function markSent({ id, provider, now }) {
-    await db().notification.update({
-      where: { id },
+    // A provider may accept an already-submitted message while cancellation
+    // commits. Record the observed delivery in that case.
+    await db().notification.updateMany({
+      where: { id, status: { in: [NotificationStatus.SENDING, NotificationStatus.CANCELLED] } },
       data: { status: NotificationStatus.SENT, sentAt: now, provider, lastError: null, nextRetryAt: null },
     });
   }
 
   /** Marks a notification no longer applicable (cancelled/expired booking, etc.). */
   async function markCancelled({ id, reason }) {
-    await db().notification.update({
+    await db().notification.updateMany({
       where: { id, status: NotificationStatus.SENDING },
       data: { status: NotificationStatus.CANCELLED, lastError: reason, nextRetryAt: null },
     });
@@ -123,7 +134,7 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
 
   /** Marks a notification permanently skipped with a reason (too late, etc.). */
   async function markSkipped({ id, reason }) {
-    await db().notification.update({
+    await db().notification.updateMany({
       where: { id, status: NotificationStatus.SENDING },
       data: { status: NotificationStatus.SKIPPED, lastError: reason, nextRetryAt: null },
     });
@@ -136,15 +147,15 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
   async function markFailed({ id, error, attempts, maxAttempts = DEFAULT_MAX_ATTEMPTS, now }) {
     const nextAttempts = attempts + 1;
     if (nextAttempts >= maxAttempts) {
-      await db().notification.update({
+      const changed = await db().notification.updateMany({
         where: { id, status: NotificationStatus.SENDING },
         data: { status: NotificationStatus.FAILED, attempts: nextAttempts, lastError: error, nextRetryAt: null },
       });
-      return NotificationStatus.FAILED;
+      return changed.count ? NotificationStatus.FAILED : NotificationStatus.CANCELLED;
     }
 
     const backoff = RETRY_BACKOFF_MS[Math.min(nextAttempts - 1, RETRY_BACKOFF_MS.length - 1)];
-    await db().notification.update({
+    const changed = await db().notification.updateMany({
       where: { id, status: NotificationStatus.SENDING },
       data: {
         status: NotificationStatus.SCHEDULED,
@@ -153,7 +164,7 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
         nextRetryAt: new Date(now.getTime() + backoff),
       },
     });
-    return NotificationStatus.SCHEDULED;
+    return changed.count ? NotificationStatus.SCHEDULED : NotificationStatus.CANCELLED;
   }
 
   /** The max review-request wait before a still-uncompleted booking gives up. */
@@ -245,6 +256,7 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
     getPlannerContext,
     // dispatch
     claimDue,
+    findClaimed,
     releaseToScheduled,
     markSent,
     markCancelled,

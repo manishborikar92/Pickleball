@@ -1029,7 +1029,7 @@ Rejected when the booking is not found or not owned by the caller (`404`), is no
 ## 10. Admin Endpoints
 
 > [!WARNING]
-> **Implementation status** Schedule and booking operations below are available except for force cancellation. The other tables in this section describe target contracts unless marked implemented.
+> **Implementation status** Schedule, booking and overview operations below are implemented. The other tables in this section describe target contracts unless marked implemented.
 
 Admin operations require a valid JWT from an active admin password session. The permission is resolved for the path venue through `venue_user_roles` → `roles` → `role_permissions` at request time. A resource ID must also belong to that venue.
 
@@ -1099,7 +1099,9 @@ Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_acti
 | `POST` | `/admin/venues/:venueId/bookings/walk-in/price-preview` | `walk_in_entry` | Quote selected slots using venue pricing, optional `coupon_code` and `player_phone`, and tax |
 | `POST` | `/admin/venues/:venueId/bookings/walk-in` | `walk_in_entry` | Record a walk-in, its cash payment, and optional `coupon_code` redemption |
 | `POST` | `/admin/venues/:venueId/bookings/block` | `manage_bookings` | Block slots with zero price |
-| `POST` | `/admin/bookings/:id/cancel` | `manage_bookings` | Planned force cancellation and wallet credit issuance |
+| `POST` | `/admin/venues/:venueId/bookings/:id/cancel` | `manage_bookings` and `issue_credits` | Cancel an upcoming customer booking and issue the settlement as wallet credit |
+| `POST` | `/admin/venues/:venueId/bookings/:id/release` | `manage_bookings` | Release an active administrative court block |
+| `GET` | `/admin/venues/:venueId/overview` | `manage_bookings` | Venue-local overview analytics and today's activity |
 
 **Walk-in body:**
 ```json
@@ -1122,10 +1124,17 @@ For either creation endpoint send a v4 UUID in `Idempotency-Key`. A new write re
 **Cancel body:**
 ```json
 {
-  "reason": "Flood — courts unusable",
-  "credit_amount": 689.50
+  "reason": "Flood — courts unusable"
 }
 ```
+
+Cancellation requires a v4 UUID `Idempotency-Key`, a trimmed nonempty reason of up to 500 characters, and authority to issue credits across the customer's associated venues. The server determines the credit from the recorded settlement, including redeemed wallet funds and deducting processed refunds. Confirmed online and walk-in bookings are eligible strictly before local session start. The parent, slots, positive wallet credit, audit and scheduled notification voiding commit together. Successful cancellation and equivalent replay return `200` with `booking_id`, `status`, `released_slot_count`, `credit_issued`, nullable `wallet_transaction_id`, `currency` and `replay`. A free booking has zero credit and no wallet transaction. Conflicts return `409 INVALID_BOOKING_STATE`, `BOOKING_ALREADY_STARTED`, `CANCELLATION_SETTLEMENT_CONFLICT`, `WALLET_LIMIT_EXCEEDED` or `IDEMPOTENCY_KEY_REUSED`. Automatic customer cancellation notices remain deferred.
+
+Release accepts an empty body and returns `200` with `booking_id`, `booking_type: "admin_block"`, `status: "cancelled"` and `released_slot_count`. The block must still have status `admin_block` and its session must not have ended. Past intervals remain subject to the public availability rules. Duplicate releases and ineligible blocks return `409 INVALID_BLOCK_STATE`; inconsistent slot states return `409 INVALID_BOOKING_STATE`. Both mutations follow the shared venue/calendar lock and standard `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` conventions.
+
+The administrative booking list includes venue currency, UTC `session_start_at` and `session_end_at`, nullable `cancellation_credit` (present as a number only when the booking, settlement and credit authority are eligible), and `can_release`.
+
+**Overview response:** `200` with `venue` (id, name, timezone, currency), venue-local `date`, `as_of` UTC timestamp, `stats` (`revenue_today`, nullable `utilization` percent, `pending_holds`, `active_courts`, `booking_count`, `capacity_court_minutes`, `reserved_court_minutes`), `courts`, `court_grid` and `bookings` using administrative booking summaries. The grid includes `available`, `past`, `pending`, `blocked` and `booked`. Revenue is the venue-local capture cohort plus cash minus associated processed refunds. Pending holds include all unexpired venue holds. Utilization and booking count include confirmed, walk-in and completed customer reservations. A missing or inactive venue returns `404`; ambiguous calendar configuration returns `409 INVALID_CALENDAR_CONFIGURATION`. See [Business Logic §10.3](../product/02-BUSINESS-LOGIC.md#103-basic-admin-reporting-launch).
 
 ### User Management
 

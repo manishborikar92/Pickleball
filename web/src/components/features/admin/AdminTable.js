@@ -1,9 +1,9 @@
 "use client";
 
-import { DataTable, StatusBadge, Currency } from "@/components/shared/Table";
+import { DataTable, StatusBadge } from "@/components/shared/Table";
 import { useTable } from "@/hooks/useTable";
 
-const COLUMNS = [
+const getColumns = (rows, currency) => [
   {
     key: "player",
     label: "Player",
@@ -21,7 +21,7 @@ const COLUMNS = [
     label: "Court",
     sortable: true,
     filterable: true,
-    filterOptions: ["Court 1", "Court 2"],
+    filterOptions: [...new Set(rows.map(({ court }) => court))].sort(),
   },
   {
     key: "time",
@@ -32,40 +32,47 @@ const COLUMNS = [
     key: "status",
     label: "Status",
     filterable: true,
-    filterOptions: ["walk_in", "confirmed", "completed", "cancelled"],
+    filterOptions: [...new Set(rows.map(({ status }) => status))].sort(),
     render: (val) => <StatusBadge value={val} />,
   },
   {
     key: "amount",
-    label: "Amount Paid",
+    label: "Booking total",
     sortable: true,
     className: "text-right md:pr-4",
-    render: (val) => <Currency value={val} />,
+    render: (val) => val === null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(val),
   },
 ];
 
-export function AdminTable({ title, rows = [], className }) {
-  const table = useTable(rows, {
-    columns: COLUMNS,
-    defaultSortBy: "id",
-    defaultSortOrder: "desc",
+export function AdminTable({ title, rows = [], currency, className }) {
+  const activity = rows.map((row) => ({
+    id: row.id, player: row.player_name || (row.booking_type === "admin_block" ? "Court block" : "Player"),
+    court: row.courts.map(({ name }) => name).join(", "),
+    time: `${row.session_start_time}–${row.session_end_time}`, status: row.status,
+    amount: row.booking_type === "admin_block" ? null : row.total_amount,
+  }));
+  const columns = getColumns(activity, currency);
+  const table = useTable(activity, {
+    columns,
+    defaultSortBy: "time",
+    defaultSortOrder: "asc",
     defaultPageSize: 5,
   });
 
   return (
     <DataTable
       {...table}
-      columns={COLUMNS}
+      columns={columns}
       emptyTitle={`No records in ${title}`}
-      emptyDescription="Try clearing your search query or adjusting options."
+      emptyDescription="Bookings and court blocks for today will appear here."
       searchPlaceholder="Search by player name..."
-      mobileCardRenderer={MobileCardRow}
+      mobileCardRenderer={(row) => <MobileCardRow row={row} currency={currency} />}
       className={className}
     />
   );
 }
 
-function MobileCardRow(row) {
+function MobileCardRow({ row, currency }) {
   return (
     <div className="flex items-start justify-between gap-4 p-5 hover:bg-surface-high/10 transition-colors">
       <div className="min-w-0 flex-1">
@@ -76,7 +83,7 @@ function MobileCardRow(row) {
         </p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
-        <Currency value={row.amount} />
+        <span>{row.amount === null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(row.amount)}</span>
         <StatusBadge value={row.status} />
       </div>
     </div>

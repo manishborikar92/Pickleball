@@ -84,5 +84,6 @@ export const adminWalkInSchema = z.strictObject({
   notes: note.optional(),
 });
 export const adminBlockSchema = z.strictObject({ ...selectionFields, reason: note });
+export const cancelAdminBookingSchema = z.strictObject({ reason: note.refine((value) => !value.includes("\0"), "Enter a valid reason.") });
 export const adminBookingKind = z.enum(["walk_in", "admin_block"]);
 export const bookingStatuses = ["pending_payment", "confirmed", "completed", "cancelled", "expired", "walk_in", "admin_block"];

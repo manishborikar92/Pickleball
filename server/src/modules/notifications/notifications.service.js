@@ -162,8 +162,14 @@ export const createNotificationsService = ({
 
     const result = { claimed: claimed.length, sent: 0, skipped: 0, cancelled: 0, failed: 0, waiting: 0 };
 
-    for (const row of claimed) {
+    for (const claim of claimed) {
+      let row = claim;
       try {
+        row = await repository.findClaimed(claim.id);
+        if (!row) {
+          result.cancelled += 1;
+          continue;
+        }
         const decision = eligibility(row, now);
 
         if (decision.action === 'wait') {
@@ -215,13 +221,15 @@ export const createNotificationsService = ({
         });
       } catch (error) {
         const newStatus = await repository.markFailed({
-          id: row.id,
+          id: claim.id,
           error: error.message || String(error),
-          attempts: row.attempts,
+          attempts: row?.attempts ?? 0,
           maxAttempts,
           now,
         });
-        if (newStatus === NotificationStatus.FAILED) {
+        if (newStatus === NotificationStatus.CANCELLED) {
+          result.cancelled += 1;
+        } else if (newStatus === NotificationStatus.FAILED) {
           result.failed += 1;
           logger.error('Notification dead-lettered after max attempts', {
             operation: 'notifications:dispatch:dead-letter',

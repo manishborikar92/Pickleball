@@ -84,7 +84,7 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
 
   const bookingsByCourt = new Map();
   for (const slot of bookingSlots) {
-    if (!isLiveOccupancy(slot, now) || (slot.status === 'completed' && kind !== 'walk_in')) continue;
+    if (!isLiveOccupancy(slot, now) || (slot.status === 'completed' && !['walk_in', 'overview'].includes(kind))) continue;
     if (!bookingsByCourt.has(slot.courtId)) bookingsByCourt.set(slot.courtId, []);
     bookingsByCourt.get(slot.courtId).push(slot);
   }
@@ -108,7 +108,7 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
             venue, date, kind, now, calendar, start, end, bookings: bookingsByCourt.get(court.id) || [],
           });
           const slot = { start_time: start, end_time: end, status };
-          if (status === 'available' && kind !== 'admin_block') {
+          if (status === 'available' && !['admin_block', 'overview'].includes(kind)) {
             slot.unit_price = pricingService.calculateUnitPrice({ court, slotDate: date, slotStartTime: start, pricingRules });
           }
           slots.push(slot);

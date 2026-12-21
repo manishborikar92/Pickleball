@@ -23,6 +23,24 @@ export async function requireManagementPermission(db, principal, venueId, permis
   return assignment.role.name;
 }
 
+export async function requireCustomerGlobalPermission(tx, { principal, venueId, userId, permission, clock = () => new Date() }) {
+  await requireManagementPermission(tx, principal, venueId, permission, clock());
+  const bookings = await tx.booking.findMany({
+    where: { userId, bookingType: { not: 'admin_block' } },
+    distinct: ['venueId'], select: { venueId: true },
+  });
+  const credits = await tx.walletTransaction.findMany({
+    where: { userId, issuanceVenueId: { not: null } },
+    distinct: ['issuanceVenueId'], select: { issuanceVenueId: true },
+  });
+  const venues = new Set([...bookings.map((row) => row.venueId), ...credits.map((row) => row.issuanceVenueId)]);
+  for (const associatedVenue of venues) {
+    if (associatedVenue !== venueId) {
+      await requireManagementPermission(tx, principal, associatedVenue, permission, clock());
+    }
+  }
+}
+
 export async function auditManagement(tx, { principal, venueId, userId, action, resourceId, requestId, metadata = {} }) {
   return tx.adminAuditEvent.create({ data: { actorId: principal.subject, subjectUserId: userId, venueId, action, resourceId, requestId, metadata } });
 }

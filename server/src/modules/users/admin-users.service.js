@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '../../lib/prisma.js';
 import { Permissions } from '../../shared/auth-constants.js';
-import { auditManagement, lockManagedUsers, requireManagementPermission } from '../../shared/admin-management.js';
+import { auditManagement, lockManagedUsers, requireCustomerGlobalPermission, requireManagementPermission } from '../../shared/admin-management.js';
 import { lockPhoneNumbers } from '../../shared/phone-user.js';
 import { AppError, BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 import { buildPagination } from '../../utils/pagination.js';
@@ -12,6 +12,7 @@ import { createOtpProvider } from '../auth/otp.provider.js';
 import { revokeSessions } from '../auth/session.repository.js';
 import { serializeModerationInstance } from '../rewards/rewards.service.js';
 import { serializeBookingSummary, serializeWalletTransaction } from './users.repository.js';
+import { issueAdministrativeWalletCredit } from './wallet-credit.js';
 
 const bookingScope = (venueId) => ({ venueId, bookingType: { not: 'admin_block' } });
 const customerScope = (venueId) => ({ deletedAt: null, phone: { not: null }, bookings: { some: bookingScope(venueId) } });
@@ -29,18 +30,11 @@ export function createAdminUsersService({ config, prisma, otpProvider = createOt
     if (!user) throw new NotFoundError('Customer not found');
     return user;
   }
-  async function globalAuthority(tx, context, permission) {
-    await authority(tx, context, permission);
-    const bookings = await tx.booking.findMany({ where: { userId: context.id, bookingType: { not: 'admin_block' } }, distinct: ['venueId'], select: { venueId: true } });
-    const credits = await tx.walletTransaction.findMany({ where: { userId: context.id, issuanceVenueId: { not: null } }, distinct: ['issuanceVenueId'], select: { issuanceVenueId: true } });
-    const venues = new Set([...bookings.map((row) => row.venueId), ...credits.map((row) => row.issuanceVenueId)]);
-    for (const venueId of venues) if (venueId !== context.venueId) await authority(tx, { ...context, venueId }, permission);
-  }
   async function lockCustomer(tx, context, permission) {
     await authority(tx, context, permission);
     await customer(tx, context);
     await lockManagedUsers(tx, context.id, context.principal.subject);
-    await globalAuthority(tx, context, permission);
+    await requireCustomerGlobalPermission(tx, { principal: context.principal, venueId: context.venueId, userId: context.id, permission, clock });
     return customer(tx, context);
   }
   return {
@@ -82,16 +76,18 @@ export function createAdminUsersService({ config, prisma, otpProvider = createOt
         await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 192))`;
         const user = await lockCustomer(tx, context, Permissions.ISSUE_CREDITS);
         const amount = new Prisma.Decimal(input.amount.toFixed(2));
+        if (await tx.adminAuditEvent.findFirst({
+          where: { venueId, actorId: principal.subject, action: 'booking:cancelled', metadata: { path: ['request_key'], equals: requestKey } },
+        })) throw new ConflictError('Submission key was used for a booking cancellation', { code: 'IDEMPOTENCY_KEY_REUSED' });
         const replay = await tx.walletTransaction.findFirst({ where: { issuanceVenueId: venueId, issuedBy: principal.subject, requestKey } });
         if (replay) {
           if (replay.userId !== id || !replay.amount.equals(amount) || replay.reason !== input.reason || replay.bookingId !== (input.booking_id ?? null)) throw new ConflictError('Submission key was used for another credit', { code: 'IDEMPOTENCY_KEY_REUSED' });
           return { replay: true, entry: walletEntry(replay) };
         }
         if (input.booking_id && !await tx.booking.findFirst({ where: { ...bookingScope(venueId), id: input.booking_id, userId: id }, select: { id: true } })) throw new NotFoundError('Booking not found');
-        const balance = user.walletCredits.plus(amount);
-        if (balance.greaterThan('99999999.99')) throw new ConflictError('Credit would exceed the wallet balance limit', { code: 'WALLET_LIMIT_EXCEEDED' });
-        await tx.user.update({ where: { id }, data: { walletCredits: { increment: amount } } });
-        const entry = await tx.walletTransaction.create({ data: { userId: id, bookingId: input.booking_id, type: 'credit_issued', amount, balanceAfter: balance, reason: input.reason, issuanceVenueId: venueId, issuedBy: principal.subject, requestKey } });
+        const entry = await issueAdministrativeWalletCredit(tx, {
+          user, amount, bookingId: input.booking_id, reason: input.reason, venueId, actorId: principal.subject, requestKey,
+        });
         await auditManagement(tx, { principal, venueId, userId: id, action: 'customer:credit_issued', resourceId: entry.id, requestId, metadata: { amount: amount.toFixed(2), booking_id: input.booking_id ?? null } });
         await tx.notification.create({ data: { walletTransactionId: entry.id, venueId, userId: id, type: 'wallet_credit_issued', scheduledFor: clock() } });
         return { replay: false, entry: walletEntry(entry) };

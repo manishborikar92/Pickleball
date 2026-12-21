@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { startTransition, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Card } from "@/components/shared";
 import { AlertCircle, RefreshCw } from "lucide-react";
 
 export default function AdminError({ error, reset }) {
+  const router = useRouter();
   useEffect(() => {
     console.error("Admin error:", error);
   }, [error]);
@@ -19,7 +21,7 @@ export default function AdminError({ error, reset }) {
         <p className="mb-6 text-sm text-muted">
           An error occurred in the admin panel. Please try again or contact support.
         </p>
-        <Button onClick={() => reset()} variant="primary" className="justify-center">
+        <Button onClick={() => startTransition(() => { router.refresh(); reset(); })} variant="primary" className="justify-center">
           <RefreshCw className="h-4 w-4 shrink-0" />
           <span>Try Again</span>
         </Button>

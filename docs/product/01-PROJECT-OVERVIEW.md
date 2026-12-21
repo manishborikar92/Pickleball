@@ -8,17 +8,18 @@ A Pickleball Court Booking Platform designed for frictionless user-facing bookin
 
 ## 2. MVP Scope vs. Future Enhancements
 
-This distinction is maintained throughout all documents. The single-venue launch retains existing functionality and the six pending application gaps listed below. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
+This distinction is maintained throughout all documents. The single-venue launch retains existing functionality and the three pending application gaps listed below. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
 
 ### Implemented Application Functionality
 - Court booking with row-level slot locking and 10-minute hold
 - **Dual-surface authentication:** WhatsApp OTP (customers) via both modal (booking context) and dedicated `/login` `/onboarding` pages; email + password (admins) via `/admin/login` — both share the same JWT layer
 - Razorpay UPI-only payment with full webhook handling and idempotency
-- Monetary wallet credit system, including authorized manual credits; facility-initiated cancellation remains pending.
+- Monetary wallet credit system, including authorized manual credits and facility-initiated cancellation with transactional wallet credit.
 - Dynamic pricing (base price + time/day modifiers + coupon)
 - Schedule management with daily exceptions filterable by date and court
 - Administrative court metadata and operational status management with booking conflict protection
-- Walk-in and admin-block entry
+- Walk-in and admin-block entry, administrative block release and booking cancellation
+- Venue-scoped admin overview with revenue, utilization, active holds and daily activity
 - Digital waiver and no-cancellation acknowledgment
 - Admin credential-based auth (email + password) with venue-scoped invitations, activation, password recovery, and enforced password changes
 - Administrative account and customer management at `/admin/users`, including lifecycle controls, histories, manual credits and verified phone updates
@@ -30,9 +31,6 @@ This distinction is maintained throughout all documents. The single-venue launch
 
 | Area | Remaining requirement | Audit gap |
 |---|---|---|
-| Admin overview | Venue-scoped revenue, utilization, pending holds and daily activity | 4.1 |
-| Bookings | Facility-initiated cancellation with transactional wallet credit | 4.2 |
-| Court blocks | Release administrative blocks and refresh availability | 4.3 |
 | Checkout | Customer choice to use wallet credits | 6.1 |
 | Waiver | Independent booking-time and policy acknowledgement checkboxes | 6.2 |
 | Booking history | Server-backed pagination | 6.4 |

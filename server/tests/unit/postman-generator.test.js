@@ -59,6 +59,11 @@ test('booking examples let callers opt into a coupon and show the required hold 
   const admin = collections.find(({ info }) => info.name === 'Admin Operations');
   const walkIn = admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/walk-in')).request;
   assert.equal(JSON.parse(walkIn.body.raw).coupon_code, undefined);
+  const cancel = admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/:id/cancel')).request;
+  assert.ok(cancel.header.some(({ key, value }) => key === 'Idempotency-Key' && value === '{{idempotencyKey}}'));
+  assert.deepEqual(Object.keys(JSON.parse(cancel.body.raw)), ['reason']);
+  assert.equal(admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/:id/release')).request.method, 'POST');
+  assert.equal(admin.item.find(({ request }) => request.url.raw.endsWith('/overview')).request.method, 'GET');
   const credit = admin.item.find(({ request }) => request.url.raw.endsWith('/users/:id/credits')).request;
   assert.ok(credit.header.some(({ key, value }) => key === 'Idempotency-Key' && value === '{{idempotencyKey}}'));
   assert.equal(JSON.parse(credit.body.raw).booking_id, undefined);

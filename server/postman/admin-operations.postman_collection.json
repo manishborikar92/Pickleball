@@ -6,6 +6,43 @@
   },
   "item": [
     {
+      "name": "Read the venue overview for today",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/overview",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "overview"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List administrative courts",
       "request": {
         "method": "GET",
@@ -994,6 +1031,112 @@
               "language": "json"
             }
           }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Cancel an upcoming booking and issue wallet credit",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{idempotencyKey}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/bookings/:id/cancel",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "bookings",
+            ":id",
+            "cancel"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{bookingId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Court maintenance\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Release an administrative court block",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/bookings/:id/release",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "bookings",
+            ":id",
+            "release"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{bookingId}}"
+            }
+          ]
         },
         "auth": {
           "type": "bearer",

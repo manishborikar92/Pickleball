@@ -58,6 +58,26 @@ export const venueLocalDateTime = (instant, timezone = 'UTC') => {
   return { date: `${value.year}-${value.month}-${value.day}`, time: `${value.hour}:${value.minute}` };
 };
 
+// The first instant of a local calendar date, including days with a DST shift
+// at midnight. Search by local date so the next boundary need not be 24h away.
+export const venueDayBounds = (instant, timezone) => {
+  const { date } = venueLocalDateTime(instant, timezone);
+  const nextDate = toDateValue(date);
+  nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+  const startOfDate = (target) => {
+    const nominal = toDateValue(target).getTime();
+    let low = nominal - 36 * 3600e3;
+    let high = nominal + 36 * 3600e3;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (venueLocalDateTime(new Date(mid), timezone).date < target) low = mid + 1;
+      else high = mid;
+    }
+    return new Date(low);
+  };
+  return { date, start: startOfDate(date), end: startOfDate(toDateOnly(nextDate)) };
+};
+
 export const intervalsOverlap = (startA, endA, startB, endB) => (
   timeToMinutes(startA) < timeToMinutes(endB) && timeToMinutes(startB) < timeToMinutes(endA)
 );
@@ -83,17 +103,24 @@ export const localDateTimeToUtc = (date, time, venueTimezone) => {
   const timeStr = formatTime(time);
   const localISO = `${dateStr}T${timeStr}:00`;
   const localUtc = new Date(`${localISO}Z`);
-  const tzString = localUtc.toLocaleString('en-US', { timeZone: venueTimezone, timeZoneName: 'longOffset' });
-  const match = tzString.match(/GMT([+-])(\d+):?(\d+)?/);
-  if (!match) {
-    return localUtc;
-  }
-  const sign = match[1] === '+' ? 1 : -1;
-  const hours = parseInt(match[2], 10);
-  const minutes = parseInt(match[3] || '0', 10);
-  const offsetMs = sign * (hours * 60 + minutes) * 60 * 1000;
-
-  return new Date(localUtc.getTime() - offsetMs);
+  const formatter = new Intl.DateTimeFormat('en-US', { timeZone: venueTimezone, timeZoneName: 'longOffset' });
+  const offset = (instant) => {
+    const name = formatter.formatToParts(instant).find(({ type }) => type === 'timeZoneName')?.value;
+    const match = name?.match(/GMT([+-])(\d+):?(\d+)?/);
+    if (!match) return 0;
+    return (match[1] === '+' ? 1 : -1) * (Number(match[2]) * 60 + Number(match[3] || 0)) * 60000;
+  };
+  const nominal = localUtc.getTime();
+  const offsets = new Set([-36, 0, 36].map((hour) => offset(new Date(nominal + hour * 3600e3))));
+  const candidates = [...offsets].map((value) => new Date(nominal - value)).sort((a, b) => a - b);
+  if (candidates.length === 1) return candidates[0];
+  // Repeated wall times resolve to the earlier instant. A skipped wall time
+  // advances through the gap, keeping the venue's wall-clock date semantics.
+  const target = `${dateStr}T${timeStr}`;
+  return candidates.find((candidate) => {
+    const local = venueLocalDateTime(candidate, venueTimezone);
+    return `${local.date}T${local.time}` >= target;
+  }) || candidates.at(-1);
 };
 
 /**

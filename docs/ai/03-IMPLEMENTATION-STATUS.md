@@ -4,13 +4,15 @@
 
 > **Final review:** After strengthening scratch isolation to check effective column-level grants as well as table-level grants, the database-independent backend suite passed 254 cases and the frontend suite passed 116 cases. Both lint suites, Prisma validation, the production build and Postman regeneration passed. The updated isolation predicate was verified with a read-only PostgreSQL query against the existing restricted role.
 
+> **Admin booking and overview validation (2026-12-21):** 270 backend unit/injected-route tests and 117 frontend unit tests passed, along with backend/frontend lint, Prisma validation and generation, production build, OpenAPI and Postman regeneration. The built frontend passed a synthetic-API Chrome smoke covering overview metrics, error recovery, desktop/mobile layout, cancellation confirmation and submission, form availability reset and block release. The desktop overview, cancellation dialog and mobile block-release dialog were visually inspected. The PostgreSQL suite and targeted real-API Playwright workflows were attempted but blocked by missing `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA`. Their new regression cases require the approved restricted scratch connection before end-to-end sign-off.
+
 This document tracks the actual implementation status of all features defined in the product specifications.
 
 ---
 
 ## 1. Feature Status Summary
 
-The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks six retained implementation gaps and 23 deferred, planned or operational items. Gaps 3.1 and 3.2 are implemented. Six former active gaps were deferred during scope reconciliation. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
+The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks three retained implementation gaps and 23 deferred, planned or operational items. Gaps 3.1, 3.2 and 4.1–4.3 are implemented. Six former active gaps were deferred during scope reconciliation. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
 
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
@@ -29,6 +31,8 @@ We classify codebase features using the following lifecycle states:
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
 | Admin Court Management | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/venues` + `web/src/app/(admin)/admin/courts` |
 | Admin Walk-Ins & Court Blocks | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
+| Admin Overview Analytics | **Implemented** (PostgreSQL/browser validation pending restricted test connection) | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings/admin-overview.*` + `web/src/app/(admin)/admin/overview` |
+| Admin Cancellation & Block Release | **Implemented** (PostgreSQL/browser validation pending restricted test connection) | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
 | Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [verification scope](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) | `server/src/modules/payments` |
 | Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [PIN audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#21-excluded-complete-or-non-applicable-items) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
@@ -77,7 +81,8 @@ We classify codebase features using the following lifecycle states:
 - [x] **Slot Grid Generator**: Applies hours and timed exceptions, venue-local rollover, and time-interval occupancy to public and operator availability in the Venues service.
 - [x] **PostgreSQL Hold Lock**: Reservations use a shared venue lock for calendar validation, the partial unique index and a GiST interval exclusion constraint.
 - [x] **Expiry Daemon**: The sweeper, payment path, and competing reservation path use the same booking expiry and wallet restoration routine. Initiated provider payments remain available for late reconciliation.
-- [x] **Admin Bookings**: Venue list and filters, server-quoted cash walk-ins, reasoned court blocks, and idempotent reservation creation.
+- [x] **Admin Bookings**: Venue list and filters, server-quoted cash walk-ins, reasoned court blocks, idempotent reservation creation and transactional block release with availability refresh.
+- [x] **Admin Overview**: Venue-scoped snapshot of successful capture-cohort revenue net of processed refunds plus cash, court-minute utilization, active holds, court grid and daily activity; authorized venue selection and loading/error states.
 - [x] **Session-Range Slot Selection (web)**: All slot-grid clicks run through the pure `reduceSlotClick` reducer (`web/src/lib/bookingEngine.js`) — one shared time range mirrored across every selected court (asymmetric selections are unrepresentable), jump-fill to a distant slot with auto-selected intermediates, and proactive 12-slot / 8-court session caps mirroring the backend Joi validators. Shared-availability start times (`getSharedAvailableSlotTimes`) render an accent-border highlight on slots open across all courts.
 - [x] **Commit-on-Confirm Checkout & Hybrid Persistence (web)**: Nothing is reserved during review; `checkoutBookingAction` runs hold → waiver → initiate-payment in one server pass at the final Confirm & Pay click (`runCheckout` in `web/src/lib/services/checkout.js`). `/venues/[slug]/book` uses the **Hybrid Persistence Architecture**: selected dates sync to URL search params (`?date=YYYY-MM-DD`) for deep-linking and SSR pre-fetching in `BookPage`; draft court selections, time ranges, and coupons persist in `sessionStorage` (`pb:draft:${venueId}`, version: 1, 2-hour TTL) with live availability intersection on mount; active holds persist under `pb:hold:${venueId}`. `useCountdown` drives the live 10-minute payment countdown, allowing reloads and checkout dismissal to resume payment (`confirmHeldBookingAction`). Expiry releases local state and returns the user to the grid.
 
@@ -91,7 +96,7 @@ We classify codebase features using the following lifecycle states:
 
 - [x] **Wallet balance and ledger**. `User.walletCredits` and `wallet_transactions` record internal credits.
 - [x] **Checkout reservation**. An open order keeps its wallet allocation across payment attempts until the hold ends or settles.
-- [ ] **Facility-initiated cancellation**. The documented wallet-credit policy remains outside the Razorpay work. The administrative cancellation endpoint and screen remain pending.
+- [x] **Facility-initiated cancellation**. Venue-scoped pre-start cancellation of confirmed and walk-in bookings enforces booking and global credit authority, changes all slot states, credits the recorded settlement (including redeemed wallet funds), voids booking notifications and writes the ledger and audit atomically. Matching submissions replay. The admin interface confirms and refreshes the operation. Automatic cancellation notices remain deferred.
 
 ### 2.6 Reviews (API and customer review page built)
 - [x] **Review Submission API**: `POST /reviews` records a 1–5 rating and optional comment for the caller's own **completed** booking; enforces ownership, completion, and one-review-per-booking (unique `booking_id`).
@@ -130,7 +135,7 @@ We classify codebase features using the following lifecycle states:
 Implements the T-24h/T-2h reminders and post-session review requests of `docs/product/02-BUSINESS-LOGIC.md` §8 (ADR-011).
 - [x] **PostgreSQL Outbox + In-Process Dispatcher**: A `notifications` table (idempotency `UNIQUE(booking_id, type)`, `(status, scheduled_for)` index) is the outbox; the existing `core/scheduler.js` runs a `dispatch-due-notifications` job that claims due rows atomically (`scheduled → sending`), re-checks booking eligibility at dispatch time, retries with backoff, and dead-letters at `maxAttempts`. No BullMQ/pg-boss, no Redis — see ADR-011 for why.
 - [x] **Planner Injected at Confirm**: A `notificationPlanner` service is injected into the bookings repository and runs inside online capture and wallet confirmation, plus admin walk-ins, scheduling reminder (`reminder_t24`, `reminder_t2h` from the session-start UTC) and review (`review_request` at session-end UTC) rows atomically. Phantom/force-expired payments schedule nothing; duplicate confirms are absorbed by the unique constraint.
-- [x] **Eligibility Re-check at Dispatch**: Reminders send while `confirmed|walk_in`, `skipped` if the session already ended, `cancelled` if voided; the review request sends only once `completed` (released back to `scheduled` while the completion sweeper catches up, giving up after a 48h max delay).
+- [x] **Eligibility Re-check at Dispatch**: Reminders send while `confirmed|walk_in`, `skipped` if the session already ended, `cancelled` if voided; the review request sends only once `completed` (released back to `scheduled` while the completion sweeper catches up, giving up after a 48h max delay). Booking cancellation voids scheduled/claimed rows transactionally; the dispatcher reads the claim again before transport and guards retry transitions against voided rows.
 - [x] **Transport Abstraction (Dry-Run by Default)**: `notifications.transport.js` generalizes the OTP-provider pattern — dry-run (log + `provider: 'dry_run'`) until `NOTIFICATIONS_TRANSPORT_MODE=live` and the four approved templates are configured, then POSTs the utility template to the Meta Graph API. Scheduling/business logic never call the transport directly.
 - [x] **Manual Credit Notification**: A `wallet_credit_issued` outbox row uniquely references the ledger entry and commits with manual credit issuance. Dispatch checks verified recipient phone, sends amount and balance, and reports interrupted delivery with unknown outcome for review.
 - [x] **Review Link**: The review request carries the absolute link `${FRONTEND_BASE_URL}/review/{bookingId}` (the existing owner-verified review page).

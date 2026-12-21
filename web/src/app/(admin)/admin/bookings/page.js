@@ -9,6 +9,7 @@ import { adminDate, bookingStatuses, venueIdSchema } from "@/lib/schemas/admin-o
 async function BookingsContent({ session, searchParams }) {
   const [venue, params] = await Promise.all([getOperationsVenue(), searchParams]);
   const canManage = venuePermission(session, venue.id, "manage_bookings");
+  const canCancel = canManage && venuePermission(session, venue.id, "issue_credits");
   const canWalkIn = venuePermission(session, venue.id, "walk_in_entry");
   if (!canManage && !canWalkIn) return <FormAlert message="You cannot manage bookings at this venue." />;
   const query = {};
@@ -22,7 +23,7 @@ async function BookingsContent({ session, searchParams }) {
     ? "Choose an end date on or after the start date."
     : "";
   const payload = canManage && !filterError && await adminVenueRequest(venue.id, "manage_bookings", `/bookings?${new URLSearchParams(query)}`);
-  return <BookingsManager {...{ venue, query, canManage, canWalkIn, filterError }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
+  return <BookingsManager {...{ venue, query, canManage, canCancel, canWalkIn, filterError }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
 }
 
 export default async function AdminBookingsPage({ searchParams }) {

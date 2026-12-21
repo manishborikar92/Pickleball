@@ -561,6 +561,8 @@ The checkout screen displays the full session time in an unambiguous format (e.g
 
 An operator with `manage_bookings` can select active courts and a shared consecutive range of unstarted slots, including dates beyond the customer advance window. The system records the reason and inserts all selected `booking_slots` rows with `status = 'admin_block'` under one `bookings` parent. These appear as unavailable to customers.
 
+An operator with `manage_bookings` at that venue can release an active administrative block before its session ends. The parent and all child slots transition to `cancelled` together, retaining the original block history and audit record. Public availability restores eligible unstarted intervals under the effective calendar. Duplicate releases are rejected.
+
 ### 6.5 Walk-in Entry
 
 An operator with `walk_in_entry` selects courts and consecutive slots for the venue's current day. The first slot can be in progress if time remains and the full interval is free. The system:
@@ -583,15 +585,17 @@ All bookings are **100% non-refundable** once confirmed. Users acknowledge this 
 
 When the **business** must cancel (flood, power outage, court damage), the Admin initiates the cancellation workflow:
 
-1. Admin selects the affected booking(s) and triggers cancellation.
+1. An administrator with `manage_bookings` and `issue_credits` at the booking venue selects an upcoming confirmed or walk-in booking and supplies a cancellation reason and UUID submission key. As the wallet is global, `issue_credits` is also required across the customer's associated venues.
 2. System verifies that the session has not started yet. **Admin cancellations are strictly restricted to bookings where the current time is before the local session start time.**
-3. System updates `bookings.status` → `cancelled`.
+3. System atomically updates `bookings.status` and every child `booking_slots.status` → `cancelled`.
 4. Instead of a bank refund (which incurs gateway fees), the system:
-   - Calculates credit amount = `payments.amount` (or `total_amount` if walk-in).
-   - Inserts a `wallet_transactions` record of type `credit_issued`.
+   - Calculates the full recorded INR settlement (successful applied Razorpay payment plus redeemed wallet credits, wallet-only settlement, or recorded cash walk-in total), less any processed refunds. Pending refunds or inconsistent settlements require review.
+   - Inserts a positive `wallet_transactions` record of type `credit_issued`, attributed to the operator, venue and submission key. A zero-value booking is cancelled with an audit event and no wallet movement.
    - Increments `users.wallet_credits` by the credit amount.
-5. Voids scheduled notifications for the cancelled booking. The automatic WhatsApp cancellation and credit notice is deferred; operators can inform the customer through existing support channels.
+5. Voids scheduled and claimed notifications for the cancelled booking. The dispatcher rechecks eligibility before sending. Already-submitted provider messages may still be delivered. The automatic WhatsApp cancellation and credit notice is deferred. Operators can inform the customer through existing support channels.
 6. Credits are available for the user's next booking. The customer wallet-credit toggle remains in the current scope; existing checkout automatically applies available credits.
+
+The booking, slots, wallet balance, ledger, notification voiding and administrative audit commit together. An equivalent submission is replayable without duplicate credits. Previously issued rewards retain their current lifecycle and confirmed coupon redemptions retain their usage history.
 
 ### 7.3 Completed Bookings Terminal Lock
 
@@ -677,15 +681,20 @@ The admin dashboard surfaces the following at launch:
 
 - Bookings list: filterable by date, court, status.
 - Today's revenue total and booking count.
+- Active court count, venue-wide unexpired `pending_payment` hold count, court utilization and today's court grid/activity. Today's booking count includes confirmed, walk-in and completed customer reservations.
 - User lookup by phone: booking history, wallet balance.
 
 Customer lookup requires `manage_bookings` at a venue where the customer has non-block booking history. This permission also grants access to that venue's booking and reward history. `issue_credits` grants wallet history and manual credit issuance, and `manage_courts` grants phone-number changes. Global wallet and phone changes require these permissions across the customer's associated venues. Phone changes preserve identity and history, require verification of the unique replacement number, revoke OTP sessions and invalidate outstanding codes. Coupon limits count previous redemptions by the customer identity as well as the phone number, retaining original redemption records.
 
 #### 10.3.1 Financial Revenue Source of Truth
 * **Rule**: All financial revenue reporting must be derived from the `payments` table.
-* **Calculation**: Sum captured amounts where `payments.gateway = 'razorpay'` and `payments.status = 'success'`, then subtract processed refund amounts associated with those captured payments.
-* **Implementation status**. This calculation is a reporting requirement. The admin overview currently leaves revenue blank pending an analytics API.
+* **Calculation**: Sum captured amounts where `payments.gateway = 'razorpay'` and `payments.status = 'success'`, then subtract all processed refund amounts associated with those captured payments and add successful cash payments. Today's cohort is defined by `captured_at` for Razorpay and `created_at` for cash, within the half-open interval between consecutive venue-local midnights. Wallet settlement, failed and initiated payments are excluded from new revenue.
+* **Implementation**: `GET /admin/venues/:venueId/overview` exposes a consistent venue-scoped snapshot to administrators with `manage_bookings`.
 * **Note**: Bookings and slot statuses are used strictly for court utilization and operational metrics (e.g. counting past vs. upcoming sessions), never as the financial source of truth.
+
+#### 10.3.2 Operational metrics
+
+Utilization is customer-reserved court-minutes (confirmed, walk-in and completed stored intervals) divided by the full generated operating court-minutes of currently active courts, expressed as a percentage. Schedule closures and timed schedule blocks remove capacity; administrative booking blocks remain part of operating capacity without contributing customer minutes. Unexpired holds appear in the grid and pending-hold count without contributing utilization. Stored intervals are intersected with eligible operating intervals and overlapping portions counted once. No operating capacity produces N/A; available capacity without customer reservations produces 0%. Daily activity retains the stored booking interval and historical status even after calendar changes.
 
 ---
 

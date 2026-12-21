@@ -12,6 +12,8 @@ import { normalizeIndianPhone } from '../auth/auth.utils.js';
 import logger from '../../utils/logger.js';
 import { toPaise } from '../payments/razorpay.js';
 import { couponError } from '../venues/coupons.js';
+import { bookingActions } from './admin-booking-state.js';
+import { buildAdminOverview } from './admin-overview.service.js';
 
 const DEFAULT_HOLD_TTL_SECONDS = 10 * 60; // 10 minutes
 const DEFAULT_ACTIVE_HOLD_LIMIT = 2;
@@ -115,25 +117,32 @@ const serializeBooking = (booking) => ({
   })),
 });
 
-const serializeAdminBooking = (booking) => ({
-  id: booking.id,
-  booking_type: booking.bookingType,
-  status: booking.status,
-  slot_date: toDateOnly(booking.slotDate),
-  session_start_time: formatTime(booking.sessionStartTime),
-  session_end_time: formatTime(booking.sessionEndTime),
-  player_name: booking.bookingType === 'admin_block' ? null : booking.user?.name,
-  notes: booking.notes,
-  total_amount: Number(booking.totalAmount),
-  courts: [...new Map(booking.slots.map(({ court }) => [court.id, court])).values()],
-  slots: booking.slots.map((slot) => ({
-    court_id: slot.courtId,
-    start_time: formatTime(slot.slotStartTime),
-    end_time: formatTime(slot.slotEndTime),
-    status: slot.status,
-  })),
-  payment: booking.payments[0] || null,
-});
+const serializeAdminBooking = (booking, now) => {
+  const cash = booking.payments.find(({ gateway }) => gateway === 'cash');
+  const actions = bookingActions(booking, now);
+  return {
+    id: booking.id,
+    booking_type: booking.bookingType,
+    status: booking.status,
+    slot_date: toDateOnly(booking.slotDate),
+    session_start_time: formatTime(booking.sessionStartTime),
+    session_end_time: formatTime(booking.sessionEndTime),
+    player_name: booking.bookingType === 'admin_block' ? null : booking.user?.name,
+    notes: booking.notes,
+    total_amount: Number(booking.totalAmount),
+    courts: [...new Map(booking.slots.map(({ court }) => [court.id, { id: court.id, name: court.name }])).values()],
+    slots: booking.slots.map((slot) => ({
+      court_id: slot.courtId,
+      start_time: formatTime(slot.slotStartTime),
+      end_time: formatTime(slot.slotEndTime),
+      status: slot.status,
+    })),
+    currency: booking.venue.currency,
+    payment: cash ? { gateway: cash.gateway, amount: Number(cash.amount), currency: cash.currency, status: cash.status } : null,
+    ...actions,
+    cancellation_credit: booking.creditAuthorized ? actions.cancellation_credit : null,
+  };
+};
 
 export const createBookingsService = ({
   repository,
@@ -280,9 +289,30 @@ export const createBookingsService = ({
       return availabilityService.getAvailability({ venueId, date, kind });
     },
 
-    async listAdminBookings({ venueId, query }) {
-      const { rows, pagination } = await repository.listAdminBookings({ venueId, query });
-      return { rows: rows.map(serializeAdminBooking), pagination };
+    async listAdminBookings({ venueId, query, principal }) {
+      const { rows, pagination } = await repository.listAdminBookings({ venueId, query, principal });
+      const now = clock();
+      return { rows: rows.map((booking) => serializeAdminBooking(booking, now)), pagination };
+    },
+
+    async getAdminOverview({ venueId }) {
+      const now = clock();
+      const data = await repository.getAdminOverview({ venueId, now });
+      return buildAdminOverview({ ...data, now, serializeBooking: (booking) => serializeAdminBooking(booking, now) });
+    },
+
+    async cancelAdminBooking(context) {
+      const result = await repository.cancelAdminBooking({ ...context, clock });
+      if (!result.replay) logger.info('Admin booking cancelled', {
+        venueId: context.venueId, bookingId: context.id, actorId: context.principal.subject, requestId: context.requestId,
+      });
+      return result;
+    },
+
+    async releaseAdminBlock(context) {
+      const result = await repository.releaseAdminBlock({ ...context, clock });
+      logger.info('Admin block released', { venueId: context.venueId, bookingId: context.id, actorId: context.principal.subject, requestId: context.requestId });
+      return result;
     },
 
     async previewWalkIn({ venueId, input }) {
@@ -348,7 +378,7 @@ export const createBookingsService = ({
           operation: kind, venueId, actorId, requestId, bookingId: result.id, slots: slotUnits.length,
         });
       }
-      const booking = serializeAdminBooking(await repository.getAdminBooking(venueId, result.id));
+      const booking = serializeAdminBooking(await repository.getAdminBooking(venueId, result.id), clock());
       return { booking, replay: result.replay };
     },
 

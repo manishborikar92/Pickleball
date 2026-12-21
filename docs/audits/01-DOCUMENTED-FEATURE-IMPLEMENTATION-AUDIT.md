@@ -12,8 +12,8 @@
 | Classification | Count | Scope Notes |
 |---|---:|---|
 | **Total Documented Requirements Reviewed** | **74** | Explicit requirements across all reviewed `.md`/`.txt` specifications, ADRs, integration docs, plans, and prior audit baselines |
-| **Fully Implemented (Excluded from Active Gap Count)** | **44** | Includes completed Gaps 1.1–1.3, 2.1, 2.3, 3.1–3.2 and 5.1–5.3, recorded below for traceability |
-| **Remaining Implementation Gaps (Active Scope)** | **6** | **2 Missing**, **4 Partially Implemented** |
+| **Implemented (Excluded from Active Gap Count)** | **47** | Includes completed Gaps 1.1–1.3, 2.1, 2.3, 3.1–3.2, 4.1–4.3 and 5.1–5.3, recorded below for traceability; database/browser validation of 4.1–4.3 awaits the restricted scratch connection |
+| **Remaining Implementation Gaps (Active Scope)** | **3** | **3 Partially Implemented** |
 | **Explicitly Deferred / Planned / External Ops** | **23** | Original 17 follow-up and operational items plus six gaps deferred by the approved Phase 2 scope reconciliation |
 | **Withdrawn from Product Scope** | **1** | Gap 2.2 was withdrawn by product decision. |
 
@@ -35,17 +35,17 @@ The following items carried in earlier audit documents were verified as complete
 10. **Permanently Deleting Operating-Hours Templates** — Documented in [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§10.1) and [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md) (§10) as supporting deactivation (`is_active: false`) rather than permanent template deletion (confirmed in [`admin-calendar.routes.js`](../../server/src/modules/venues/admin-calendar.routes.js#L34-L45), where only daily exceptions expose `DELETE`). Excluded as non-gap.
 
 ### 2.2 Corrections Made to Prior Audit Assessments
-* **Admin Booking Slots and Schedule Management status:** The `court_id` exception filter is implemented (Gap 3.1). Force-cancellation / block release remain pending (Gaps 4.2 and 4.3).
+* **Admin Booking Slots and Schedule Management status:** The `court_id` exception filter is implemented (Gap 3.1). Venue-qualified force cancellation and block release are implemented (Gaps 4.2 and 4.3).
 * **Promotions and pricing status:** Gaps 5.1–5.3 are implemented. Venue managers can manage coupons and pricing rules, and checkout records coupon usage with both redemption limits enforced. See Section 3.5.
-* **Admin Overview implementation details:** Previously cited a deleted mock helper in `lib/api.js`; updated to reflect [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js), which now reads real `activeCourts` via `getLiveVenue()` and returns `null` (rendered as `"—"` in [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js#L8-L14)) for missing backend analytics metrics (Gap 4.1).
-* **Admin force-cancellation endpoint path:** Updated stale `POST /bookings/:id/cancel` reference to the documented `POST /admin/bookings/:id/cancel` contract in [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#booking-management) (Gap 4.2).
+* **Admin Overview implementation details:** [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js) requests the authorized venue's live overview snapshot, rendered by [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js) (Gap 4.1).
+* **Admin force-cancellation endpoint path:** `POST /admin/venues/:venueId/bookings/:id/cancel` follows the venue-scoped administrative API contract (Gap 4.2).
 * **Playwright E2E scope:** [`web/e2e/`](../../web/e2e) now includes seven specs, including `customer-auth`, `admin-pricing` and `admin-courts`, alongside the `node:test` suites (Section 4, Item 16).
 
 ---
 
 ## 3. Feature Implementation Register
 
-The approved current scope retains Gaps 4.1, 4.2, 4.3, 6.1, 6.2 and 6.4 (server-backed pagination). Gaps 3.1 and 3.2 are complete. Six existing gaps are deferred in Section 4.
+The approved current scope retains Gaps 6.1, 6.2 and 6.4 (server-backed pagination). Gaps 3.1, 3.2 and 4.1–4.3 are implemented. Six existing gaps are deferred in Section 4.
 
 ### 3.1 Admin Authentication and User Management
 
@@ -137,32 +137,32 @@ The approved current scope retains Gaps 4.1, 4.2, 4.3, 6.1, 6.2 and 6.4 (server-
 
 ### 3.4 Admin Bookings and Overview Analytics
 
-#### Gap 4.1: Admin Overview Dashboard Live Revenue, Utilization, Pending Holds, and Today's Activity API
+#### Gap 4.1: Admin Overview Dashboard Live Revenue, Utilization, Pending Holds, and Today's Activity API — Implemented
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#103-basic-admin-reporting-launch) (§10.3–10.3.1), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#7-admin-dashboard--operational-screens) (§7 *Overview / Home*).
 * **Documented requirement:** Overview dashboard displays a live court slot grid / activity view for today, pending bookings count, today's revenue derived from `payments` (`gateway = 'razorpay'`, `status = 'success'`, minus processed refunds — plus cash if applicable), and utilization metrics.
-* **Current implementation status:** **Partially implemented** *(frontend shell reads real active courts count and renders `"—"` placeholders safely; backend analytics endpoint does not exist)*.
-* **Existing implementation** — [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js) reads live court data from an active venue where the administrator has `manage_bookings`. It prefers the launch venue when the administrator has that permission there and tries their other authorized assignments if the launch venue is unavailable. [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js#L8-L35) displays the active court count, renders `"—"` for revenue, utilization and pending holds, and shows an empty activity table.
-* **Remaining gap:** Backend analytics/overview endpoint (`GET /admin/overview` or `GET /admin/venues/:venueId/overview`) computing `payments`-table net revenue per `02-BUSINESS-LOGIC.md` §10.3.1, utilization, pending hold count, and today's court grid/bookings, wired into `getAdminOverview()`.
+* **Current implementation status:** **Implemented**.
+* **Existing implementation:** `GET /admin/venues/:venueId/overview` returns the venue-local capture-cohort revenue with cash and processed refunds, court-minute utilization, active holds, court inventory, grid and stored daily activity using a repeatable-read snapshot. [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js) preserves authorized active venue selection and [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js) renders the live data.
+* **Remaining validation:** PostgreSQL-backed and browser scenarios are authored; execution requires the restricted scratch connection.
 * **Dependencies / relevant areas:** `server/src/modules/bookings/`, `server/src/modules/payments/`, [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js), [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js).
-* **Priority / severity:** **High** — Documented Launch reporting screen; operators currently have no revenue or utilization overview.
+* **Priority / severity:** **High** — Launch operational reporting screen.
 
-#### Gap 4.2: Admin Force-Cancellation and Wallet Credit Issuance (`POST /admin/bookings/:id/cancel` and UI)
+#### Gap 4.2: Admin Force-Cancellation and Wallet Credit Issuance — Implemented
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§7.2–7.3), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#7-admin-dashboard--operational-screens) (§7 *Bookings*), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#booking-management) (§10 *Booking Management*), [`03-IMPLEMENTATION-STATUS.md`](../ai/03-IMPLEMENTATION-STATUS.md), [`02-PAYMENT-INTEGRATION.md`](../integrations/02-PAYMENT-INTEGRATION.md).
-* **Documented requirement:** Admins with `manage_bookings` (and/or `issue_credits` per RBAC table) can force-cancel an upcoming confirmed/walk-in booking strictly before its local session start time, transitioning `bookings.status` and child `booking_slots.status` to `cancelled`, atomically crediting `users.wallet_credits` and inserting a `wallet_transactions` row (`credit_issued`), rejecting `completed` bookings cleanly, and notifying the user via WhatsApp.
-* **Current implementation status:** **Missing** *(wallet schema and expiry-rollback helpers exist; admin cancellation route, business validation, and UI action do not exist)*.
-* **Existing implementation:** [`admin-bookings.routes.js`](../../server/src/modules/bookings/admin-bookings.routes.js#L32-L52) mounts list, availability, walk-in preview/create, and block create only. [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js) displays bookings with no row actions.
-* **Remaining gap:** Venue-scoped `POST /admin/bookings/:id/cancel` (or `/admin/venues/:venueId/bookings/:id/cancel`) enforcing pre-start check and completed terminal lock, transactional status and wallet ledger update, voiding scheduled notifications, and cancel modal/button on `/admin/bookings`. Automated force-majeure and cancellation-related credit notices are deferred under Gap 8.1.
+* **Documented requirement:** Administrators with `manage_bookings` and `issue_credits` (including global wallet authority) can force-cancel an upcoming confirmed/walk-in booking strictly before its local session start time. The parent and child slots transition to `cancelled` with the settled wallet credit, ledger, notification voiding and audit in one transaction. Completed bookings are terminal and automatic cancellation notices are deferred under Gap 8.1.
+* **Current implementation status:** **Implemented**.
+* **Existing implementation:** [`admin-bookings.routes.js`](../../server/src/modules/bookings/admin-bookings.routes.js) mounts the venue-qualified cancellation endpoint. The booking repository locks the reservation and wallet, checks settlement and cutoff, credits the settled value and records idempotent cancellation. [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js) provides permission-aware confirmation and feedback.
+* **Remaining validation:** PostgreSQL-backed and browser scenarios are authored; execution requires the restricted scratch connection.
 * **Dependencies / relevant areas:** `server/src/modules/bookings/`, `server/src/modules/users/`, `server/src/modules/notifications/`, [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js).
 * **Priority / severity:** **High** — Essential operational workflow for weather/maintenance closures at an outdoor facility.
 
-#### Gap 4.3: Admin Release of Saved Court Blocks (`admin_block`)
+#### Gap 4.3: Admin Release of Saved Court Blocks (`admin_block`) — Implemented
 * **Source documentation references:** Prior admin booking/schedule operational gap review; underlying admin block contract in [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§6.4), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#booking-management) (§10 `POST /admin/venues/:venueId/bookings/block`), and [`ADR-014`](../adrs/ADR-014-admin-calendar-consistency.md#decision).
 * **Documented requirement:** Authorized admins must be able to release an existing saved court block (`admin_block`) at their venue, updating both the booking and its `booking_slots` together so slots return to public availability.
-* **Current implementation status:** **Missing**.
-* **Existing implementation:** [`admin-bookings.routes.js`](../../server/src/modules/bookings/admin-bookings.routes.js#L51) and [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js) support creating and listing `admin_block` rows, with no release/delete action.
-* **Remaining gap:** Transactional release endpoint for an existing `admin_block` booking + child slots, and a release action button with availability refresh in `BookingsManager.js`.
+* **Current implementation status:** **Implemented**.
+* **Existing implementation:** `POST /admin/venues/:venueId/bookings/:id/release` locks the venue booking and transitions the active block and all child slots to `cancelled` before session end, with an audit record. [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js) provides confirmation, feedback and availability refresh.
+* **Remaining validation:** PostgreSQL-backed and browser scenarios are authored; execution requires the restricted scratch connection.
 * **Dependencies / relevant areas:** [`admin-bookings.routes.js`](../../server/src/modules/bookings/admin-bookings.routes.js), [`bookings.service.js`](../../server/src/modules/bookings/bookings.service.js), [`bookings.repository.js`](../../server/src/modules/bookings/bookings.repository.js), [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js).
-* **Priority / severity:** **Medium** — Currently a created court block cannot be undone from the admin UI or bookings API.
+* **Priority / severity:** **Medium** — Operational release of created court blocks.
 
 ---
 
@@ -255,7 +255,7 @@ The approved current scope retains Gaps 4.1, 4.2, 4.3, 6.1, 6.2 and 6.4 (server-
 * **Deferred scope:** Additional utility messages for booking confirmation (T=0), force-majeure cancellation, late-capture refunds and cancellation-related wallet credits. Existing manual wallet-credit notifications, scheduled reminders, review requests and OTP delivery are retained for live setup.
 * **Current implementation status:** **Partially implemented** *(manual credit event is built; the additional event types are deferred)*.
 * **Existing implementation:** [`notifications.constants.js`](../../server/src/modules/notifications/notifications.constants.js) includes `wallet_credit_issued`. Manual credit issuance writes its unique outbox row atomically with the balance, ledger and audit event; the dispatcher uses the verified phone and utility template.
-* **Remaining gap (deferred):** Add outbox types/handlers and approved WhatsApp templates for the additional events after current-scope activation. Gap 4.2 cancellation and credit handling remain active independently.
+* **Remaining gap (deferred):** Add outbox types/handlers and approved WhatsApp templates for the additional events after current-scope activation. Gap 4.2 cancellation and credit handling are implemented independently.
 * **Dependencies / relevant areas:** `server/src/modules/notifications/`, `server/src/modules/bookings/`, `server/src/modules/payments/`, [`schema.prisma`](../../server/prisma/schema.prisma) (`NotificationType` enum).
 * **Priority / severity:** **Medium** — Scheduled reminders & review requests exist, but instant WhatsApp receipts and cancellation/refund notices do not.
 

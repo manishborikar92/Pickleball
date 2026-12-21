@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { getPrisma } from '../../lib/prisma.js';
 import { AppError, ConflictError, NotFoundError } from '../../utils/api-error.js';
-import { formatTime, getBookingEndUtc, toDateValue } from './booking-time.js';
+import { formatTime, getBookingEndUtc, getBookingStartUtc, toDateValue } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { occupyingStatuses } from '../venues/venue-calendar.js';
 import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
@@ -13,6 +13,12 @@ import { toPaise } from '../payments/razorpay.js';
 import { normalizeIndianPhone } from '../auth/auth.utils.js';
 import { couponEligibility, couponError } from '../venues/coupons.js';
 import { pricingRuleOrder } from '../venues/pricing-rules.js';
+import { ADMIN_ROLES, Permissions } from '../../shared/auth-constants.js';
+import { auditManagement, lockManagedUsers, requireCustomerGlobalPermission, requireManagementPermission } from '../../shared/admin-management.js';
+import { cancellationCredit, canReleaseBlock, isCancellableBooking } from './admin-booking-state.js';
+import { voidBookingNotifications } from '../notifications/notifications.repository.js';
+import { readOverview } from './admin-overview.repository.js';
+import { issueAdministrativeWalletCredit } from '../users/wallet-credit.js';
 
 const toMoney = (value) => Number(value || 0);
 
@@ -48,8 +54,12 @@ const intervalFilter = (units) => units.map((unit) => ({
 
 const adminBookingInclude = {
   user: { select: { name: true } },
-  slots: { include: { court: { select: { id: true, name: true } } }, orderBy: [{ slotStartTime: 'asc' }, { courtId: 'asc' }] },
-  payments: { where: { gateway: 'cash' }, select: { gateway: true, amount: true, currency: true, status: true } },
+  venue: { select: { timezone: true, currency: true } },
+  slots: { include: { court: { select: { id: true, name: true, venueId: true } } }, orderBy: [{ slotStartTime: 'asc' }, { courtId: 'asc' }] },
+  payments: { select: {
+    gateway: true, amount: true, currency: true, status: true, appliedAt: true,
+    refunds: { select: { status: true, amount: true } },
+  } },
 };
 
 export const createBookingsRepository = ({ prisma, rewardIssuance, notificationPlanner } = {}) => {
@@ -132,6 +142,27 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
     const created = await tx.booking.create({ data: booking });
     await tx.bookingSlot.createMany({ data: slotUnits.map((unit) => ({ ...unit, bookingId: created.id })) });
     return created;
+  };
+
+  const lockVenueBooking = async (tx, venueId, id) => {
+    const rows = await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${id}::uuid AND venue_id = ${venueId}::uuid FOR NO KEY UPDATE`;
+    if (!rows.length) throw new NotFoundError('Booking not found');
+    return tx.booking.findUniqueOrThrow({ where: { id }, include: adminBookingInclude });
+  };
+
+  const cancelSlots = async (tx, booking) => {
+    if (!booking.slots.length || booking.slots.length !== booking.slotUnitCount
+      || booking.slots.some((slot) => slot.status !== booking.status || slot.court.venueId !== booking.venueId)) {
+      throw new ConflictError('Booking slot state is inconsistent', { code: 'INVALID_BOOKING_STATE' });
+    }
+    const result = await tx.bookingSlot.updateMany({
+      where: { bookingId: booking.id, status: booking.status }, data: { status: 'cancelled' },
+    });
+    if (result.count !== booking.slotUnitCount) {
+      throw new ConflictError('Booking slot state changed', { code: 'INVALID_BOOKING_STATE' });
+    }
+    await tx.booking.update({ where: { id: booking.id }, data: { status: 'cancelled' } });
+    return result.count;
   };
 
   return {
@@ -279,7 +310,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       return created;
     },
 
-    async listAdminBookings({ venueId, query }) {
+    async listAdminBookings({ venueId, query, principal }) {
       const { skip, limit } = buildPagination(query);
       const dateRange = {
         ...(query.from ? { gte: toDateValue(query.from) } : {}),
@@ -298,7 +329,104 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         }),
         db().booking.count({ where }),
       ]);
-      return { rows, pagination: buildPagination(query, total).pagination };
+      const eligibleUsers = [...new Set(rows.filter(isCancellableBooking).map(({ userId }) => userId))];
+      const creditVenues = eligibleUsers.length ? await db().venueUserRole.findMany({
+        where: {
+          userId: principal.subject, venue: { isActive: true, deletedAt: null },
+          role: { name: { in: [...ADMIN_ROLES] }, permissions: { some: { permission: { key: Permissions.ISSUE_CREDITS } } } },
+        },
+        select: { venueId: true },
+      }) : [];
+      const allowedVenues = new Set(creditVenues.map((row) => row.venueId));
+      const deniedUsers = new Set();
+      if (allowedVenues.has(venueId)) {
+        const [bookings, credits] = await Promise.all([
+          db().booking.findMany({
+            where: { userId: { in: eligibleUsers }, bookingType: { not: 'admin_block' }, venueId: { notIn: [...allowedVenues] } },
+            distinct: ['userId'], select: { userId: true },
+          }),
+          db().walletTransaction.findMany({
+            where: { userId: { in: eligibleUsers }, issuanceVenueId: { notIn: [...allowedVenues] } },
+            distinct: ['userId'], select: { userId: true },
+          }),
+        ]);
+        for (const { userId } of [...bookings, ...credits]) deniedUsers.add(userId);
+      }
+      return {
+        rows: rows.map((row) => ({ ...row, creditAuthorized: allowedVenues.has(venueId) && !deniedUsers.has(row.userId) })),
+        pagination: buildPagination(query, total).pagination,
+      };
+    },
+
+    getAdminOverview({ venueId, now }) {
+      return readOverview({ db: db(), venueId, now, bookingInclude: adminBookingInclude });
+    },
+
+    async cancelAdminBooking({ venueId, id, principal, reason, requestKey, requestId, clock }) {
+      return withVenueCalendarLock({ db: db(), venueId }, async (tx, venue) => {
+        const key = `${venueId}:${principal.subject}:${requestKey}`;
+        await tx.$queryRaw`SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 192))`;
+        const booking = await lockVenueBooking(tx, venueId, id);
+        await lockManagedUsers(tx, principal.subject, booking.userId);
+        await requireManagementPermission(tx, principal, venueId, Permissions.MANAGE_BOOKINGS, clock());
+        await requireCustomerGlobalPermission(tx, { principal, venueId, userId: booking.userId, permission: Permissions.ISSUE_CREDITS, clock });
+
+        const replay = await tx.adminAuditEvent.findFirst({
+          where: { venueId, actorId: principal.subject, action: 'booking:cancelled', metadata: { path: ['request_key'], equals: requestKey } },
+        });
+        if (replay) {
+          if (replay.resourceId !== id || replay.metadata.reason !== reason) {
+            throw new ConflictError('Submission key was used for another cancellation', { code: 'IDEMPOTENCY_KEY_REUSED' });
+          }
+          return { ...replay.metadata.result, replay: true };
+        }
+        if (await tx.walletTransaction.findFirst({ where: { issuanceVenueId: venueId, issuedBy: principal.subject, requestKey } })) {
+          throw new ConflictError('Submission key was used for another credit', { code: 'IDEMPOTENCY_KEY_REUSED' });
+        }
+        if (!isCancellableBooking(booking)) {
+          throw new ConflictError('Booking cannot be cancelled in its current state', { code: 'INVALID_BOOKING_STATE' });
+        }
+        const credit = new Prisma.Decimal(cancellationCredit(booking));
+        const user = await tx.user.findUniqueOrThrow({ where: { id: booking.userId } });
+        if (clock() >= getBookingStartUtc(booking, venue.timezone)) {
+          throw new ConflictError('The booking session has already started', { code: 'BOOKING_ALREADY_STARTED' });
+        }
+        const released = await cancelSlots(tx, booking);
+        let entryId = null;
+        if (credit.greaterThan(0)) {
+          const entry = await issueAdministrativeWalletCredit(tx, {
+            user, amount: credit, bookingId: id, reason, venueId, actorId: principal.subject, requestKey,
+          });
+          entryId = entry.id;
+        }
+        await voidBookingNotifications(tx, id);
+        const result = {
+          booking_id: id, status: 'cancelled', released_slot_count: released,
+          credit_issued: Number(credit), wallet_transaction_id: entryId, currency: booking.venue.currency,
+        };
+        await auditManagement(tx, {
+          principal, venueId, userId: user.id, action: 'booking:cancelled', resourceId: id, requestId,
+          metadata: { request_key: requestKey, reason, result },
+        });
+        return { ...result, replay: false };
+      });
+    },
+
+    async releaseAdminBlock({ venueId, id, principal, requestId, clock }) {
+      return withVenueCalendarLock({ db: db(), venueId }, async (tx, venue) => {
+        const booking = await lockVenueBooking(tx, venueId, id);
+        await lockManagedUsers(tx, principal.subject);
+        await requireManagementPermission(tx, principal, venueId, Permissions.MANAGE_BOOKINGS, clock());
+        if (!canReleaseBlock(booking, venue.timezone, clock())) {
+          throw new ConflictError('Court block cannot be released in its current state or time window', { code: 'INVALID_BLOCK_STATE' });
+        }
+        const released = await cancelSlots(tx, booking);
+        await auditManagement(tx, {
+          principal, venueId, userId: booking.userId, action: 'booking:block_released', resourceId: id, requestId,
+          metadata: { released_slot_count: released },
+        });
+        return { booking_id: id, booking_type: 'admin_block', status: 'cancelled', released_slot_count: released };
+      });
     },
 
     findBookingForWaiver({ bookingId, userId }) {

@@ -19,6 +19,7 @@ let lifecycleClockOffset = 0;
 let pricing;
 let courtManagement;
 let overview;
+let failOverview = false;
 let failCourtAvailability = false;
 let managementCustomer;
 const customerAuthFixtures = new Map();
@@ -47,12 +48,22 @@ const fixture = await createAdminLifecycleFixture({
       res.json({ email: admin.email, password: admin.password });
     });
     router.delete('/__test/overview/launch-venue-unavailable', async (_req, res) => {
+      failOverview = false;
       if (overview) {
         await prisma.venue.update({ where: { id: operations.venue.id }, data: { isActive: operations.venue.isActive } });
         await overview.cleanUp();
         overview = null;
       }
       res.sendStatus(204);
+    });
+    router.post('/__test/overview/failure', (_req, res) => {
+      failOverview = true;
+      res.sendStatus(204);
+    });
+    router.get('/admin/venues/:venueId/overview', (req, res, next) => {
+      if (!failOverview || overview?.venue.id !== req.params.venueId) return next();
+      failOverview = false;
+      return res.status(503).json({ success: false, message: 'Test overview failure', data: {} });
     });
     router.get('/__test/customer-auth', async (req, res) => {
       otpLimiter.resetKey(req.ip);

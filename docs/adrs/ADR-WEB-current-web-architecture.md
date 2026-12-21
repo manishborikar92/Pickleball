@@ -40,4 +40,4 @@ The `app/` layer consumes reusable modules. Reusable components, hooks and libra
 
 ## Deferred web responsibilities
 
-Live overview metrics, multi-venue operations, landing reviews/moderation UI, and additional development tooling remain in the product audit. Existing static marketing and map information is scoped to the launch venue; live venue identity and operational data come from the API.
+Multi-venue operations, landing reviews/moderation UI, and additional development tooling remain in the product audit. Existing static marketing and map information is scoped to the launch venue; live venue identity and operational data, including overview metrics, come from the API.

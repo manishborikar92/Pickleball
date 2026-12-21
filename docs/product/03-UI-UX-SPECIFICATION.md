@@ -643,8 +643,8 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 
 | Screen | Status | Key Functions |
 |---|---|---|
-| **Overview / Home** | Partial; current scope | Active-court count exists; live revenue, utilization, pending holds and today's activity remain pending. |
-| **Bookings** | Partial; current scope | Filter venue bookings, review and record walk-in cash, and apply court blocks. Facility-initiated cancellation with credit issuance and block release remain pending. |
+| **Overview / Home** | Implemented | Venue-local revenue, utilization, pending holds, active courts, booking count and today's court grid and activity. |
+| **Bookings** | Implemented | Filter venue bookings, review and record walk-in cash, apply/release court blocks, and perform eligible facility-initiated cancellation with wallet credit. |
 | **Schedule Manager** | Implemented | Manage court hours and daily exceptions, with date and court filters and pagination. |
 | **Pricing Manager** | Launch | List, create, edit, activate and deactivate venue coupons and rules. Reorder rules by priority. Requires `edit_pricing` at the venue. |
 | **Courts** | Implemented | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
@@ -655,5 +655,9 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |
 
 Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The bookings screen loads live slots for the chosen operation and confirms the recorded quote or block. On a contention error it refreshes the slot options and retains applicable form input.
+
+The overview prefers the launch venue when authorized and resolves another active authorized venue when necessary. It displays actual zero values, N/A for utilization without operating capacity, court statuses and slot states with text labels, a loading skeleton, and an error retry.
+
+Eligible booking rows and mobile cards offer Cancel booking or Release block. Confirmation dialogs show the affected courts and local session time. Cancellation additionally displays the calculated wallet credit and requires a reason. Controls are disabled while submitting, and success refreshes the bookings list and clears stale reservation-form availability. Operators are prompted to inform the customer through support after cancellation.
 
 The daily exceptions filter combines date and court selection and preserves both across pagination and refresh. Authorized court operators use an inline editor for name, optional surface type and status. The form displays booking conflicts with the venue-local interval and offers a reload action for stale concurrent edits.

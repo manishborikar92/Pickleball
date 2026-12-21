@@ -112,7 +112,7 @@ export const createVenuesRepository = ({ prisma } = {}) => {
               venueId,
             },
             status: {
-              in: kind === 'walk_in' ? [...occupyingStatuses, 'completed'] : occupyingStatuses,
+              in: ['walk_in', 'overview'].includes(kind) ? [...occupyingStatuses, 'completed'] : occupyingStatuses,
             },
           },
           include: {

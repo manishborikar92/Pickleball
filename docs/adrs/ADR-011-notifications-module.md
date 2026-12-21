@@ -40,7 +40,7 @@ The `notifications` table is the outbox: `booking_id, venue_id, user_id, type, s
 3. Sends via the transport; **dry-run until Meta is configured**.
 4. On failure, retries with backoff and **dead-letters at `maxAttempts`** (visible in the log).
 
-**Cancellation:** no dedicated cancel-booking endpoint exists yet; the at-dispatch eligibility re-check is the primary (and sufficient) guard — a cancelled/expired booking's reminders never send.
+**Cancellation:** facility cancellation voids scheduled and claimed booking notifications in the booking transaction. The dispatcher reads the current claimed row and booking immediately before delivery, and status-guarded retry/release updates cannot revive a voided row. If transport has already submitted a message when cancellation commits, its observed delivery is recorded. New automatic cancellation and credit notices remain deferred.
 
 ### Transport abstraction — dry-run vs live
 

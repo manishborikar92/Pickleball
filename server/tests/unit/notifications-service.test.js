@@ -34,6 +34,7 @@ const makeRepository = ({ rows = [] } = {}) => {
     calls,
     reviewMaxDelayMs: () => 48 * 3600e3,
     async claimDue() { return rows; },
+    async findClaimed(id) { return rows.find((row) => row.id === id); },
     async markSent(args) { calls.sent.push(args); },
     async markFailed(args) { calls.failed.push(args); return 'scheduled'; },
     async markSkipped(args) { calls.skipped.push(args); },
@@ -50,6 +51,18 @@ const makeTransport = ({ deliveries = [], throwOn = null } = {}) => ({
     }
     return { provider: 'dry_run', delivered: true };
   },
+});
+
+test('a claim voided before its turn never reaches the transport', async () => {
+  const rows = [claimedRow({ id: 'voided', type: NotificationType.REMINDER_T24, bookingStatus: 'confirmed' })];
+  const repository = makeRepository({ rows });
+  repository.findClaimed = async () => null;
+  const deliveries = [];
+  const service = createNotificationsService({ repository, transport: makeTransport({ deliveries }), config: baseConfig });
+  const result = await service.dispatchDueNotifications();
+  assert.equal(result.cancelled, 1);
+  assert.equal(deliveries.length, 0);
+  assert.equal(repository.calls.sent.length, 0);
 });
 
 test('dispatch log presents the same recipient contract for booking and wallet notifications and redacts mismatched sources', async () => {
@@ -199,6 +212,7 @@ test('dead-letters after maxAttempts (no further retry scheduled)', async () => 
     calls: { failed: [] },
     reviewMaxDelayMs: () => 48 * 3600e3,
     async claimDue() { return rows; },
+    async findClaimed(id) { return rows.find((row) => row.id === id); },
     async markFailed(args) {
       this.calls.failed.push(args);
       // attempts(4) + 1 >= maxAttempts(5) → dead-letter.

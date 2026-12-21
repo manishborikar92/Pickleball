@@ -93,6 +93,45 @@ const adminCourt = {
 const courtResponse = (data) => ({
   type: 'object', required: ['success', 'message', 'data'], properties: { success: { type: 'boolean', example: true }, message: { type: 'string' }, data },
 });
+const object = (properties) => ({ type: 'object', required: Object.keys(properties), properties });
+const array = (items) => ({ type: 'array', items });
+const count = { type: 'integer', minimum: 0 };
+const amount = { type: 'number' };
+const instant = { type: 'string', format: 'date-time' };
+const bookingState = { type: 'string', enum: bookingStatuses };
+const bookingType = { type: 'string', enum: ['online', 'walk_in', 'admin_block'] };
+const adminBooking = object({
+  id: uuid(), booking_type: bookingType, status: bookingState, slot_date: date,
+  session_start_time: time('09:00'), session_end_time: time('10:00'),
+  session_start_at: instant, session_end_at: instant,
+  player_name: { type: 'string', nullable: true }, notes: { type: 'string', nullable: true },
+  total_amount: amount, currency: { type: 'string', example: 'INR' },
+  courts: array(object({ id: uuid(), name: { type: 'string' } })),
+  slots: array(object({ court_id: uuid(), start_time: time('09:00'), end_time: time('10:00'), status: bookingState })),
+  payment: { ...object({ gateway: { type: 'string', enum: ['cash'] }, amount, currency: { type: 'string' }, status: { type: 'string' } }), nullable: true },
+  cancellation_credit: { ...amount, nullable: true },
+  can_release: { type: 'boolean' },
+});
+const overview = object({
+  venue: object({ id: uuid(), name: { type: 'string' }, timezone: { type: 'string', example: 'Asia/Kolkata' }, currency: { type: 'string', example: 'INR' } }),
+  date, as_of: instant,
+  stats: object({
+    revenue_today: amount, utilization: { type: 'number', minimum: 0, maximum: 100, nullable: true },
+    pending_holds: count, active_courts: count, booking_count: count,
+    capacity_court_minutes: count, reserved_court_minutes: count,
+  }),
+  courts: array(object({ id: uuid(), name: courtFields.name, surface_type: courtFields.surface_type,
+    status: courtFields.status, environment: adminCourt.properties.environment, description: adminCourt.properties.description,
+    cover_image_url: adminCourt.properties.cover_image_url, display_order: count })),
+  court_grid: array(object({
+    court_id: uuid(), court_name: { type: 'string' }, environment: adminCourt.properties.environment,
+    slot_duration_mins: count, slots: array(object({
+      start_time: time('09:00'), end_time: time('10:00'),
+      status: { type: 'string', enum: ['available', 'past', 'pending', 'blocked', 'booked'] },
+    })),
+  })),
+  bookings: array(adminBooking),
+});
 
 const responses = {
   400: 'Invalid input', 401: 'Authentication required', 403: 'Admin venue permission required',
@@ -128,6 +167,14 @@ const operation = ({ summary, permission, parameters = [], properties, required,
 });
 
 export const adminOperationsPaths = {
+  [`${root}/overview`]: {
+    get: operation({
+      summary: 'Read the venue overview for today', permission: 'manage_bookings',
+      statuses: { 200: 'Revenue, utilization, pending holds, court grid and activity', 409: 'INVALID_CALENDAR_CONFIGURATION' },
+      successSchema: courtResponse(overview),
+      detail: 'Uses the venue-local day. Revenue is the successful capture cohort net of processed refunds plus recorded cash. Utilization measures customer-reserved minutes against operating capacity; null indicates no capacity. Pending holds include unexpired holds for any session date.',
+    }),
+  },
   [`${root}/courts`]: {
     get: operation({
       summary: 'List administrative courts', permission: 'manage_courts', statuses: { 200: 'Court inventory with current revisions' },
@@ -191,6 +238,11 @@ export const adminOperationsPaths = {
       summary: 'List venue bookings', permission: 'manage_bookings',
       parameters: [...pagination, { name: 'status', in: 'query', schema: { type: 'string', enum: bookingStatuses } }],
       statuses: { 200: 'Paginated bookings' },
+      successSchema: object({
+        success: { type: 'boolean' }, message: { type: 'string' }, data: array(adminBooking),
+        meta: object({ pagination: object({ page: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
+          total: count, totalPages: count, hasNextPage: { type: 'boolean' }, hasPreviousPage: { type: 'boolean' } }) }),
+      }),
     }),
   },
   [`${root}/bookings/availability`]: {
@@ -222,6 +274,35 @@ export const adminOperationsPaths = {
       summary: 'Block court slots', permission: 'manage_bookings', parameters: [keyHeader],
       properties: { ...selection, reason: { type: 'string', maxLength: 500, example: 'Court maintenance' } },
       required: [...Object.keys(selection), 'reason'], statuses: { 200: 'Existing matching block', 201: 'Created court block' },
+    }),
+  },
+  [`${root}/bookings/{id}/cancel`]: {
+    post: operation({
+      summary: 'Cancel an upcoming booking and issue wallet credit', permission: 'manage_bookings and issue_credits',
+      parameters: [item('bookingId'), keyHeader],
+      properties: { reason: { type: 'string', minLength: 1, maxLength: 500, example: 'Court maintenance' } },
+      required: ['reason'],
+      statuses: { 200: 'Cancelled booking or matching replay',
+        409: 'INVALID_BOOKING_STATE, BOOKING_ALREADY_STARTED, CANCELLATION_SETTLEMENT_CONFLICT, WALLET_LIMIT_EXCEEDED or IDEMPOTENCY_KEY_REUSED',
+        503: 'CALENDAR_BUSY' },
+      successSchema: courtResponse(object({
+        booking_id: uuid(), status: { type: 'string', enum: ['cancelled'] }, released_slot_count: count,
+        credit_issued: { ...amount, minimum: 0 }, wallet_transaction_id: { ...uuid(), nullable: true },
+        currency: { type: 'string', example: 'INR' }, replay: { type: 'boolean' },
+      })),
+      detail: 'Requires issue_credits at all customer-associated venues. Cancel confirmed online or walk-in bookings strictly before local session start. The server calculates the credit from settlement including redeemed wallet funds and deducting processed refunds. Scheduled booking messages are voided; automatic cancellation notices are deferred.',
+    }),
+  },
+  [`${root}/bookings/{id}/release`]: {
+    post: operation({
+      summary: 'Release an administrative court block', permission: 'manage_bookings',
+      parameters: [item('bookingId')],
+      statuses: { 200: 'Released block', 409: 'INVALID_BLOCK_STATE or INVALID_BOOKING_STATE', 503: 'CALENDAR_BUSY' },
+      successSchema: courtResponse(object({
+        booking_id: uuid(), booking_type: { type: 'string', enum: ['admin_block'] },
+        status: { type: 'string', enum: ['cancelled'] }, released_slot_count: count,
+      })),
+      detail: 'Release an active admin block before its session ends. The parent and all child slots become cancelled atomically. Duplicate releases return 409.',
     }),
   },
 };

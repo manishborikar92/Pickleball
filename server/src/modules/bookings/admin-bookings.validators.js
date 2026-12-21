@@ -1,7 +1,7 @@
 import Joi from 'joi';
 import { calendarDate, uuid } from '../../validators/common.validator.js';
 import { bookingSelectionFields } from './bookings.validators.js';
-import { calendarListQuery } from '../venues/admin-calendar.validators.js';
+import { calendarListQuery, venueAdminParams } from '../venues/admin-calendar.validators.js';
 import { customerNameSchema } from '../users/users.validators.js';
 import { couponCode } from '../venues/coupons.js';
 
@@ -29,3 +29,9 @@ export const createAdminBlockSchema = strict({
   reason: Joi.string().trim().max(500).required(),
 });
 export const adminRequestKey = uuid.required();
+export const adminBookingParams = venueAdminParams.keys({ id: uuid.required() });
+export const cancelAdminBookingSchema = strict({
+  reason: Joi.string().trim().min(1).max(500)
+    .custom((value, helpers) => value.includes('\0') ? helpers.error('any.invalid') : value).required(),
+});
+export const releaseAdminBlockSchema = Joi.object({}).prefs({ stripUnknown: false });

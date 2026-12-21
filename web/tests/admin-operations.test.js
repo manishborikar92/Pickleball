@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getOperationalRange, getOperationalSlots } from "../src/lib/adminSlotSelection.js";
 import { buildDateWindow, getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
-import { courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
+import { cancelAdminBookingSchema, courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
 import { normalizeCourt } from "../src/lib/normalizers.js";
 
 test("admin range requires contiguous available slots of the same interval on all courts", () => {
@@ -15,6 +15,13 @@ test("admin range requires contiguous available slots of the same interval on al
   assert.deepEqual(getOperationalRange(shared, "09:00").map(({ end_time }) => end_time), ["10:00"]);
   assert.deepEqual(getOperationalRange(shared, "10:00"), []);
   assert.deepEqual(getOperationalRange(shared, "11:00"), []);
+});
+
+test("cancellation requires a reason and cannot supply a client-calculated credit", () => {
+  assert.deepEqual(cancelAdminBookingSchema.parse({ reason: " Facility closure " }), { reason: "Facility closure" });
+  for (const input of [{}, { reason: " " }, { reason: "x".repeat(501) }, { reason: "Closure", credit_amount: 500 }]) {
+    assert.equal(cancelAdminBookingSchema.safeParse(input).success, false);
+  }
 });
 
 test("customer date buttons include the API-provided last bookable date", () => {

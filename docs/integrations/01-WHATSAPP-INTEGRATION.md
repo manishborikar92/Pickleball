@@ -124,7 +124,7 @@ All business-initiated messages (outbound) must use **pre-approved templates**. 
 | Template | Category | Depends On | Status |
 |---|---|---|---|
 | Booking confirmation + receipt | **Utility** | Additional booking confirmation outbox event | Deferred |
-| Force majeure cancellation + credit notice | **Utility** | Facility cancellation workflow and additional outbox event | Deferred |
+| Force majeure cancellation + credit notice | **Utility** | Facility cancellation transaction is implemented; automatic notice and additional outbox event remain deferred | Deferred |
 | Phantom booking apology + refund notice | **Utility** | Additional late-capture refund outbox event | Deferred |
 | Flash sale announcement | **Marketing** | Reward engine + marketing activation | Deferred |
 | Loyalty reward / scratch card notification | **Marketing** | Reward engine | Deferred |

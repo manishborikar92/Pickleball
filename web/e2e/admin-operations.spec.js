@@ -18,7 +18,7 @@ test.afterAll(async ({ request }) => {
   expect(cleanup.ok()).toBeTruthy();
 });
 
-test("operate hours, exceptions, walk-ins and blocks", async ({ page, browser, request }) => {
+test("operate hours, exceptions, walk-ins, cancellations and block releases", async ({ page, browser, request }) => {
   await page.setViewportSize(process.env.ADMIN_DESKTOP_AUDIT === "1" ? { width: 1440, height: 900 } : { width: 390, height: 844 });
   const response = await request.get(`${fixtureApi}/__test/operations`);
   expect(response.ok()).toBeTruthy();
@@ -215,6 +215,33 @@ test("operate hours, exceptions, walk-ins and blocks", async ({ page, browser, r
   await customer.getByRole("button", { name: /Complete Onboarding/ }).click();
   await expect(customer).toHaveURL(/\/dashboard\/bookings$/);
   await expect(customer.getByRole("row").filter({ hasText: fixture.courtName })).toContainText("walk in");
+  await page.goto("/admin/overview");
+  await expect(page.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
+  await expect(page.getByText("Revenue Today", { exact: true }).locator("..")).toContainText("500");
+  await expect(page.getByText("Browser Walk-In", { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.goto("/admin/bookings");
+  await page.getByLabel("Court", { exact: true }).selectOption(fixture.courtId);
+  await page.getByRole("button", { name: "Filter bookings" }).click();
+  const cancel = page.getByRole("button", { name: "Cancel booking", exact: true });
+  await cancel.click();
+  const dialog = page.getByRole("dialog", { name: "Cancel booking" });
+  await expect(dialog).toContainText("500");
+  await dialog.getByRole("button", { name: "Keep booking" }).click();
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await dialog.getByLabel("Cancellation reason").fill("Facility maintenance");
+  await dialog.getByRole("button", { name: "Confirm cancellation" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Booking cancelled." })).toContainText("500");
+  await expect(cancel).toHaveCount(0);
+  expect((await publicSlots(fixture.today)).find((slot) => slot.start_time === "11:00").status).toBe("available");
+  await customer.reload();
+  await expect(customer.getByRole("row").filter({ hasText: fixture.courtName })).toContainText("cancelled");
+  await customer.goto("/dashboard/wallet");
+  await expect(customer.getByText("Facility maintenance", { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.getByRole("button", { name: "Release block" }).click();
+  await page.getByRole("dialog", { name: "Release court block" }).getByRole("button", { name: "Confirm release" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Court block released." })).toBeVisible();
+  expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "12:00").status).toBe("available");
   await customer.goto("/admin/bookings");
   await expect(customer).toHaveURL(/\/admin\/login/);
   await customer.close();

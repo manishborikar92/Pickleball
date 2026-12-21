@@ -2,14 +2,15 @@
 
 import { revalidatePath, updateTag } from "next/cache";
 
-import { adminVenueRequest } from "@/lib/dal/adminOperations";
+import { adminVenueRequest, venuePermission } from "@/lib/dal/adminOperations";
+import { verifySession } from "@/lib/dal/session";
 import { venueTag } from "@/lib/dal/venues";
 import { VENUE } from "@/config/venue.config";
 import { normalizeCourt } from "@/lib/normalizers";
 import { ok, fail } from "@/lib/actions/result";
 import {
   adminBlockSchema, adminBookingKind, adminDate, adminWalkInPreviewSchema, adminWalkInSchema,
-  courtPatchSchema, createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
+  cancelAdminBookingSchema, courtPatchSchema, createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
 } from "@/lib/schemas/admin-operations";
 
 async function request({ venueId, permission, path, method, schema, input, idempotencyKey, refreshPath, refreshVenue }) {
@@ -105,9 +106,38 @@ export async function createAdminReservation(venueId, kind, idempotencyKey, inpu
     return fail(null, { message: "Invalid booking submission." });
   }
   const walkIn = kind === "walk_in";
-  return request({
+  const result = await request({
     venueId, idempotencyKey, permission: walkIn ? "walk_in_entry" : "manage_bookings",
     method: "POST", path: walkIn ? "/bookings/walk-in" : "/bookings/block",
     schema: walkIn ? adminWalkInSchema : adminBlockSchema, input, refreshPath: "/admin/bookings",
   });
+  if (result.ok) revalidatePath("/admin/overview");
+  return result;
+}
+
+export async function cancelAdminBooking(venueId, bookingId, idempotencyKey, input) {
+  if (!venueIdSchema.safeParse(venueId).success || !venueIdSchema.safeParse(bookingId).success || !venueIdSchema.safeParse(idempotencyKey).success) {
+    return fail(null, { message: "Invalid cancellation reference." });
+  }
+  const session = await verifySession();
+  if (!session) return fail(null, { status: 401, code: "unauthorized", message: "Your session has expired. Sign in to continue." });
+  if (!venuePermission(session, venueId, "manage_bookings") || !venuePermission(session, venueId, "issue_credits")) {
+    return fail(null, { status: 403, code: "forbidden", message: "You do not have permission to cancel bookings and issue credits at this venue." });
+  }
+  const result = await request({
+    venueId, permission: "issue_credits", method: "POST", path: `/bookings/${bookingId}/cancel`,
+    schema: cancelAdminBookingSchema, input, idempotencyKey, refreshPath: "/admin/bookings",
+  });
+  if (result.ok) revalidatePath("/admin/overview");
+  return result;
+}
+
+export async function releaseAdminBlock(venueId, bookingId) {
+  if (!venueIdSchema.safeParse(bookingId).success) return fail(null, { message: "Invalid block reference." });
+  const result = await request({
+    venueId, permission: "manage_bookings", method: "POST", path: `/bookings/${bookingId}/release`,
+    refreshPath: "/admin/bookings",
+  });
+  if (result.ok) revalidatePath("/admin/overview");
+  return result;
 }
