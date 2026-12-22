@@ -19,6 +19,9 @@ test.afterAll(async ({ request }) => {
 });
 
 test("operate hours, exceptions, walk-ins, cancellations and block releases", async ({ page, browser, request }) => {
+  // This workflow includes the full desktop audit, customer onboarding and
+  // two additional booking mutations beyond the original schedule coverage.
+  test.setTimeout(120_000);
   await page.setViewportSize(process.env.ADMIN_DESKTOP_AUDIT === "1" ? { width: 1440, height: 900 } : { width: 390, height: 844 });
   const response = await request.get(`${fixtureApi}/__test/operations`);
   expect(response.ok()).toBeTruthy();

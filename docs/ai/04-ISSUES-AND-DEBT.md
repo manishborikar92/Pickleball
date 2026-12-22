@@ -17,7 +17,6 @@ The approved scope retains three application gaps for subsequent implementation.
 ### 1.2 Environment Discrepancies
 - **Local OTP Provider**: Sandbox mode uses the deterministic code `123456` and returns it in the backend send response; test mode uses `OTP_TEST_CODE`. These modes simulate OTP delivery without calling Meta. Live resend delivery requires production WhatsApp provider configuration and an authorized delivery check.
 - **Test database**: Mocked route tests work with the database health probe disabled. PostgreSQL-backed suites require a proven scratch schema within the existing development database, with a restricted login and synthetic rows.
-- **Admin overview/cancellation/block release validation (2026-12-21)**: Database-independent tests, lint, build and a synthetic-API browser smoke passed. The isolated PostgreSQL and integrated Playwright suites are awaiting an approved scratch connection. The tests fail closed at setup when the connection variables are absent.
 - **Prisma PostgreSQL adapter:** Integration/browser runs can emit the `pg` concurrent-query deprecation warning for relational includes inside interactive transactions. Current pg 8 regression suites pass; review the adapter behavior before upgrading to pg 9.
 
 ---
