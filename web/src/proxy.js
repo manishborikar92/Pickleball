@@ -75,8 +75,8 @@ export async function proxy(request) {
   // Unauthenticated → protected routes
   if (pathname.startsWith("/dashboard") && !hasToken) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+    loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
+    return redirectWithCookies(loginUrl);
   }
   // The admin login page lives under /admin/login; it must stay reachable while unauthenticated.
   if (pathname.startsWith("/admin") && pathname !== "/admin/login" && (!hasToken || !hasAdminRole)) {
@@ -88,7 +88,7 @@ export async function proxy(request) {
   // Unboarded customers → onboarding
   if (pathname.startsWith("/dashboard") && hasToken && hasCustomerRole && !onboarded) {
     const onboardingUrl = new URL("/onboarding", request.url);
-    onboardingUrl.searchParams.set("next", pathname);
+    onboardingUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
     return redirectWithCookies(onboardingUrl);
   }
 

@@ -95,6 +95,14 @@ export const createOpenApiSpec = ({ config } = {}) => {
             status: { type: 'string' }, total_amount: { type: 'number' }, has_review: { type: 'boolean' },
           },
         },
+        BookingHistoryPagination: {
+          type: 'object', required: ['page', 'limit', 'total'], additionalProperties: false,
+          properties: {
+            page: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+            limit: { type: 'integer', minimum: 1, maximum: 100 },
+            total: { type: 'integer', minimum: 0 },
+          },
+        },
         Pagination: {
           type: 'object', required: ['page', 'limit', 'total'],
           properties: { page: { type: 'integer' }, limit: { type: 'integer' }, total: { type: 'integer' }, total_pages: { type: 'integer' } },
@@ -875,7 +883,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           security: [{ bearerAuth: [] }],
           parameters: [
             { name: 'status', in: 'query', example: 'completed', schema: { type: 'string', enum: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled', 'walk_in'] } },
-            { name: 'page', in: 'query', example: 2, schema: { type: 'integer', minimum: 1, default: 1 } },
+            { name: 'page', in: 'query', example: 2, schema: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 } },
             { name: 'limit', in: 'query', example: 20, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],
           responses: {
@@ -883,12 +891,12 @@ export const createOpenApiSpec = ({ config } = {}) => {
               description: 'Owner-scoped booking history',
               content: { 'application/json': { schema: {
                 type: 'object', required: ['success', 'message', 'data', 'meta'],
-                properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } }, meta: { type: 'object', required: ['pagination'], properties: { pagination: { $ref: '#/components/schemas/Pagination' } } } },
+                properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } }, meta: { type: 'object', required: ['pagination'], properties: { pagination: { $ref: '#/components/schemas/BookingHistoryPagination' } } } },
               } } },
             },
             400: { description: 'Invalid status or pagination parameters', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             401: { description: 'Unauthorized access', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-            403: { description: 'Onboarding incomplete', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            403: { description: 'Onboarding incomplete or password change required', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },

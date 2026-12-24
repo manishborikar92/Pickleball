@@ -26,6 +26,7 @@ let managementCustomer;
 const customerAuthFixtures = new Map();
 let bookingHistory;
 let nextHistoryRead;
+let malformedPendingRewards = false;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
@@ -103,6 +104,9 @@ const fixture = await createAdminLifecycleFixture({
     });
     router.post('/__test/booking-history', async (req, res) => {
       otpLimiter.resetKey(req.ip);
+      if (bookingHistory) await bookingHistory.cleanUp();
+      nextHistoryRead = null;
+      malformedPendingRewards = false;
       bookingHistory = await createBookingHistoryFixture(fixture.app);
       res.json({
         phone: bookingHistory.customer.user.phone.slice(3),
@@ -114,18 +118,32 @@ const fixture = await createAdminLifecycleFixture({
       });
     });
     router.post('/__test/booking-history/next-read/:mode', (req, res) => {
-      nextHistoryRead = req.params.mode;
+      const { mode } = req.params;
+      if (!['delay', 'failure', 'malformed'].includes(mode)) return res.sendStatus(400);
+      nextHistoryRead = { mode, page: req.query.page, limit: req.query.limit, status: req.query.status };
       res.sendStatus(204);
     });
-    router.get('/users/me/bookings', async (_req, res, next) => {
-      const mode = nextHistoryRead;
+    router.get('/users/me/bookings', async (req, res, next) => {
+      if (!nextHistoryRead || ['page', 'limit', 'status'].some((key) => nextHistoryRead[key] !== req.query[key])) return next();
+      const { mode } = nextHistoryRead;
       nextHistoryRead = null;
       if (mode === 'failure') return res.status(503).json({ success: false, message: 'Test history failure', data: {} });
+      if (mode === 'malformed') return res.json({ success: true, data: [null], meta: { pagination: { page: Number(req.query.page), limit: Number(req.query.limit), total: 1 } } });
       if (mode === 'delay') await new Promise((resolve) => setTimeout(resolve, 1500));
       next();
     });
+    router.post('/__test/booking-history/malformed-pending-rewards', (_req, res) => {
+      malformedPendingRewards = true;
+      res.sendStatus(204);
+    });
+    router.get('/rewards/instances', (req, res, next) => {
+      if (!malformedPendingRewards || req.query.status !== 'pending') return next();
+      malformedPendingRewards = false;
+      res.json({ success: true, data: [null] });
+    });
     router.delete('/__test/booking-history', async (req, res) => {
       nextHistoryRead = null;
+      malformedPendingRewards = false;
       otpLimiter.resetKey(req.ip);
       if (bookingHistory) await bookingHistory.cleanUp();
       bookingHistory = null;

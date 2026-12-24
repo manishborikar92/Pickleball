@@ -38,7 +38,13 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   const history = response.body.paths['/users/me/bookings'].get;
   assert.deepEqual(history.parameters.map(({ name }) => name), ['status', 'page', 'limit']);
   assert.ok(history.responses['400'] && history.responses['401'] && history.responses['403']);
-  assert.deepEqual(history.responses['200'].content['application/json'].schema.properties.meta.required, ['pagination']);
+  const historyMeta = history.responses['200'].content['application/json'].schema.properties.meta;
+  assert.deepEqual(historyMeta.required, ['pagination']);
+  assert.equal(historyMeta.properties.pagination.$ref, '#/components/schemas/BookingHistoryPagination');
+  const historyPagination = response.body.components.schemas.BookingHistoryPagination;
+  assert.deepEqual(historyPagination.required, ['page', 'limit', 'total']);
+  assert.deepEqual(Object.keys(historyPagination.properties), ['page', 'limit', 'total']);
+  assert.equal(historyPagination.properties.page.maximum, Number.MAX_SAFE_INTEGER);
   assert.ok(response.body.paths['/users/me/wallet']);
   assert.ok(response.body.paths['/venues/{venueId}']);
   assert.ok(response.body.paths['/venues/slug/{slug}']);

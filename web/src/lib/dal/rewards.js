@@ -31,15 +31,17 @@ function requireSession(session) {
 }
 
 /**
- * The current user's reward instances (pending, revealed, and expired).
+ * The current user's reward instances, optionally filtered by status.
+ * @param {{ status?: string }} [query]
  * @returns {Promise<object[]>}
  */
-export async function getMyRewards() {
+export async function getMyRewards({ status } = {}) {
   const session = await verifySession();
   requireSession(session);
 
   const tokens = await readTokens();
-  const { payload } = await apiRequest("/api/v1/rewards/instances", {
+  const query = status ? `?${new URLSearchParams({ status })}` : "";
+  const { payload } = await apiRequest(`/api/v1/rewards/instances${query}`, {
     ...tokens,
     retryOnUnauthorized: true,
   });

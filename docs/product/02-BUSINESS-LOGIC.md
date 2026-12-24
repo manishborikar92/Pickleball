@@ -478,7 +478,7 @@ Step 4 — Checkout Summary & Waiver
   Full order summary: courts, date, session time range, per-unit prices.
   Wallet credit toggle (if balance > 0; deferred, Gap 6.1).
   Coupon field.
-  Two mandatory checkboxes (separate controls deferred, Gap 6.2; existing checkout uses a combined acknowledgement):
+  One mandatory combined acknowledgement (separate mandatory checkboxes deferred, Gap 6.2), covering:
     1. Time acknowledgment (exact date, start, end, AM/PM explicit).
     2. No-cancellation / no-refund policy acceptance.
   POST /bookings/:id/waiver on confirmation.

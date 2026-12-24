@@ -59,8 +59,12 @@ test("canAccessRoute fails closed for unmapped protected paths", () => {
 
 test("safeNext rejects open-redirect payloads (HI-8)", () => {
   assert.equal(safeNext("/dashboard/overview"), "/dashboard/overview");
+  assert.equal(safeNext("/dashboard/bookings?page=2&status=completed"), "/dashboard/bookings?page=2&status=completed");
   assert.equal(safeNext("//evil.com", "/admin/overview"), "/admin/overview");
   assert.equal(safeNext("/\\evil.com", "/admin/overview"), "/admin/overview");
+  for (const target of ["/\n/evil.com", "/\r/evil.com", "/\t\\evil.com"]) {
+    assert.equal(safeNext(target, "/dashboard/overview"), "/dashboard/overview");
+  }
   assert.equal(safeNext("https://evil.com", "/admin/overview"), "/admin/overview");
   assert.equal(safeNext("", "/fallback"), "/fallback");
   assert.equal(safeNext(null, "/fallback"), "/fallback");

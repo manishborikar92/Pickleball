@@ -104,7 +104,7 @@ Admin operations tests cover calendar changes, date/court exception filters, ven
 
 Pricing tests use the same verified scratch schema. `admin-pricing.test.js` covers venue access, coupon and rule CRUD, and CLI parity. `coupon-redemption.test.js` checks wallet, cash and Razorpay confirmation, including racing confirmations and rollback. `coupon-redemption-constraints.test.js` verifies current redemption uniqueness and terminal rejection constraints. In Postman, set `couponId` or `pricingRuleId` from the create response before exercising PATCH. Add the next eligible `coupon_code` to the booking or walk-in example to exercise redemption. Use the discounted walk-in quote as `amount_paid`.
 
-Customer booking pagination is covered by `user-booking-pagination.test.js` in the scratch database suite, including histories exceeding 20 bookings, status-filtered totals, stable ordering, owner isolation and out-of-range pages. The Users Postman collection has optional `status`, `page`, and `limit` parameters on the current-user bookings request.
+Customer booking pagination is covered by `user-booking-pagination.test.js` in the scratch database suite, including histories exceeding 20 bookings, status-filtered totals, stable ordering, owner isolation and out-of-range pages. `users-repository-pagination.test.js` verifies reconciliation when the matching collection changes between the count and row reads. The Users Postman collection has optional `status`, `page`, and `limit` parameters on the current-user bookings request.
 
 ### 4.2 Coverage
 To run database-independent tests with code coverage metrics:

@@ -15,7 +15,7 @@ async function BookingsContent({ searchParams }) {
   // — a rewards read failure must never take down the bookings list.
   const [result, rewards] = await Promise.all([
     getUserBookings(query).catch(() => null),
-    getMyRewards().catch(() => []),
+    getMyRewards({ status: "pending" }).catch(() => []),
   ]);
   if (!result) return <BookingsView query={query} error="Could not load your bookings. Please try again." />;
 
@@ -29,16 +29,16 @@ async function BookingsContent({ searchParams }) {
 
   // One pending instance per booking per mechanism; surface the first pending
   // instance for each booking as its badge target.
-  const pendingRewardByBooking = {};
+  const pendingRewardByBooking = new Map();
   for (const reward of rewards) {
-    if (reward.status === "pending" && reward.bookingId && !pendingRewardByBooking[reward.bookingId]) {
-      pendingRewardByBooking[reward.bookingId] = reward.id;
+    if (reward.status === "pending" && reward.bookingId && !pendingRewardByBooking.has(reward.bookingId)) {
+      pendingRewardByBooking.set(reward.bookingId, reward.id);
     }
   }
 
   const enriched = bookings.map((booking) => ({
     ...booking,
-    pendingRewardId: pendingRewardByBooking[booking.id] || null,
+    pendingRewardId: pendingRewardByBooking.get(booking.id) || null,
   }));
 
   return <BookingsView bookings={enriched} query={query} pagination={pagination} />;

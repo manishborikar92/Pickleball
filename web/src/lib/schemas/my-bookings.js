@@ -1,4 +1,5 @@
 export const BOOKING_FILTER_STATUSES = ["confirmed", "walk_in", "completed", "cancelled"];
+export const BOOKING_HISTORY_STATUSES = [...BOOKING_FILTER_STATUSES, "pending_payment", "expired"];
 export const BOOKING_PAGE_SIZES = [5, 10, 20, 50];
 export const DEFAULT_BOOKING_PAGE_SIZE = 5;
 

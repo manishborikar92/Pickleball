@@ -31,17 +31,17 @@ test('user routes expose owner-scoped bookings and wallet summaries', async () =
             calls.push(['bookings', bookingUserId, status, page, limit]);
             return {
               data: [{
-                id: 'booking-1',
+                id: '11111111-1111-4111-8111-111111111111',
                 status: 'confirmed',
                 total_amount: 590,
-                venue: { id: 'venue-1', name: 'Besa, Nagpur' },
-                court: { id: 'court-1', name: 'Court 1' },
+                venue: { id: '22222222-2222-4222-8222-222222222222', name: 'Besa, Nagpur', slug: 'besa-nagpur' },
+                court_names: ['Court 1'],
                 slot_date: '2026-06-18',
                 session_start_time: '09:00',
                 session_end_time: '10:00',
                 has_review: false,
               }],
-              pagination: { page, limit, total: 1 },
+              pagination: { page, limit, total: 6 },
             };
           },
           async getMyWallet({ userId: walletUserId }) {
@@ -69,7 +69,8 @@ test('user routes expose owner-scoped bookings and wallet summaries', async () =
 
   assert.equal(bookings.status, 200);
   assert.equal(bookings.body.data[0].status, 'confirmed');
-  assert.deepEqual(bookings.body.meta.pagination, { page: 2, limit: 5, total: 1 });
+  assert.deepEqual(bookings.body.data[0].court_names, ['Court 1']);
+  assert.deepEqual(bookings.body.meta.pagination, { page: 2, limit: 5, total: 6 });
 
   const wallet = await request(app)
     .get('/api/v1/users/me/wallet')

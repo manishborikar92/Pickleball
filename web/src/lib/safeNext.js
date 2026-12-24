@@ -8,6 +8,7 @@
  * We reject:
  *   - protocol-relative URLs (`//evil.com`)          → would navigate off-site
  *   - backslash-escaped variants (`/\evil.com`)      → normalized to `//` by browsers
+ *   - embedded tabs or newlines, which URL parsers strip before navigation
  *   - anything that does not start with a single `/`  → not a local path
  */
 
@@ -23,6 +24,7 @@ export function safeNext(next, fallback = "/") {
   const isSafe =
     value.startsWith("/") &&
     !value.startsWith("//") &&
-    !value.startsWith("/\\");
+    !value.startsWith("/\\") &&
+    !/[\t\n\r]/.test(value);
   return isSafe ? value : fallback;
 }

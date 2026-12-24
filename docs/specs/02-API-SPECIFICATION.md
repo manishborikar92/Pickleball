@@ -446,7 +446,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 *Protected; onboarding required.* Returns a page of non-administrative-block bookings for the authenticated user, ordered by reservation date and session start time descending, then booking ID ascending.
 
-**Query params:** Optional `status` (`pending_payment`, `confirmed`, `completed`, `expired`, `cancelled`, `walk_in`), `page` (positive integer, default 1), and `limit` (1–100, default 20). When supplied, `status` filters both the returned bookings and the total.
+**Query params:** Optional `status` (`pending_payment`, `confirmed`, `completed`, `expired`, `cancelled`, `walk_in`), `page` (positive safe integer, default 1), and `limit` (1–100, default 20). When supplied, `status` filters both the returned bookings and the total.
 
 **Response `200`:**
 ```json
@@ -467,14 +467,14 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
       }
   ],
   "meta": {
-    "pagination": { "page": 1, "limit": 20, "total": 5 }
+    "pagination": { "page": 1, "limit": 20, "total": 1 }
   }
 }
 ```
 
-`meta.pagination` provides the requested `page`, `limit`, and matching `total`. An out-of-range page returns `200` with an empty `data` array and the same pagination metadata.
+`meta.pagination` provides the requested `page`, `limit`, and matching `total`. An out-of-range page returns `200` with an empty `data` array and the same pagination metadata. Booking history uses offset pagination; concurrent booking or status changes can alter the collection between requests.
 
-**Errors:** `400` for invalid query parameters, `401` for missing or invalid authentication, and `403` (`ONBOARDING_INCOMPLETE`) if onboarding is incomplete.
+**Errors:** `400` for invalid query parameters, `401` for missing or invalid authentication, and `403` for incomplete onboarding (`ONBOARDING_INCOMPLETE`) or a required administrative password change (`FORCE_PASSWORD_CHANGE_REQUIRED`).
 
 ---
 

@@ -120,10 +120,10 @@ export const createUsersRepository = ({ prisma } = {}) => {
       // concurrent-query deprecation warning. The previous transaction used
       // PostgreSQL's default READ COMMITTED isolation, so it did not provide a
       // shared pagination snapshot in the first place.
-      const total = await db().booking.count({ where });
-      const pagination = { page, limit, total };
-      if (page > Math.ceil(total / limit)) return { data: [], pagination };
+      let total = await db().booking.count({ where });
+      if (page > Math.ceil(total / limit)) return { data: [], pagination: { page, limit, total } };
 
+      const skip = (page - 1) * limit;
       const rows = await db().booking.findMany({
         where,
         orderBy: [
@@ -131,7 +131,7 @@ export const createUsersRepository = ({ prisma } = {}) => {
           { sessionStartTime: 'desc' },
           { id: 'asc' },
         ],
-        skip: (page - 1) * limit,
+        skip,
         take: limit,
         include: {
           venue: {
@@ -153,9 +153,20 @@ export const createUsersRepository = ({ prisma } = {}) => {
           },
         },
       });
+
+      // A status transition can change the collection between the count and read.
+      // A short final page identifies its total at the time of the row query.
+      // Recount when a later page vanishes or the original count underestimates
+      // a full page, so the metadata remains consistent with the returned rows.
+      if (rows.length < limit && (rows.length > 0 || page === 1)) {
+        total = skip + rows.length;
+      } else if (rows.length === 0 || skip + rows.length > total) {
+        total = await db().booking.count({ where });
+        if (rows.length > 0) total = Math.max(total, skip + rows.length);
+      }
       return {
         data: rows.map(serializeBookingSummary),
-        pagination,
+        pagination: { page, limit, total },
       };
     },
 

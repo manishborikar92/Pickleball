@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { Badge, Button, Card, SectionHeader } from "@/components/shared";
+import { Button, Card, SectionHeader } from "@/components/shared";
 import { DataTable, StatusBadge, Currency, DateTime, TransactionType, TransactionDate } from "@/components/shared/Table";
 import { useTable } from "@/hooks/useTable";
 import { formatCurrency } from "@/lib/bookingEngine";

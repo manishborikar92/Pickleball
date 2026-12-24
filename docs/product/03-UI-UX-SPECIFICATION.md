@@ -200,7 +200,7 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
 **Content:**
 - Full order summary rendered clearly: court(s), date, session time in full unambiguous format (e.g., "Sunday, 11 May 2025 · 9:00 AM to 12:00 PM · 3 hours").
 - Coupon field. The wallet credit toggle (Gap 6.1) and collapsible per-unit price breakdown (Gap 6.3) are deferred.
-- Two mandatory checkboxes (both must be checked to enable "Confirm & Pay"; separate controls deferred, Gap 6.2; existing checkout uses a combined acknowledgement):
+- One mandatory combined acknowledgement enables "Confirm & Pay" after acceptance. Separate mandatory checkboxes (Gap 6.2) are deferred, with the intended copy:
   1. "I confirm my booking is for [full time string] and understand it is non-refundable."
   2. "I accept the Terms & Conditions and Liability Waiver."
 - Final total amount.
@@ -479,11 +479,11 @@ Admin auth (`/admin/login`, activation, reset) uses an entirely separate `useAdm
 
 ### 3.1 My Bookings
 
-Lists bookings for the verified phone number in descending reservation date and time order with the existing status filter (`confirmed`, `walk_in`, `completed`, `cancelled`). The responsive table and mobile cards use server-backed pagination with 5 rows by default, page-size controls, and the server-provided matching total. Changing or clearing the status filter or changing page size returns to page 1. The URL preserves the selected page, limit and status across navigation and refresh, and out-of-range pages return to the last available page. Separate Upcoming, Past and Cancelled grouping is deferred.
+Lists bookings for the authenticated customer in descending reservation date and time order with the existing status filter (`confirmed`, `walk_in`, `completed`, `cancelled`). The responsive table and mobile cards use server-backed pagination with 5 rows by default, page-size options of 5, 10, 20 and 50 (valid API limits are also supported in direct URLs), and the server-provided matching total. Changing or clearing the status filter or changing page size returns to page 1. The URL preserves the selected page, limit and status across navigation, refresh, sign-in and onboarding. Out-of-range pages return to the last available page (page 1 when no bookings match). Separate Upcoming, Past and Cancelled grouping is deferred.
 
-Each booking card shows: court name, date/time, status badge, total paid, and (for past bookings) a "Rate Session" button if no review exists.
+Each booking card shows: court name, date/time, status badge, total paid, and a "Rate Session" button for completed bookings without a review. Other bookings offer a "View" button.
 
-If the booking has an associated unrevealed reward instance, an accent badge ("🎁 Scratch Card waiting!") appears on the booking card and tapping it navigates to the scratch card screen.
+If the booking has an associated pending reward instance, an accent badge ("🎁 Scratch Card waiting!") appears on the booking card and tapping it navigates to My Rewards, where the scratch card can be revealed.
 
 ### 3.2 Wallet & Credits
 

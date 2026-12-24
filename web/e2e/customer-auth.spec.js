@@ -39,9 +39,12 @@ async function expectNoProgressLabels(page) {
 test("dedicated login resends, recovers, onboards and renews the browser session", async ({ page, request }) => {
   const fixture = await createFixture(request);
   try {
+    const target = "/dashboard/bookings?limit=10&status=completed";
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.install();
-    await page.goto("/login?next=/dashboard/bookings");
+    await page.goto(target);
+    await expect(page).toHaveURL(/\/login\?/);
+    expect(new URL(page.url()).searchParams.get("next")).toBe(target);
     await expect(page.getByLabel("Phone number")).toBeVisible();
     await expectNoProgressLabels(page);
     await expect(page.getByRole("button", { name: /Continue to code/ })).toHaveCount(0);
@@ -86,25 +89,34 @@ test("dedicated login resends, recovers, onboards and renews the browser session
     await page.getByLabel("Verification code").fill("123456");
     await page.getByRole("button", { name: "Verify OTP" }).click();
     await expect(page).toHaveURL(/\/onboarding\?next=/);
+    expect(new URL(page.url()).searchParams.get("next")).toBe(target);
+    await page.goto(target);
+    await expect(page).toHaveURL(/\/onboarding\?next=/);
+    expect(new URL(page.url()).searchParams.get("next")).toBe(target);
     await expect(page.getByLabel("Full Name")).toBeVisible();
     await expectNoProgressLabels(page);
     await page.getByPlaceholder("Enter your full name").fill("Customer Auth Tester");
     await page.getByRole("button", { name: /Complete Onboarding/ }).click();
-    await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+    const targetUrl = new URL(target, page.url()).href;
+    await expect(page).toHaveURL(targetUrl);
+    await expect(page.getByRole("combobox", { name: "Status" })).toHaveValue("completed");
+    await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveValue("10");
 
     const context = page.context();
     const previousRefresh = (await context.cookies()).find(({ name }) => name === COOKIE_NAMES.REFRESH_TOKEN);
     expect(Boolean(previousRefresh?.value && previousRefresh.httpOnly)).toBe(true);
     await context.clearCookies({ name: COOKIE_NAMES.ACCESS_TOKEN });
     await page.reload();
-    await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+    await expect(page).toHaveURL(targetUrl);
     const renewedCookies = await context.cookies();
     const rotatedRefresh = renewedCookies.find(({ name }) => name === COOKIE_NAMES.REFRESH_TOKEN);
     expect(Boolean(rotatedRefresh?.value && rotatedRefresh.value !== previousRefresh?.value)).toBe(true);
     expect(renewedCookies.some(({ name }) => name === COOKIE_NAMES.ACCESS_TOKEN)).toBe(true);
     await page.reload();
-    await expect(page).toHaveURL(/\/dashboard\/bookings$/);
+    await expect(page).toHaveURL(targetUrl);
 
+    await page.goto(`/login?next=${encodeURIComponent("/\n/evil.example")}`);
+    await expect(page).toHaveURL(/\/dashboard\/overview$/);
     await page.goto("/admin/overview");
     await expect(page).toHaveURL(/\/admin\/login/);
   } finally {

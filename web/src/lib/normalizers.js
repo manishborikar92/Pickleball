@@ -1,6 +1,7 @@
 import { VENUE } from "../config/venue.config.js";
 import { isConsecutiveSlotRange, MAX_SESSION_COURTS, MAX_SESSION_SLOTS } from "./bookingEngine.js";
 import { formatTime12Hour } from "./formatters.js";
+import { BOOKING_HISTORY_STATUSES } from "./schemas/my-bookings.js";
 
 function enrichVenueConfiguration(venue) {
   const isLaunchVenue = venue.slug === VENUE.slug;
@@ -176,16 +177,32 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
   };
 }
 
-export function normalizeUserBookingsResponse(payload) {
+export function normalizeUserBookingsResponse(payload, { page, limit }) {
   const pagination = payload?.meta?.pagination;
-  if (!Array.isArray(payload?.data) || !pagination ||
+  if (payload?.success !== true || !Array.isArray(payload.data) || !pagination ||
       ![pagination.page, pagination.limit, pagination.total].every(Number.isSafeInteger) ||
       pagination.page < 1 || pagination.limit < 1 || pagination.limit > 100 || pagination.total < 0 ||
-      payload.data.length > pagination.limit) {
+      pagination.page !== page || pagination.limit !== limit) {
     throw new Error("Invalid booking pagination data");
   }
+  const expectedRows = Math.min(limit, Math.max(0, pagination.total - (page - 1) * limit));
+  if (payload.data.length !== expectedRows && (payload.data.length > 0 || page === 1)) {
+    throw new Error("Invalid booking pagination data");
+  }
+  const bookings = payload.data.map((booking) => {
+    if (!booking || typeof booking.id !== "string" || !booking.id ||
+        !BOOKING_HISTORY_STATUSES.includes(booking.status) ||
+        typeof booking.slot_date !== "string" || !booking.slot_date ||
+        typeof booking.session_start_time !== "string" || typeof booking.session_end_time !== "string" ||
+        !Array.isArray(booking.court_names) || !booking.court_names.every((name) => typeof name === "string") ||
+        typeof booking.has_review !== "boolean" ||
+        (booking.venue !== null && (typeof booking.venue?.name !== "string" || typeof booking.venue?.slug !== "string"))) {
+      throw new Error("Invalid booking summary data");
+    }
+    return normalizeBooking(booking, { isDetail: false });
+  });
   return {
-    bookings: payload.data.map((booking) => normalizeBooking(booking, { isDetail: false })),
+    bookings,
     pagination: { page: pagination.page, limit: pagination.limit, total: pagination.total },
   };
 }
@@ -296,7 +313,10 @@ export function normalizeRewardInstance(instance) {
   };
 }
 
-export function normalizeMyRewardsResponse(payload = {}) {
+export function normalizeMyRewardsResponse(payload) {
+  if (!Array.isArray(payload) || payload.some((instance) => !instance || typeof instance.id !== "string" || typeof instance.status !== "string")) {
+    throw new Error("Invalid reward instances data");
+  }
   return payload.map(normalizeRewardInstance);
 }
 

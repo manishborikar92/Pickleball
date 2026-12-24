@@ -66,6 +66,7 @@ test("normalizeMyRewardsResponse accepts canonical arrays and rejects retired en
   assert.equal(normalizeMyRewardsResponse(rows).length, 1);
   assert.throws(() => normalizeMyRewardsResponse({ data: rows }));
   assert.throws(() => normalizeMyRewardsResponse({}));
+  assert.throws(() => normalizeMyRewardsResponse([null]), /Invalid reward instances data/);
 });
 
 test("normalizeRevealResponse matches the instance shape so views are interchangeable", () => {

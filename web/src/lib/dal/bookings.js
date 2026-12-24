@@ -45,7 +45,7 @@ export async function getUserBookings({ page = 1, limit = 20, status } = {}) {
     ...tokens,
     retryOnUnauthorized: true,
   });
-  return normalizeUserBookingsResponse(payload);
+  return normalizeUserBookingsResponse(payload, { page, limit });
 }
 
 /**
