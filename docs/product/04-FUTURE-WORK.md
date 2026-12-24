@@ -42,7 +42,7 @@
 - 8.1 — Additional immediate WhatsApp notification types for booking confirmation, facility cancellation, late-capture refunds and cancellation-related credits.
 - 9.1 — Cloudflare R2 integration and dynamic court image uploads, together with the previously deferred review photo upload. Existing static court images and reserved database fields remain sufficient for the current scope.
 
-Other deferred items (including Redis, WebSockets/SSE, SMS fallback, inbound support, marketing, smart locks, multi-venue operations and optional tooling) remain listed in [audit Section 4](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup).
+Other deferred items (including Redis, WebSockets/SSE, SMS fallback, inbound support, marketing, smart locks, multi-venue operations and optional tooling) remain listed in [audit Section 4](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-outstanding-work-planned-follow-up-and-external-setup).
 
 ## Production Readiness and Future Tooling
 

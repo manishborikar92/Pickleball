@@ -9,14 +9,15 @@
 | Classification | Count | Scope Notes |
 |---|---:|---|
 | **Deferred feature work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
+| **Missing feature** | **1** | Gallery page, item 26 in Section 4 |
 | **Other deferred work, planned follow-up and external setup** | **17** | Items 1–17 in Section 4 |
-| **Total outstanding items** | **25** | Each row in Section 4 counts once |
+| **Total outstanding items** | **26** | Each row in Section 4 counts once |
 
 ---
 
 ## 2. Scope and Tracking
 
-Section 3 retains the original gap identifiers for cross-references. Each deferred feature lists its remaining work, dependencies and priority.
+Section 3 retains the original gap identifiers for cross-references. Each feature gap lists its remaining work, dependencies and priority.
 
 Before public launch, verify live provider delivery and payments (items 1–3), production readiness (item 17) and static testimonials (item 20).
 
@@ -24,7 +25,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 ## 3. Feature Implementation Register
 
-The nine gaps below map to eight inventory items. Item 19 groups the booking presentation changes in Gaps 6.3 and 6.4.
+The ten gaps below map to nine inventory items. Item 19 groups the booking presentation changes in Gaps 6.3 and 6.4.
 
 ### 3.3 Venue, Courts, and Scheduling
 
@@ -114,7 +115,7 @@ The nine gaps below map to eight inventory items. Item 19 groups the booking pre
 
 ---
 
-### 3.9 Media Storage
+### 3.9 Media Storage and Gallery
 
 #### Gap 9.1: Cloudflare R2 Object Storage and Upload APIs for Court Cover Images — Deferred
 * **Source documentation references:** [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) (§3 Stack, §4.4 Integration Points), [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) (Domain A `courts.cover_image_url`).
@@ -127,9 +128,20 @@ The nine gaps below map to eight inventory items. Item 19 groups the booking pre
 
 ---
 
-## 4. Explicitly Deferred, Planned Follow-Up, and External Setup
+#### Gap 9.2: Gallery Page for Photos and Videos — Missing / Not Implemented
+* **Source documentation references:** Gallery page requirement. See the [frontend architecture](../../web/README.md#2-architecture) and [responsive design guidelines](../product/03-UI-UX-SPECIFICATION.md#4-responsive-behaviour) for the applicable conventions.
+* **Documented requirement:** Provide a dedicated public Gallery page where visitors can browse photos and videos, open individual images for a larger view and play videos with playback controls.
+* **Current implementation status:** **Missing / Not Implemented**. The public pages lack a dedicated gallery.
+* **Remaining gap (initial implementation):** Serve photos and videos directly from the frontend’s `web/public/` folder. Use the existing public page layout and shared UI components. Make browsing, image viewing and video playback work on mobile and desktop following the application’s mobile-first design patterns.
+* **Future consideration:** The gallery could later fetch and serve media from cloud object storage such as Cloudflare R2. Cloud storage and its dependencies are outside the initial scope.
+* **Dependencies / relevant areas:** [Public page routes](../../web/src/app/(marketing)/), [shared layout](../../web/src/app/(marketing)/layout.js), [local media assets](../../web/public/).
+* **Priority / severity:** **Unassigned**.
 
-These **25** items are documented as **Deferred**, **Planned Follow-Up**, or **Pending External Setup**. Items 18–25 reference the detailed gaps in Section 3.
+---
+
+## 4. Outstanding Work, Planned Follow-Up, and External Setup
+
+These **26** items cover missing features, deferred work, planned follow-up and pending external setup. Items 18–26 reference the detailed gaps in Section 3.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Outstanding Work |
 |---|---|---|---|---|---|
@@ -158,3 +170,4 @@ These **25** items are documented as **Deferred**, **Planned Follow-Up**, or **P
 | 23 | **Media** | R2 integration and dynamic court image uploads | Deferred (Gap 9.1) | [Product overview](../product/01-PROJECT-OVERVIEW.md) §2, [database schema](../specs/01-DATABASE-SCHEMA.md) `courts` | Configure R2 and add court image replacement. Review photo uploads are tracked in item 10. |
 | 24 | **Booking UI** | Customer choice to apply wallet credits at checkout | Deferred (Gap 6.1) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §§2.2–2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 7.2 | Allow customers to opt out of applying wallet credits. |
 | 25 | **Booking UI** | Independent booking-time confirmation and waiver-policy acknowledgement controls | Deferred (Gap 6.2) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 6.3 | Require separate booking-time and policy acknowledgements with the full session time in the confirmation text. |
+| 26 | **Media** | Gallery page for photos and videos | Missing / Not Implemented (Gap 9.2) | [Gap 9.2](#gap-92-gallery-page-for-photos-and-videos--missing--not-implemented) | Add a responsive gallery for browsing photos and playing videos served from `web/public/`. |

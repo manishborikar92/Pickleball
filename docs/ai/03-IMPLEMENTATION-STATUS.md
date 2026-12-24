@@ -16,7 +16,7 @@ This document tracks the actual implementation status of all features defined in
 
 ## 1. Feature Status Summary
 
-The [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks 25 outstanding items across deferred features, planned follow-up and operational checks. Gap 6.4 covers the deferred Upcoming, Past and Cancelled grouping in My Bookings. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
+The [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks 26 outstanding items across missing and deferred features, planned follow-up and operational checks. Gap 6.4 covers the deferred Upcoming, Past and Cancelled grouping in My Bookings. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
 
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
@@ -39,8 +39,8 @@ We classify codebase features using the following lifecycle states:
 | Admin Overview Analytics | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings/admin-overview.*` + `web/src/app/(admin)/admin/overview` |
 | Admin Cancellation & Block Release | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/bookings` + `web/src/app/(admin)/admin/bookings` |
 | Slot Locking Engine | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/bookings` |
-| Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [pending live checks](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) | `server/src/modules/payments` |
-| Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [Booking confirmation](../product/03-UI-UX-SPECIFICATION.md#25-booking-confirmation-screen) and [deferred physical access, item 8](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
+| Razorpay Checkout | **Implemented. Core Test Mode flows verified.** | [Payment integration](../integrations/02-PAYMENT-INTEGRATION.md) and [pending live checks](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-outstanding-work-planned-follow-up-and-external-setup) | `server/src/modules/payments` |
+| Online Booking PIN | **Implemented for confirmed online bookings. Court access integration deferred.** | [Booking confirmation](../product/03-UI-UX-SPECIFICATION.md#25-booking-confirmation-screen) and [deferred physical access, item 8](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-outstanding-work-planned-follow-up-and-external-setup) | `server/src/modules/bookings` + `web/src/components/features/booking/BookingDetailView.js` |
 | Wallet Transaction Logic | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/users` |
 | Reviews & Moderation | **Built (API and customer submission); deferred (dynamic public display and moderation UI)** | `docs/product/01-PROJECT-OVERVIEW.md` | `server/src/modules/reviews` |
 | Reward Engine (Scratch Cards & Vouchers) | **Built** | `docs/adrs/ADR-010-rewards-module.md` | `server/src/modules/rewards` |

@@ -6,7 +6,7 @@ Approved
 
 ## Context
 
-The [Automated Notification Matrix](../product/02-BUSINESS-LOGIC.md#8-automated-notification-matrix) describes two WhatsApp notification workflows. [Audit Section 4, item 1](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-explicitly-deferred-planned-follow-up-and-external-setup) tracks their pending live activation.
+The [Automated Notification Matrix](../product/02-BUSINESS-LOGIC.md#8-automated-notification-matrix) describes two WhatsApp notification workflows. [Audit Section 4, item 1](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#4-outstanding-work-planned-follow-up-and-external-setup) tracks their pending live activation.
 
 1. **Scheduled reminders** at T-24h and T-2h before a player's session start.
 2. **Post-session review request** sent after a booking ends, linking `/review/{bookingId}`.
