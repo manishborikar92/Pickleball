@@ -871,21 +871,24 @@ export const createOpenApiSpec = ({ config } = {}) => {
         get: {
           tags: ['Users'],
           summary: 'List current user bookings',
+          description: 'Requires onboarding. Returns the authenticated user’s non-block bookings in descending reservation date and start time, with ascending booking ID as the final ordering field. Out-of-range pages return an empty data array with the requested page, limit and filtered total.',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled', 'walk_in'] } },
-            { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
-            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'status', in: 'query', example: 'completed', schema: { type: 'string', enum: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled', 'walk_in'] } },
+            { name: 'page', in: 'query', example: 2, schema: { type: 'integer', minimum: 1, default: 1 } },
+            { name: 'limit', in: 'query', example: 20, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],
           responses: {
             200: {
               description: 'Owner-scoped booking history',
               content: { 'application/json': { schema: {
                 type: 'object', required: ['success', 'message', 'data', 'meta'],
-                properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } }, meta: { type: 'object', properties: { pagination: { $ref: '#/components/schemas/Pagination' } } } },
+                properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } }, meta: { type: 'object', required: ['pagination'], properties: { pagination: { $ref: '#/components/schemas/Pagination' } } } },
               } } },
             },
+            400: { description: 'Invalid status or pagination parameters', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
             401: { description: 'Unauthorized access', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            403: { description: 'Onboarding incomplete', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },

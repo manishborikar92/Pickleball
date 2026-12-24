@@ -109,3 +109,34 @@ test('user routes reject un-onboarded users on bookings and wallet endpoints', a
     .set('Authorization', 'Bearer test');
   assert.equal(wallet.status, 403);
 });
+
+test('booking history applies query defaults and rejects invalid pagination and statuses', async () => {
+  const calls = [];
+  const app = createApp({
+    configureRoutes(router) {
+      router.use('/users', createUsersRouter({
+        authMiddleware,
+        onboardingMiddleware: (_req, _res, next) => next(),
+        userService: {
+          async getMyBookings(input) {
+            calls.push(input);
+            return { data: [], pagination: { page: input.page, limit: input.limit, total: 0 } };
+          },
+        },
+      }));
+    },
+  });
+  const defaults = await request(app).get('/api/v1/users/me/bookings');
+  assert.equal(defaults.status, 200);
+  assert.deepEqual(defaults.body.meta.pagination, { page: 1, limit: 20, total: 0 });
+  const valid = await request(app).get('/api/v1/users/me/bookings?status=walk_in&page=3&limit=100');
+  assert.equal(valid.status, 200);
+  assert.deepEqual(calls, [{ userId, status: undefined, page: 1, limit: 20 }, { userId, status: 'walk_in', page: 3, limit: 100 }]);
+  for (const query of ['page=0', 'page=-1', 'page=1.5', 'page=9007199254740992', 'page=1&page=2', 'limit=0', 'limit=101', 'limit=2.5', 'status=admin_block', 'status=unknown']) {
+    const response = await request(app).get(`/api/v1/users/me/bookings?${query}`);
+    assert.equal(response.status, 400, query);
+  }
+  assert.equal(calls.length, 2);
+  const unauthenticated = await request(createApp()).get('/api/v1/users/me/bookings?page=2');
+  assert.equal(unauthenticated.status, 401);
+});

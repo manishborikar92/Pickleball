@@ -8,7 +8,7 @@ A Pickleball Court Booking Platform designed for frictionless user-facing bookin
 
 ## 2. MVP Scope vs. Future Enhancements
 
-This distinction is maintained throughout all documents. The single-venue launch retains existing functionality and the three pending application gaps listed below. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
+This distinction is maintained throughout all documents. The single-venue launch retains existing functionality, including server-backed customer booking history pagination. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
 
 ### Implemented Application Functionality
 - Court booking with row-level slot locking and 10-minute hold
@@ -26,14 +26,7 @@ This distinction is maintained throughout all documents. The single-venue launch
 - Reviews (stars + text) and permission-protected moderation APIs. Public review publication and the moderation UI are deferred.
 - Reward Engine (scratch-card overlay auto-presents at confirm; voucher-only prizes with staff redemption — ADR-010)
 - Scheduled Notifications infrastructure (T-24h/T-2h reminders, post-session review requests via PostgreSQL outbox scheduler — ADR-011)
-
-### Retained Current-Scope Work (Pending Implementation)
-
-| Area | Remaining requirement | Audit gap |
-|---|---|---|
-| Checkout | Customer choice to use wallet credits | 6.1 |
-| Waiver | Independent booking-time and policy acknowledgement checkboxes | 6.2 |
-| Booking history | Server-backed pagination | 6.4 |
+- Customer booking history with server-backed pagination and status filtering (Gap 6.4)
 
 Live activation and verification of the existing WhatsApp, Resend and Razorpay integrations are operational work. The current scope uses existing service integrations and local static court assets.
 
@@ -50,6 +43,7 @@ Live activation and verification of the existing WhatsApp, Resend and Razorpay i
 | Court and review image uploads (Cloudflare R2) | Static court images are available; schema fields are reserved | Future approved media integration |
 | Operator-editable venue settings | Current single venue uses controlled venue configuration | When operators need self-service settings |
 | Checkout presentation enhancements and booking-history grouping | Current functional selection, summaries and status filtering are retained | Future UX iteration |
+| Customer wallet credit toggle and independent booking-time and policy acknowledgement controls (Gaps 6.1–6.2) | Existing checkout applies available credits and uses a combined acknowledgement | Future checkout iteration |
 | Database-backed landing reviews and admin moderation UI | Protected review and moderation APIs already exist | When dynamic public reviews are approved |
 | Additional immediate WhatsApp booking, cancellation and refund notices | Existing OTP, scheduled and manual-credit notification types are retained | After live verification of existing templates |
 

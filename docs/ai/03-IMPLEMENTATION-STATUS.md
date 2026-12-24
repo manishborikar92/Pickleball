@@ -8,11 +8,13 @@
 
 This document tracks the actual implementation status of all features defined in the product specifications.
 
+> **My Bookings pagination verification (2026-12-22):** All 272 backend unit/injected-route tests, 50 PostgreSQL-backed tests, 120 frontend unit tests and 13 integrated Chrome workflows with the desktop audit enabled passed. Both lint suites, Prisma validation and generation, the production build, OpenAPI coverage and Users Postman regeneration passed. The 29-booking customer workflow verified full-history traversal, filtered totals, owner isolation, navigation/refresh, loading and retry, mobile and desktop booking actions and reward indicators. Direct desktop and mobile inspection and keyboard pagination passed after widening the page-size selector, rebuilding and rerunning the entire browser suite. The authorized restricted scratch schema and temporary login were removed after dependency and session checks.
+
 ---
 
 ## 1. Feature Status Summary
 
-The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks three retained implementation gaps and 23 deferred, planned or operational items. Gaps 3.1, 3.2 and 4.1–4.3 are implemented. Six former active gaps were deferred during scope reconciliation. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
+The [approved scope register](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks zero retained implementation gaps and 25 deferred, planned or operational items. Gaps 3.1, 3.2, 4.1–4.3 and 6.4 (server-backed pagination) are implemented. Eight former active gaps, including 6.1–6.3, were deferred during scope reconciliation. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
 
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
@@ -27,6 +29,7 @@ We classify codebase features using the following lifecycle states:
 | Data Access Layer + Authz Boundary | **Built** | `docs/adrs/ADR-WEB-current-web-architecture.md` | `web/src/lib/dal` |
 | Server Actions (mutations, route-independent) | **Built** | `docs/adrs/ADR-WEB-current-web-architecture.md` | `web/src/lib/actions` |
 | Customer Profiles & Self-Service Update | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/profile` |
+| Customer Booking History & Pagination | **Built** | `docs/product/03-UI-UX-SPECIFICATION.md` §3.1, `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/bookings` |
 | Admin Authentication & Lifecycle | **Built** (live Resend verification pending) | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/app/(auth)/admin` |
 | Scheduling & Hours | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/venues` |
 | Admin Court Management | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 10 | `server/src/modules/venues` + `web/src/app/(admin)/admin/courts` |
@@ -60,6 +63,7 @@ We classify codebase features using the following lifecycle states:
 - [x] **Self-Service Profile Update**: Authenticated, onboarded customers update their own normalized name through `PATCH /users/me`. The transaction preserves an existing onboarding completion timestamp and returns the canonical profile used by `web/src/lib/dal/session.js`; `/dashboard/profile` exposes a dashboard-styled, responsive account form through the customer sidebar.
 - [x] **Onboarding Signal Consistency**: Authentication and profile serialization derive `onboarding_complete` from the current `onboarding_completed_at` completion signal; protected onboarding routes require both a profile name and completion timestamp.
 - [x] **Profile Update Verification**: Backend route, validation, authorization, service delegation, timestamp preservation, onboarding-state authorization, OpenAPI/Postman coverage, accessible dashboard composition, session refresh, and frontend route/schema coverage are tested in the users/OpenAPI suites and `web/tests/profile.test.js`.
+- [x] **My Bookings**: Authenticated URL-backed `page`, `limit`, and `status` queries use the API's owner-scoped, filtered pagination metadata. The shared table renders the returned page with accurate navigation and result totals, loading, error, empty and out-of-range recovery. Review and reward actions remain available on later pages. Separate presentation grouping is deferred.
 
 ### 2.2 Admin Authentication & Management
 - [x] **Email & Password Guards**: Persisted session method prevents OTP sessions from exercising venue admin privileges. Login, refresh, and protected API checks enforce credential and session state.

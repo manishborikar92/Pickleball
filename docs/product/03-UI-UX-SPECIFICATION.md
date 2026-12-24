@@ -103,7 +103,7 @@ The platform uses a **dark sports aesthetic**: near-black backgrounds with a sha
 - Price summary: subtotal + tax (rendered conditionally only when tax > 0) + total. A collapsible per-unit breakdown is deferred.
 - Price data comes from the `/bookings/price-preview` endpoint, triggered on every selection change (debounced 300ms).
 - Promo code input with Apply and Remove controls. Applying a coupon re-calls price preview with `coupon_code`. Positive savings are provisional for guests. Invalid and exhausted codes have distinct error messages, and removing the code refreshes the price. The receipt shows the promo discount and indicates when a fully discounted online booking required no payment.
-- Wallet credit toggle (if user is authenticated and has a balance).
+- Wallet credit toggle (if user is authenticated and has a balance; deferred, Gap 6.1).
 
 **Sticky Bottom CTA**
 - "Confirm & Pay" pill button — disabled until at least one court and one slot are selected.
@@ -199,8 +199,8 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
 
 **Content:**
 - Full order summary rendered clearly: court(s), date, session time in full unambiguous format (e.g., "Sunday, 11 May 2025 · 9:00 AM to 12:00 PM · 3 hours").
-- Coupon field and wallet credit toggle (pending current-scope work). Collapsible per-unit price breakdown is deferred.
-- Two mandatory checkboxes (both must be checked to enable "Confirm & Pay"):
+- Coupon field. The wallet credit toggle (Gap 6.1) and collapsible per-unit price breakdown (Gap 6.3) are deferred.
+- Two mandatory checkboxes (both must be checked to enable "Confirm & Pay"; separate controls deferred, Gap 6.2; existing checkout uses a combined acknowledgement):
   1. "I confirm my booking is for [full time string] and understand it is non-refundable."
   2. "I accept the Terms & Conditions and Liability Waiver."
 - Final total amount.
@@ -479,7 +479,7 @@ Admin auth (`/admin/login`, activation, reset) uses an entirely separate `useAdm
 
 ### 3.1 My Bookings
 
-Lists bookings for the verified phone number with the existing status filter. Server-backed pagination is retained as a current-scope requirement; separate Upcoming, Past and Cancelled grouping is deferred.
+Lists bookings for the verified phone number in descending reservation date and time order with the existing status filter (`confirmed`, `walk_in`, `completed`, `cancelled`). The responsive table and mobile cards use server-backed pagination with 5 rows by default, page-size controls, and the server-provided matching total. Changing or clearing the status filter or changing page size returns to page 1. The URL preserves the selected page, limit and status across navigation and refresh, and out-of-range pages return to the last available page. Separate Upcoming, Past and Cancelled grouping is deferred.
 
 Each booking card shows: court name, date/time, status badge, total paid, and (for past bookings) a "Rate Session" button if no review exists.
 

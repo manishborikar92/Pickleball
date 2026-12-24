@@ -35,7 +35,10 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.equal(response.body.paths['/users/me'].patch.requestBody.required, true);
   assert.ok(response.body.paths['/users/me'].patch.responses['400']);
   assert.ok(response.body.paths['/users/me'].patch.responses['403']);
-  assert.ok(response.body.paths['/users/me/bookings']);
+  const history = response.body.paths['/users/me/bookings'].get;
+  assert.deepEqual(history.parameters.map(({ name }) => name), ['status', 'page', 'limit']);
+  assert.ok(history.responses['400'] && history.responses['401'] && history.responses['403']);
+  assert.deepEqual(history.responses['200'].content['application/json'].schema.properties.meta.required, ['pagination']);
   assert.ok(response.body.paths['/users/me/wallet']);
   assert.ok(response.body.paths['/venues/{venueId}']);
   assert.ok(response.body.paths['/venues/slug/{slug}']);

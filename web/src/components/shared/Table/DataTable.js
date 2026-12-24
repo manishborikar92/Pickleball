@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
-import { Card, EmptyState, Loader } from "@/components/shared";
+import { Button, Card, EmptyState, Loader } from "@/components/shared";
 import { TableToolbar } from "./TableToolbar";
 import { TablePagination } from "./TablePagination";
 import { cn } from "@/lib/utils";
@@ -48,6 +48,9 @@ export function DataTable({
   // Load / Empty / Error configurations
   loading = false,
   error = "",
+  onRetry,
+  showEmptyPagination = false,
+  emptyAction = resetFilters,
   emptyTitle,
   emptyDescription,
   emptyIcon,
@@ -80,18 +83,20 @@ export function DataTable({
           selectedCount={selectedRowIds.size}
           bulkActions={bulkActions}
           searchPlaceholder={searchPlaceholder}
+          disabled={loading}
         />
       )}
 
       {/* 2. Loading State overlay / spinner */}
       {loading ? (
-        <div className="flex min-h-[220px] items-center justify-center p-8">
+        <div className="flex min-h-[220px] items-center justify-center p-8" role="status" aria-label="Loading results">
           <Loader variant="spinner" />
         </div>
       ) : error ? (
         /* 3. Error state indicator */
-        <div className="p-8 text-center">
-          <p className="text-sm font-semibold text-danger">{error}</p>
+        <div className="space-y-4 p-8 text-center">
+          <p role="alert" className="text-sm font-semibold text-danger">{error}</p>
+          {onRetry && <Button variant="secondary" onClick={onRetry}>Try Again</Button>}
         </div>
       ) : !hasData ? (
         /* 4. Empty state placeholder */
@@ -101,7 +106,7 @@ export function DataTable({
             description={emptyDescription || "Try adjusting your query or click clear to reset active filters."}
             icon={emptyIcon}
             actionLabel="Reset Filters"
-            onAction={resetFilters}
+            onAction={emptyAction}
           />
         </div>
       ) : (
@@ -280,7 +285,7 @@ export function DataTable({
       )}
 
       {/* 6. Footer Navigation pagination */}
-      {enablePagination && hasData && (
+      {enablePagination && !error && (hasData || showEmptyPagination) && (
         <TablePagination
           page={page}
           pageSize={pageSize}
@@ -288,6 +293,7 @@ export function DataTable({
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
           pageSizeOptions={pageSizeOptions}
+          disabled={loading}
         />
       )}
     </Card>

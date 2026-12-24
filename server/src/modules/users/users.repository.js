@@ -114,21 +114,24 @@ export const createUsersRepository = ({ prisma } = {}) => {
         bookingType: { not: 'admin_block' },
         ...(status ? { status } : {}),
       };
-      const skip = (page - 1) * limit;
-
       // These independent read queries deliberately avoid an interactive
       // transaction: Prisma's PostgreSQL adapter executes relational includes
       // internally, and wrapping them in one shared client causes pg's
       // concurrent-query deprecation warning. The previous transaction used
       // PostgreSQL's default READ COMMITTED isolation, so it did not provide a
       // shared pagination snapshot in the first place.
+      const total = await db().booking.count({ where });
+      const pagination = { page, limit, total };
+      if (page > Math.ceil(total / limit)) return { data: [], pagination };
+
       const rows = await db().booking.findMany({
         where,
         orderBy: [
           { slotDate: 'desc' },
           { sessionStartTime: 'desc' },
+          { id: 'asc' },
         ],
-        skip,
+        skip: (page - 1) * limit,
         take: limit,
         include: {
           venue: {
@@ -150,11 +153,9 @@ export const createUsersRepository = ({ prisma } = {}) => {
           },
         },
       });
-      const total = await db().booking.count({ where });
-
       return {
         data: rows.map(serializeBookingSummary),
-        pagination: { page, limit, total },
+        pagination,
       };
     },
 

@@ -81,6 +81,16 @@ test('generated customer OTP requests validate cooldown and customer session con
   assert.ok(verify.event[0].script.exec.some((line) => line.includes('set("accessToken"')));
 });
 
+test('generated customer booking history request exposes opt-in pagination and status filters', () => {
+  const users = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Users');
+  const history = users.item.find(({ request }) => request.url.raw.endsWith('/users/me/bookings')).request;
+  assert.deepEqual(history.url.query, [
+    { key: 'status', value: 'completed', disabled: true },
+    { key: 'page', value: '2', disabled: true },
+    { key: 'limit', value: '20', disabled: true },
+  ]);
+});
+
 test('generated court administration requests use venue and court IDs and the observed revision', () => {
   const admin = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Admin Operations');
   const list = admin.item.find(({ request }) => request.url.raw.endsWith('/courts')).request;

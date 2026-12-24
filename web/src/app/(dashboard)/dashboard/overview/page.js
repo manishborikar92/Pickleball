@@ -8,7 +8,7 @@ export const metadata = {
 };
 
 async function DashboardContent() {
-  const [bookings, wallet] = await Promise.all([getUserBookings(), getWallet()]);
+  const [{ bookings }, wallet] = await Promise.all([getUserBookings(), getWallet()]);
   return <DashboardOverview bookings={bookings} wallet={wallet} />;
 }
 

@@ -30,6 +30,8 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 
 The Playwright admin lifecycle, booking operations and pricing tests run against a built frontend on loopback. Build with `API_BASE_URL=http://127.0.0.1:5501`. Supply the approved restricted scratch-schema connection via `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` to the test process. The scratch schema must contain the verified baseline and synthetic seed, with no access to application tables in `public`. Install Chromium with `npx playwright install chromium` and run `npm run test:e2e`. Set `ADMIN_DESKTOP_AUDIT=1` in the test process to include the full desktop authorization audit. The test API uses an in-memory email transport. Browser workflows run serially because they share venue fixtures and authentication quotas. Use `npm run test:e2e -- e2e/admin-pricing.spec.js` for the pricing and customer checkout workflows.
 
+Use `npm run test:e2e -- e2e/my-bookings.spec.js` to exercise authenticated server-backed booking pagination, status filters, browser history, loading, failure recovery, and desktop/mobile booking cards with synthetic customer histories.
+
 The overview spec covers authorized venue selection, empty analytics and API-error recovery. The operations spec covers cancellation confirmation, credited customer wallet/history, block release and restored public availability on the same fixture.
 
 ### Data & Dependency Direction

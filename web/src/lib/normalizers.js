@@ -176,8 +176,18 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
   };
 }
 
-export function normalizeUserBookingsResponse(payload = {}) {
-  return payload.map((booking) => normalizeBooking(booking, { isDetail: false }));
+export function normalizeUserBookingsResponse(payload) {
+  const pagination = payload?.meta?.pagination;
+  if (!Array.isArray(payload?.data) || !pagination ||
+      ![pagination.page, pagination.limit, pagination.total].every(Number.isSafeInteger) ||
+      pagination.page < 1 || pagination.limit < 1 || pagination.limit > 100 || pagination.total < 0 ||
+      payload.data.length > pagination.limit) {
+    throw new Error("Invalid booking pagination data");
+  }
+  return {
+    bookings: payload.data.map((booking) => normalizeBooking(booking, { isDetail: false })),
+    pagination: { page: pagination.page, limit: pagination.limit, total: pagination.total },
+  };
 }
 
 export function normalizeBookingDetailResponse(booking = {}) {

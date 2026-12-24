@@ -11,6 +11,7 @@ process.env.LOG_LEVEL = 'error';
 
 const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecycle-fixture.js');
 const { createAdminOperationsFixture, dateOffset, timeValue } = await import('./admin-operations-fixture.js');
+const { createBookingHistoryFixture } = await import('./booking-history-fixture.js');
 const operations = await createAdminOperationsFixture({ primaryVenue: true });
 const operationsAdmin = await operations.person('manager');
 const operationsCourt = await operations.court(`Browser Operations Court ${randomUUID().slice(0, 8)}`, { withSchedule: false });
@@ -23,6 +24,8 @@ let failOverview = false;
 let failCourtAvailability = false;
 let managementCustomer;
 const customerAuthFixtures = new Map();
+let bookingHistory;
+let nextHistoryRead;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
@@ -96,6 +99,36 @@ const fixture = await createAdminLifecycleFixture({
       if (!entry) return res.sendStatus(404);
       await entry.scope.cleanUp();
       customerAuthFixtures.delete(req.params.id);
+      res.sendStatus(204);
+    });
+    router.post('/__test/booking-history', async (req, res) => {
+      otpLimiter.resetKey(req.ip);
+      bookingHistory = await createBookingHistoryFixture(fixture.app);
+      res.json({
+        phone: bookingHistory.customer.user.phone.slice(3),
+        emptyPhone: bookingHistory.empty.user.phone.slice(3),
+        ids: bookingHistory.sorted.map(({ id }) => id),
+        otherId: bookingHistory.otherBooking.id,
+        rewardId: bookingHistory.rewardBooking.id,
+        reviewedId: bookingHistory.reviewedBooking.id,
+      });
+    });
+    router.post('/__test/booking-history/next-read/:mode', (req, res) => {
+      nextHistoryRead = req.params.mode;
+      res.sendStatus(204);
+    });
+    router.get('/users/me/bookings', async (_req, res, next) => {
+      const mode = nextHistoryRead;
+      nextHistoryRead = null;
+      if (mode === 'failure') return res.status(503).json({ success: false, message: 'Test history failure', data: {} });
+      if (mode === 'delay') await new Promise((resolve) => setTimeout(resolve, 1500));
+      next();
+    });
+    router.delete('/__test/booking-history', async (req, res) => {
+      nextHistoryRead = null;
+      otpLimiter.resetKey(req.ip);
+      if (bookingHistory) await bookingHistory.cleanUp();
+      bookingHistory = null;
       res.sendStatus(204);
     });
     router.get('/__test/management', async (_req, res) => {

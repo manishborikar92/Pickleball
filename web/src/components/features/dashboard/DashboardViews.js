@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useTransition } from "react";
 import { Badge, Button, Card, SectionHeader } from "@/components/shared";
 import { DataTable, StatusBadge, Currency, DateTime, TransactionType, TransactionDate } from "@/components/shared/Table";
 import { useTable } from "@/hooks/useTable";
 import { formatCurrency } from "@/lib/bookingEngine";
+import { BOOKING_FILTER_STATUSES, BOOKING_PAGE_SIZES, myBookingsHref } from "@/lib/schemas/my-bookings";
 
 
 /* ── Column Definitions ─────────────────────────── */
@@ -39,7 +42,7 @@ const BOOKING_COLUMNS = [
     key: "status",
     label: "Status",
     filterable: true,
-    filterOptions: ["confirmed", "walk_in", "completed", "cancelled"],
+    filterOptions: BOOKING_FILTER_STATUSES,
     render: (val) => <StatusBadge value={val} />,
   },
   {
@@ -175,26 +178,46 @@ export function DashboardOverview({ bookings = [], wallet }) {
   );
 }
 
-export function BookingsView({ bookings = [] }) {
-  const table = useTable(bookings, {
-    columns: BOOKING_COLUMNS,
-    defaultPageSize: 5,
-  });
+export function BookingsView({ bookings = [], query, pagination, error = "" }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const navigate = (changes) => {
+    if (pending) return;
+    startTransition(() => router.push(myBookingsHref({ ...query, ...changes }), { scroll: false }));
+  };
+  const pageSize = pagination?.limit ?? query.limit;
+  const pageSizeOptions = [...new Set([...BOOKING_PAGE_SIZES, pageSize])].sort((a, b) => a - b);
+  const resetFilters = () => navigate({ status: "", page: 1 });
 
   return (
     <div className="space-y-8 sm:space-y-10 flex flex-col md:h-full md:min-h-0 md:overflow-hidden">
       <div className="shrink-0">
         <SectionHeader align="left" title="My Bookings">
-          Bookings are grouped by status and ready for future pagination from the API.
+          View your booking history and filter reservations by status.
         </SectionHeader>
       </div>
       
       <DataTable
-        {...table}
+        data={bookings}
+        rawCount={pagination?.total ?? 0}
+        page={pagination?.page ?? query.page}
+        pageSize={pageSize}
+        pageSizeOptions={pageSizeOptions}
+        filters={query.status ? { status: query.status } : {}}
+        setPage={(page) => navigate({ page })}
+        setPageSize={(limit) => navigate({ limit, page: 1 })}
+        setFilter={(_key, status) => navigate({ status, page: 1 })}
+        resetFilters={resetFilters}
+        showEmptyPagination={Boolean(pagination)}
+        loading={pending}
+        error={error}
+        onRetry={() => startTransition(() => router.refresh())}
         columns={BOOKING_COLUMNS}
         enableSearch={false}
-        emptyTitle="No bookings in this group yet"
-        emptyDescription="Once you complete court reservations, they will show up here."
+        enableSorting={false}
+        emptyTitle={query.status ? "No matching bookings" : "No bookings yet"}
+        emptyDescription={query.status ? "Clear the status filter to view your other reservations." : "Once you book a court, your reservations will show up here."}
+        emptyAction={query.status ? resetFilters : null}
         mobileCardRenderer={MobileBookingCard}
         className="md:flex-1 md:min-h-0"
       />

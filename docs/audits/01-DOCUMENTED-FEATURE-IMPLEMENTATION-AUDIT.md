@@ -12,9 +12,9 @@
 | Classification | Count | Scope Notes |
 |---|---:|---|
 | **Total Documented Requirements Reviewed** | **74** | Explicit requirements across all reviewed `.md`/`.txt` specifications, ADRs, integration docs, plans, and prior audit baselines |
-| **Fully Implemented (Excluded from Active Gap Count)** | **47** | Includes completed Gaps 1.1–1.3, 2.1, 2.3, 3.1–3.2, 4.1–4.3 and 5.1–5.3, recorded below for traceability |
-| **Remaining Implementation Gaps (Active Scope)** | **3** | **3 Partially Implemented** |
-| **Explicitly Deferred / Planned / External Ops** | **23** | Original 17 follow-up and operational items plus six gaps deferred by the approved Phase 2 scope reconciliation |
+| **Fully Implemented (Excluded from Active Gap Count)** | **48** | Includes completed Gaps 1.1–1.3, 2.1, 2.3, 3.1–3.2, 4.1–4.3, 5.1–5.3 and 6.4 (server-backed pagination), recorded below for traceability |
+| **Remaining Implementation Gaps (Active Scope)** | **0** | All retained implementation gaps are complete |
+| **Explicitly Deferred / Planned / External Ops** | **25** | Original 17 follow-up and operational items plus eight gaps deferred by the approved scope reconciliation |
 | **Withdrawn from Product Scope** | **1** | Gap 2.2 was withdrawn by product decision. |
 
 ---
@@ -39,13 +39,13 @@ The following items carried in earlier audit documents were verified as complete
 * **Promotions and pricing status:** Gaps 5.1–5.3 are implemented. Venue managers can manage coupons and pricing rules, and checkout records coupon usage with both redemption limits enforced. See Section 3.5.
 * **Admin Overview implementation details:** [`web/src/lib/dal/admin.js`](../../web/src/lib/dal/admin.js) requests the authorized venue's live overview snapshot, rendered by [`AdminOverview.js`](../../web/src/components/features/admin/AdminOverview.js) (Gap 4.1).
 * **Admin force-cancellation endpoint path:** `POST /admin/venues/:venueId/bookings/:id/cancel` follows the venue-scoped administrative API contract (Gap 4.2).
-* **Playwright E2E scope:** [`web/e2e/`](../../web/e2e) now includes eight specs, including `customer-auth`, `admin-pricing`, `admin-courts`, `admin-overview` and `admin-operations`. All 12 workflows passed with the desktop audit enabled, alongside the backend and frontend `node:test` suites.
+* **Playwright E2E scope:** [`web/e2e/`](../../web/e2e) now includes nine specs, including `customer-auth`, `my-bookings`, `admin-pricing`, `admin-courts`, `admin-overview` and `admin-operations`. All 13 workflows passed with the desktop audit enabled, alongside the backend and frontend `node:test` suites.
 
 ---
 
 ## 3. Feature Implementation Register
 
-The approved current scope retains Gaps 6.1, 6.2 and 6.4 (server-backed pagination). Gaps 3.1, 3.2 and 4.1–4.3 are implemented. Six existing gaps are deferred in Section 4.
+The approved current scope is complete, including Gap 6.4 (server-backed pagination). Gaps 3.1, 3.2 and 4.1–4.3 are implemented. Eight existing gaps, including 6.1–6.3, are deferred in Section 4.
 
 ### 3.1 Admin Authentication and User Management
 
@@ -188,41 +188,41 @@ The approved current scope retains Gaps 6.1, 6.2 and 6.4 (server-backed paginati
 
 ### 3.6 Customer Booking, Checkout, and Dashboard UI
 
-#### Gap 6.1: Checkout Wallet Credit Toggle
+#### Gap 6.1: Checkout Wallet Credit Toggle — Deferred
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§5.2 Step 4), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.2 Section 5) and [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.4).
 * **Documented requirement:** When an authenticated customer has `wallet_balance > 0`, the booking summary and checkout confirmation step must include a **wallet credit toggle** allowing them to choose whether to apply wallet credits (`use_wallet_credits: true|false`).
-* **Current implementation status:** **Partially implemented** *(backend supports optional `use_wallet_credits`; frontend auto-applies credits unconditionally without a toggle)*.
+* **Current implementation status:** **Deferred** *(backend supports optional `use_wallet_credits`; frontend auto-applies credits unconditionally without a toggle)*.
 * **Existing implementation:** Backend [`bookings.validators.js`](../../server/src/modules/bookings/bookings.validators.js#L27-L29) accepts `use_wallet_credits` (default `false`). Frontend [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js#L331-L334) hardcodes `useWalletCredits: true`, and [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js) / [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js) subtract `walletBalance` without a switch control.
-* **Remaining gap:** Add wallet credit toggle state and UI control in `OrderSummary` and `AuthFlow` when `walletBalance > 0`, passing that boolean into `checkoutBookingAction` / `confirmHeldBookingAction`.
+* **Deferred work:** Add wallet credit toggle state and UI control in `OrderSummary` and `AuthFlow` when `walletBalance > 0`, passing that boolean into `checkoutBookingAction` / `confirmHeldBookingAction`.
 * **Dependencies / relevant areas:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js), [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js), [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js), [`bookingEngine.js`](../../web/src/lib/bookingEngine.js).
 * **Priority / severity:** **Medium** — Users cannot opt out of spending wallet credits on a given booking.
 
-#### Gap 6.2: Two-Checkbox Mandatory Waiver UI with Explicit Time Confirmation
+#### Gap 6.2: Two-Checkbox Mandatory Waiver UI with Explicit Time Confirmation — Deferred
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§5.2 Step 4), [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§6.3), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.4).
 * **Documented requirement:** Checkout must present **two separate mandatory checkboxes**: (1) explicit booking-time confirmation (`"I confirm my booking is for [full time string] and understand it is non-refundable."`) and (2) Terms & Liability Waiver acceptance (`"I accept the Terms & Conditions and Liability Waiver."`).
-* **Current implementation status:** **Partially implemented** *(backend validates both `time_acknowledged` and `policy_accepted`; frontend renders a single combined checkbox)*.
+* **Current implementation status:** **Deferred** *(backend validates both `time_acknowledged` and `policy_accepted`; frontend renders a single combined checkbox)*.
 * **Existing implementation:** [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js) renders one `<WaiverCheckbox>` that sets both `{ time: v, policy: v }`, without including the full session date/time string in the confirmation checkbox copy.
-* **Remaining gap:** Split `AuthFlow.js` waiver into two independent checkboxes, rendering the full human-readable booking time string inside checkbox 1.
+* **Deferred work:** Split `AuthFlow.js` waiver into two independent checkboxes, rendering the full human-readable booking time string inside checkbox 1.
 * **Dependencies / relevant areas:** [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js), [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js).
 * **Priority / severity:** **Low–Medium** — AM/PM confirmation safety & legal UX compliance with §6.3 / §2.4.
 
 #### Gap 6.3: Booking Summary Collapsible Per-Unit Breakdown, Calendar Picker Icon, and Court Toggle Cards — Deferred
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.2 Sections 2–5), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.4).
 * **Documented requirement:** Booking page specifies (a) a calendar icon opening a full-date picker on the date strip (§2.2 #2), (b) court selection cards with checkboxes/toggles above the slot grid (§2.2 #3), and (c) a collapsible per-unit price breakdown in Summary & Checkout (§2.2 #5, §2.4).
-* **Current implementation status:** **Partially implemented**. The approved scope retains the existing functional booking selection and summary; the additional presentation enhancements are deferred.
+* **Current implementation status:** **Deferred**. The approved scope retains the existing functional booking selection and summary; the additional presentation enhancements are deferred.
 * **Existing implementation:** [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js#L27-L31) defines a `CalendarButton` gated on `onCalendarOpen`, which [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js#L469-L473) never passes. [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js#L15) notes `"All courts are always visible — no court toggle or filter needed."` [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js) and [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js) display per-court subtotals, whereas `units` returned by `normalizePricePreviewResponse` in [`normalizers.js`](../../web/src/lib/normalizers.js) are not rendered in a collapsible per-slot list.
-* **Remaining gap:** Add collapsible per-slot unit price breakdown in summary/checkout; decide/implement calendar popup trigger and court toggle cards if still desired by product spec.
+* **Deferred work:** Add collapsible per-slot unit price breakdown in summary/checkout; decide/implement calendar popup trigger and court toggle cards if still desired by product spec.
 * **Dependencies / relevant areas:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js), [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js), [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js), [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js), [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js).
 * **Priority / severity:** **Low** — Intentional or minor UI simplifications relative to early §2.2 wireframes.
 
-#### Gap 6.4: My Bookings Upcoming / Past / Cancelled Grouping and Full Pagination
+#### Gap 6.4: My Bookings Upcoming / Past / Cancelled Grouping and Full Pagination — Implemented (Pagination)
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§3.1 *My Bookings*), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md) (§4 `GET /users/me/bookings`).
 * **Documented requirement:** My Bookings provides access to the customer's booking history through server-backed `status`, `page`, and `limit` query params on `GET /users/me/bookings`. Separate Upcoming, Past and Cancelled grouping is deferred as a presentation enhancement.
-* **Current implementation status:** **Partially implemented**.
-* **Existing implementation:** Backend `GET /users/me/bookings` implements `status`, `page`, and `limit` pagination. Frontend [`getUserBookings`](../../web/src/lib/dal/bookings.js) requests `/api/v1/users/me/bookings` without `status`/`page`/`limit` params, and [`BookingsView`](../../web/src/components/features/dashboard/DashboardViews.js) renders a single flat `DataTable` with a status dropdown (`confirmed`, `walk_in`, `completed`, `cancelled`), noting `"ready for future pagination from the API"`.
-* **Remaining gap:** Server-backed pagination beyond the default first page (`limit=20`), preserving the existing status filter.
+* **Current implementation status:** **Implemented** for server-backed pagination and the existing status filter.
+* **Existing implementation:** Backend [`users.repository.js`](../../server/src/modules/users/users.repository.js) implements owner-scoped, status-filtered pagination with deterministic ordering and an empty result for out-of-range pages. Frontend [`getUserBookings`](../../web/src/lib/dal/bookings.js) forwards `status`, `page` and `limit` and returns booking summaries with pagination metadata. [`BookingsView`](../../web/src/components/features/dashboard/DashboardViews.js) renders the returned page and server total with the existing status controls, rows-per-page selector, loading, error and empty states. The page URL preserves filter and pagination state and corrects out-of-range requests. Reward and review actions remain available across pages.
+* **Deferred work:** Separate Upcoming, Past and Cancelled presentation grouping.
 * **Dependencies / relevant areas:** [`web/src/lib/dal/bookings.js`](../../web/src/lib/dal/bookings.js), [`DashboardViews.js`](../../web/src/components/features/dashboard/DashboardViews.js), [`dashboard/bookings/page.js`](../../web/src/app/(dashboard)/dashboard/bookings/page.js).
-* **Priority / severity:** **Low–Medium** — Customers with >20 bookings will only see the first page until server pagination is wired.
+* **Priority / severity:** **Resolved** — Customers with more than 20 bookings can navigate the full history, including filtered results.
 
 ---
 
@@ -276,7 +276,7 @@ The approved current scope retains Gaps 6.1, 6.2 and 6.4 (server-backed paginati
 
 ## 4. Explicitly Deferred, Planned Follow-Up, and External Setup
 
-These **23** items are documented as **Deferred**, **Planned Follow-Up**, or **Pending External Setup**. The six scope deferrals are retained in Section 3 for traceability and counted here.
+These **25** items are documented as **Deferred**, **Planned Follow-Up**, or **Pending External Setup**. The eight scope deferrals are retained in Section 3 for traceability and counted here.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Codebase Reality |
 |---|---|---|---|---|---|
@@ -295,14 +295,16 @@ These **23** items are documented as **Deferred**, **Planned Follow-Up**, or **P
 | 13 | **Multi-Tenancy** | Multi-Venue Operational Layer, Admin Venue Switcher, and Slug-Keyed Static Venue Fallbacks | Explicitly Deferred | [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) §1–2 & §4.2, [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) Domain B, [Web architecture](../adrs/ADR-WEB-current-web-architecture.md#deferred-web-responsibilities) | Launch venue map metadata is keyed by the known slug; operational data is supplied by the API |
 | 14 | **Booking Lifecycle** | Owner-Scoped Hold Release Endpoint (`POST /bookings/:bookingId/release`) | Explicitly Deferred / Remediation Debt | [`04-ISSUES-AND-DEBT.md`](../ai/04-ISSUES-AND-DEBT.md) §4.3 | Pending holds expire via 10-min TTL only (`expire-pending-holds`) |
 | 15 | **Pricing** | Stackable Coupons (`coupons.is_stackable`) | Explicitly Deferred | [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) Domain C note | Schema/service apply one coupon per booking after unit modifiers |
-| 16 | **Web DX and Testing** | Web Modernization Tooling and Testing Expansion (Prettier, Husky, lint-staged, `checkJs`/`tsc --noEmit`, Vitest/RTL, Customer OTP/RBAC-Staff E2E, `useReportWebVitals`/`@next/bundle-analyzer`, `.github/workflows` CI) | Intentionally Deferred (`Phases 6–7`) / Partial | [Web architecture decisions](../adrs/ADR-WEB-current-web-architecture.md) | ESLint with the `@/app/*` boundary rule, `node:test`, and eight Playwright specs exist. The dedicated customer-auth spec covers login, resend, onboarding and checkout. Pricing covers staff pricing denial, and the overview and operations specs cover reporting, cancellation and block release. `.github/` does not exist, `jsconfig.json` lacks `checkJs`, and `web/package.json` lacks `format` and `tsc` scripts. |
+| 16 | **Web DX and Testing** | Web Modernization Tooling and Testing Expansion (Prettier, Husky, lint-staged, `checkJs`/`tsc --noEmit`, Vitest/RTL, Customer OTP/RBAC-Staff E2E, `useReportWebVitals`/`@next/bundle-analyzer`, `.github/workflows` CI) | Intentionally Deferred (`Phases 6–7`) / Partial | [Web architecture decisions](../adrs/ADR-WEB-current-web-architecture.md) | ESLint with the `@/app/*` boundary rule, `node:test`, and nine Playwright specs exist. The dedicated customer-auth spec covers login, resend, onboarding and checkout. My Bookings covers server pagination and status filtering. Pricing covers staff pricing denial, and the overview and operations specs cover reporting, cancellation and block release. `.github/` does not exist, `jsconfig.json` lacks `checkJs`, and `web/package.json` lacks `format` and `tsc` scripts. |
 | 17 | **Production Ops** | Deployment, health, HTTPS, backup/restore, monitoring and CI/CD | Essential launch verification; advanced tooling deferred | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md#production-readiness-and-future-tooling), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md) | Application health, logging and administrative audit events exist. Confirm compatible Next.js runtime and capacity, ingress and backup/restore. New monitoring integrations, structured log sinks and CI/CD remain future work. |
 | 18 | **Venue Management** | Operator-editable venue settings | Deferred (Gap 3.3) | [Gap 3.3](#gap-33-admin-venue-settings-api-and-ui-patch-venuesid--rollover-advance-window-tax-rate-contact-info--deferred) | Existing controlled venue and environment configuration is sufficient for the current single-venue scope. |
-| 19 | **Booking UI** | Collapsible per-unit summary, additional date picker and court toggle cards | Deferred (Gap 6.3) | UI/UX specification §§2.2–2.4 | Existing slot/date selection, pricing and summary remain available. |
+| 19 | **Booking UI** | Collapsible per-unit summary, additional date picker, court toggle cards and separate booking-history grouping | Deferred (Gap 6.3 and presentation enhancement from Gap 6.4) | UI/UX specification §§2.2–2.4, 3.1 | Existing slot/date selection, pricing and summary remain available. Booking history status filtering and pagination are implemented. |
 | 20 | **Reviews** | Database-backed landing page reviews | Deferred (Gap 7.1) | UI/UX specification §2.1 | Existing public review API and DAL are built. Verify the static testimonials before public launch. |
 | 21 | **Reviews** | Admin review moderation UI | Deferred (Gap 7.2) | API specification §9 | Existing permission-gated moderation APIs are built. |
 | 22 | **Notifications** | Additional immediate booking, cancellation and refund notices | Deferred (Gap 8.1) | Business logic §8; WhatsApp integration §4.1 | Outbox types and additional templates remain future work. Existing manual credits and scheduled notifications remain available. |
 | 23 | **Media** | R2 integration and dynamic court image uploads | Deferred (Gap 9.1) | Product overview §2; database schema `courts` | Existing static images and reserved schema fields remain; review photos are already tracked in Item 10. |
+| 24 | **Booking UI** | Customer choice to apply wallet credits at checkout | Deferred (Gap 6.1) | UI/UX specification §§2.2–2.4; Business logic §§5.2, 7.2 | The existing checkout automatically applies available credits. |
+| 25 | **Booking UI** | Independent booking-time confirmation and waiver-policy acknowledgement controls | Deferred (Gap 6.2) | UI/UX specification §2.4; Business logic §§5.2, 6.3 | The existing combined acknowledgement submits both required values. |
 
 ---
 
@@ -324,6 +326,8 @@ These **23** items are documented as **Deferred**, **Planned Follow-Up**, or **P
 * **Dedicated authentication UI scope adjustment (2026-12-18):** All 112 frontend unit tests, 33 focused backend authentication tests, four focused PostgreSQL authentication integration tests, and all 10 Chromium workflows passed. Frontend lint, the affected server test-fixture lint and the production build passed. Browser assertions verify the absence of the withdrawn controls on login and onboarding, with masked phone display, resend, invalid-code recovery, successful OTP verification, onboarding submission and checkout preserved.
 
 * **Venue, courts and scheduling verification (2026-12-19):** After the final implementation review, the full server suite passed 287 tests on a fresh disposable PostgreSQL 18 database, including venue isolation, exact exception filters, concurrent court edits, booking and payment contention at hold expiry, late capture recovery and legacy court reseeding. All 114 web unit tests, lint, production build, and all 11 Chromium workflows with `ADMIN_DESKTOP_AUDIT=1` passed. The court browser workflow verifies mobile and desktop editing, long surface names, stale revisions, booking conflict feedback, live customer availability, failed availability refresh recovery, invalid filter feedback, and court inventory and exception pagination. The existing 14 migrations and final seed entrypoint succeeded. OpenAPI coverage passed and the Admin Operations Postman collection and environment were regenerated with opt-in exception filters.
+
+* **My Bookings pagination verification (2026-12-22):** All 272 backend database-independent tests, 50 PostgreSQL-backed tests, 120 frontend unit tests, and 13 integrated Chrome workflows with `ADMIN_DESKTOP_AUDIT=1` passed. Both lint suites, Prisma validation and generation, the production build, OpenAPI coverage and Users Postman regeneration passed. A 29-booking synthetic history verified traversal beyond the first 20, filtered totals, deterministic ordering, customer isolation, administrative-block exclusion, empty and out-of-range results, and invalid-query handling. The browser workflow verified pagination, filter and page-size resets, history and refresh, loading, retry after API failure, review and reward actions, and mobile layout. Direct desktop and mobile visual and keyboard inspection identified a clipped page-size label, which was corrected and verified with a rebuilt application and complete browser rerun. The existing baseline and seed succeeded in an authorized restricted PostgreSQL 18 scratch schema. The test schema, login and temporary configuration were removed after ownership, dependency and session checks.
 
 ---
 

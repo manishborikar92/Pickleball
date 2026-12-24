@@ -18,6 +18,7 @@ import {
   normalizeBookingDetailResponse,
 } from "@/lib/normalizers";
 import { COOKIE_NAMES } from "@/config/auth.config";
+import { bookingApiQuery } from "@/lib/schemas/my-bookings";
 
 async function readTokens() {
   const store = await cookies();
@@ -29,9 +30,10 @@ async function readTokens() {
 
 /**
  * The current user's bookings (list). Requires an authenticated session.
- * @returns {Promise<object[]>}
+ * @param {{ page?: number, limit?: number, status?: string }} [query]
+ * @returns {Promise<{ bookings: object[], pagination: {page: number, limit: number, total: number} }>}
  */
-export async function getUserBookings() {
+export async function getUserBookings({ page = 1, limit = 20, status } = {}) {
   const session = await verifySession();
   if (!session) {
     const err = new Error("Authentication required");
@@ -39,11 +41,11 @@ export async function getUserBookings() {
     throw err;
   }
   const tokens = await readTokens();
-  const { payload } = await apiRequest("/api/v1/users/me/bookings", {
+  const { payload } = await apiRequest(`/api/v1/users/me/bookings?${bookingApiQuery({ page, limit, status })}`, {
     ...tokens,
     retryOnUnauthorized: true,
   });
-  return normalizeUserBookingsResponse(payload.data);
+  return normalizeUserBookingsResponse(payload);
 }
 
 /**

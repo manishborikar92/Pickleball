@@ -10,6 +10,7 @@
 - Admin account directory and lifecycle controls, venue-associated customer lookup and histories, manual wallet credit, verified phone change and login password visibility/lockout expiry (ADR-016).
 - Customer onboarding through `POST /auth/onboarding`.
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
+- Server-backed booking history pagination and status filtering at `/dashboard/bookings` (Gap 6.4).
 - Booking availability, hold lock concurrency, waiver, Razorpay payment, wallet credits, reviews, and reward engine APIs.
 - Venue-scoped operating hours, daily exceptions with date/court filtering, administrative court metadata and operational status management, cash walk-ins, administrative court blocks, and the admin bookings list.
 - Venue-scoped overview metrics, facility-initiated cancellation with transactional wallet credit, and administrative court-block release (Gaps 4.1–4.3).
@@ -20,14 +21,6 @@
 - Transactional empty-schema initialization and read-only seed validation for launch permissions, roles, venue, courts, base prices, standard schedules, and notification settings.
 - Cookie-based frontend auth integration for customer login, onboarding, and route-guard session hydration.
 - Unit, integration, OpenAPI, Postman-generator, frontend lint, frontend unit, and frontend build validation.
-
-## Retained Current-Scope Implementation Work
-
-These three items remain pending and are tracked in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md#3-feature-implementation-register).
-
-- 6.1 — Customer choice to apply wallet credits at checkout.
-- 6.2 — Independent booking-time and waiver-policy acknowledgement controls.
-- 6.4 — Server-backed booking history pagination.
 
 ## Pending Activation of Existing Integrations
 
@@ -41,6 +34,8 @@ These three items remain pending and are tracked in the [implementation audit](.
 ## Deferred Feature Work
 
 - 3.3 — Operator-editable venue settings.
+- 6.1 — Customer choice to apply wallet credits at checkout.
+- 6.2 — Independent booking-time and waiver-policy acknowledgement controls.
 - 6.3 — Collapsible per-slot summary, additional date picker and court toggle cards; booking-history grouping from Gap 6.4 is deferred as well.
 - 7.1 and 7.2 — Database-backed landing reviews and admin moderation UI. Existing review APIs remain available; verify static testimonials before public launch.
 - 8.1 — Additional immediate WhatsApp notification types for booking confirmation, facility cancellation, late-capture refunds and cancellation-related credits.

@@ -94,6 +94,23 @@
             "users",
             "me",
             "bookings"
+          ],
+          "query": [
+            {
+              "key": "status",
+              "value": "completed",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "2",
+              "disabled": true
+            },
+            {
+              "key": "limit",
+              "value": "20",
+              "disabled": true
+            }
           ]
         },
         "auth": {

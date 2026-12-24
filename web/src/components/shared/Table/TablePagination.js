@@ -15,6 +15,7 @@ export function TablePagination({
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = [5, 10, 20, 50],
+  disabled = false,
 }) {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const startEntry = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -30,8 +31,9 @@ export function TablePagination({
             <Select
               aria-label="Rows per page"
               value={pageSize}
+              disabled={disabled}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="py-1 px-2 text-xs border-line/60 bg-transparent min-h-[2rem] w-16"
+              className="py-1 px-2 text-xs border-line/60 bg-transparent min-h-[2rem] w-20"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -41,7 +43,7 @@ export function TablePagination({
             </Select>
           </div>
         )}
-        <p className="text-xs text-muted">
+        <p className="text-xs text-muted" role="status" aria-live="polite">
           Showing <span className="font-semibold text-foreground">{startEntry}</span> to{" "}
           <span className="font-semibold text-foreground">{endEntry}</span> of{" "}
           <span className="font-semibold text-foreground">{totalCount}</span> entries
@@ -52,8 +54,8 @@ export function TablePagination({
       <div className={cn("flex items-center justify-center gap-2 sm:justify-end")}>
         <button
           onClick={() => onPageChange(page - 1)}
-          disabled={page <= 1}
-          className={cn("flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-panel/40 text-muted transition-colors hover:bg-surface-panel hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none")}
+          disabled={disabled || page <= 1}
+          className={cn("flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-panel/40 text-muted transition-colors hover:bg-surface-panel hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-accent")}
           aria-label="Previous Page"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -63,8 +65,8 @@ export function TablePagination({
         </span>
         <button
           onClick={() => onPageChange(page + 1)}
-          disabled={page >= totalPages}
-          className={cn("flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-panel/40 text-muted transition-colors hover:bg-surface-panel hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none")}
+          disabled={disabled || page >= totalPages}
+          className={cn("flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface-panel/40 text-muted transition-colors hover:bg-surface-panel hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-accent")}
           aria-label="Next Page"
         >
           <ChevronRight className="h-4 w-4" />

@@ -476,9 +476,9 @@ Step 3 — All-or-Nothing Lock (authenticated + onboarding complete)
 
 Step 4 — Checkout Summary & Waiver
   Full order summary: courts, date, session time range, per-unit prices.
-  Wallet credit toggle (if balance > 0).
+  Wallet credit toggle (if balance > 0; deferred, Gap 6.1).
   Coupon field.
-  Two mandatory checkboxes:
+  Two mandatory checkboxes (separate controls deferred, Gap 6.2; existing checkout uses a combined acknowledgement):
     1. Time acknowledgment (exact date, start, end, AM/PM explicit).
     2. No-cancellation / no-refund policy acceptance.
   POST /bookings/:id/waiver on confirmation.
@@ -593,7 +593,7 @@ When the **business** must cancel (flood, power outage, court damage), the Admin
    - Inserts a positive `wallet_transactions` record of type `credit_issued`, attributed to the operator, venue and submission key. A zero-value booking is cancelled with an audit event and no wallet movement.
    - Increments `users.wallet_credits` by the credit amount.
 5. Voids scheduled and claimed notifications for the cancelled booking. The dispatcher rechecks eligibility before sending. Already-submitted provider messages may still be delivered. The automatic WhatsApp cancellation and credit notice is deferred. Operators can inform the customer through existing support channels.
-6. Credits are available for the user's next booking. The customer wallet-credit toggle remains in the current scope; existing checkout automatically applies available credits.
+6. Credits are available for the user's next booking. The customer wallet-credit toggle is deferred (Gap 6.1); existing checkout automatically applies available credits.
 
 The booking, slots, wallet balance, ledger, notification voiding and administrative audit commit together. An equivalent submission is replayable without duplicate credits. Previously issued rewards retain their current lifecycle and confirmed coupon redemptions retain their usage history.
 

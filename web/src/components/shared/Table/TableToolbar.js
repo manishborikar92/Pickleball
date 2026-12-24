@@ -19,6 +19,7 @@ export function TableToolbar({
   selectedCount = 0,
   bulkActions = [],
   searchPlaceholder = "Search records...",
+  disabled = false,
 }) {
   const searchableCols = columns.filter((col) => col.searchable);
   const filterableCols = columns.filter((col) => col.filterable && col.filterOptions);
@@ -42,6 +43,7 @@ export function TableToolbar({
               <Button
                 key={action.label}
                 onClick={action.onClick}
+                disabled={disabled}
                 variant={action.variant || "secondary"}
                 className="py-1 px-3 text-xs min-h-[2rem]"
               >
@@ -61,6 +63,7 @@ export function TableToolbar({
                 icon={Search}
                 aria-label={searchPlaceholder}
                 value={searchQuery}
+                disabled={disabled}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 className="py-2.5 text-sm"
@@ -74,6 +77,7 @@ export function TableToolbar({
               <Select
                 aria-label={col.label || col.key}
                 value={filters[col.key] || ""}
+                disabled={disabled}
                 onChange={(e) => onFilterChange(col.key, e.target.value)}
                 className="py-2 text-xs font-bold text-muted border-line/60 bg-surface-panel/40"
               >
@@ -91,7 +95,8 @@ export function TableToolbar({
           {hasActiveFilters && (
             <button
               onClick={onResetFilters}
-              className="flex items-center gap-1 text-xs font-bold text-accent hover:underline focus-visible:outline-none"
+              disabled={disabled}
+              className="flex items-center gap-1 text-xs font-bold text-accent hover:underline disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X className="h-3.5 w-3.5" />
               <span>Clear</span>
