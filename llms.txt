@@ -4,7 +4,7 @@ This repository contains a Next.js 16 frontend and an Express.js/PostgreSQL back
 
 ## Primary Documentation
 - Root setup and commands: [README.md](README.md)
-- Current scope and deferred items: [Feature Implementation Audit](docs/audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md)
+- Outstanding and deferred work: [Feature Implementation Audit](docs/audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md)
 - Main Index: [docs/README.md](docs/README.md)
 - AI Context Overview: [docs/ai/01-IMPLEMENTATION-OVERVIEW.md](docs/ai/01-IMPLEMENTATION-OVERVIEW.md)
 - Codebase Navigation: [docs/ai/02-CODEBASE-MAP.md](docs/ai/02-CODEBASE-MAP.md)

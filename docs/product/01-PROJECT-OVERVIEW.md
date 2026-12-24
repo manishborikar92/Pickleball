@@ -8,7 +8,7 @@ A Pickleball Court Booking Platform designed for frictionless user-facing bookin
 
 ## 2. MVP Scope vs. Future Enhancements
 
-This distinction is maintained throughout all documents. The single-venue launch retains existing functionality, including server-backed customer booking history pagination. Deferred features are tracked separately in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md).
+This distinction is maintained throughout all documents. The single-venue launch retains existing functionality, including server-backed customer booking history pagination. The [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks outstanding and deferred work.
 
 ### Implemented Application Functionality
 - Court booking with row-level slot locking and 10-minute hold
@@ -26,7 +26,7 @@ This distinction is maintained throughout all documents. The single-venue launch
 - Reviews (stars + text) and permission-protected moderation APIs. Public review publication and the moderation UI are deferred.
 - Reward Engine (scratch-card overlay auto-presents at confirm; voucher-only prizes with staff redemption — ADR-010)
 - Scheduled Notifications infrastructure (T-24h/T-2h reminders, post-session review requests via PostgreSQL outbox scheduler — ADR-011)
-- Customer booking history with server-backed pagination and status filtering (Gap 6.4)
+- Customer booking history with server-backed pagination and status filtering
 
 Live activation and verification of the existing WhatsApp, Resend and Razorpay integrations are operational work. The current scope uses existing service integrations and local static court assets.
 

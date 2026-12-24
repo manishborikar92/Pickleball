@@ -1,6 +1,6 @@
 # Web architecture decisions
 
-The identifiers below record the decisions that apply to the current JavaScript Next.js application. Current product gaps and deferred work are maintained in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [Future Work](../product/04-FUTURE-WORK.md).
+The identifiers below record the decisions that apply to the current JavaScript Next.js application. Outstanding product work is tracked in the [implementation audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [Future Work](../product/04-FUTURE-WORK.md).
 
 ## ADR-W001 — Data access
 

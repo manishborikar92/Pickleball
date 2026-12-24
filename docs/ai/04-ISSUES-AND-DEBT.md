@@ -4,7 +4,7 @@ Admin lifecycle and administrative account/customer management are implemented. 
 
 This document logs active codebase issues, test suite statuses, environment sandbox behaviors, planned refactoring operations, and technical compromises (debt).
 
-The approved application implementation scope is complete, including My Bookings server-backed pagination. See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [future work](../product/04-FUTURE-WORK.md) for the deferred items. R2, additional immediate WhatsApp events, operator venue settings and the deferred review presentation work require no new external service for the current scope.
+See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [future work](../product/04-FUTURE-WORK.md) for outstanding work and deferred items. R2, additional immediate WhatsApp events, operator venue settings and the deferred review presentation work require no new external service for the current scope.
 
 ---
 

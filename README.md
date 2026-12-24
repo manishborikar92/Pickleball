@@ -136,7 +136,7 @@ Database-backed tests require the current development database and a verified sc
 ## 5. Authoritative Documentation Directory
 
 - **Project Scopes**: [docs/product/01-PROJECT-OVERVIEW.md](docs/product/01-PROJECT-OVERVIEW.md)
-- **Approved current scope and deferred work**: [Feature Implementation Audit](docs/audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [Future Work](docs/product/04-FUTURE-WORK.md)
+- **Outstanding and deferred work**: [Feature Implementation Audit](docs/audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) and [Future Work](docs/product/04-FUTURE-WORK.md)
 - **Business Logic & RBAC Rules**: [docs/product/02-BUSINESS-LOGIC.md](docs/product/02-BUSINESS-LOGIC.md)
 - **Database Schema Schema**: [docs/specs/01-DATABASE-SCHEMA.md](docs/specs/01-DATABASE-SCHEMA.md)
 - **API Rest Routing**: [docs/specs/02-API-SPECIFICATION.md](docs/specs/02-API-SPECIFICATION.md)

@@ -10,10 +10,10 @@
 - Admin account directory and lifecycle controls, venue-associated customer lookup and histories, manual wallet credit, verified phone change and login password visibility/lockout expiry (ADR-016).
 - Customer onboarding through `POST /auth/onboarding`.
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
-- Server-backed booking history pagination and status filtering at `/dashboard/bookings` (Gap 6.4).
+- Server-backed booking history pagination and status filtering at `/dashboard/bookings`.
 - Booking availability, hold lock concurrency, waiver, Razorpay payment, wallet credits, reviews, and reward engine APIs.
 - Venue-scoped operating hours, daily exceptions with date/court filtering, administrative court metadata and operational status management, cash walk-ins, administrative court blocks, and the admin bookings list.
-- Venue-scoped overview metrics, facility-initiated cancellation with transactional wallet credit, and administrative court-block release (Gaps 4.1–4.3).
+- Venue-scoped overview metrics, facility-initiated cancellation with transactional wallet credit, and administrative court-block release.
 - In-process scheduler (`core/scheduler.js`) driving slot hold cleanup, payment reconciliation, reward expiry, and PostgreSQL outbox notification dispatch (T-24h/T-2h reminders, post-session review requests — ADR-011).
 - Admin settings UI (`/admin/settings`) with accessible notification toggles and recent activity log.
 - OpenAPI JSON and Swagger UI (`openapi.spec.js`).
@@ -36,7 +36,8 @@
 - 3.3 — Operator-editable venue settings.
 - 6.1 — Customer choice to apply wallet credits at checkout.
 - 6.2 — Independent booking-time and waiver-policy acknowledgement controls.
-- 6.3 — Collapsible per-slot summary, additional date picker and court toggle cards; booking-history grouping from Gap 6.4 is deferred as well.
+- 6.3 — Collapsible per-slot summary, additional date picker and court toggle cards.
+- 6.4 — Separate Upcoming, Past and Cancelled groups in My Bookings.
 - 7.1 and 7.2 — Database-backed landing reviews and admin moderation UI. Existing review APIs remain available; verify static testimonials before public launch.
 - 8.1 — Additional immediate WhatsApp notification types for booking confirmation, facility cancellation, late-capture refunds and cancellation-related credits.
 - 9.1 — Cloudflare R2 integration and dynamic court image uploads, together with the previously deferred review photo upload. Existing static court images and reserved database fields remain sufficient for the current scope.
@@ -51,6 +52,6 @@ Other deferred items (including Redis, WebSockets/SSE, SMS fallback, inbound sup
 
 ## Known Residual Risks
 
-- The single baseline has passed catalog equivalence and scratch deployment. The actual populated development database reset remains subject to separate authorization. Empty-schema initialization requires the explicitly designated private bootstrap admin configuration.
+- The single baseline has passed catalog equivalence and scratch deployment. The authorized development reset and post-reset checks are recorded in [database operations](../operations/03-DATABASE-OPERATIONS.md). Empty-schema initialization requires the explicitly designated private bootstrap admin configuration.
 - Admin lifecycle tests exercise a simulated email transport. See the setup guide for the remaining live delivery and rollout checks.
 - `npm audit` reports moderate vulnerabilities in the current dependency tree; they should be reviewed before production hardening.
