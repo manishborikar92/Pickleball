@@ -69,6 +69,11 @@ export function Footer() {
                   Book Court Slots
                 </Link>
               </li>
+              <li>
+                <Link href="/gallery" className="font-medium text-muted outline-none transition-colors hover:text-accent focus-visible:text-accent focus-visible:underline focus-visible:underline-offset-4">
+                  Gallery
+                </Link>
+              </li>
             </ul>
           </div>
 

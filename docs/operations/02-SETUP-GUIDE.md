@@ -355,7 +355,7 @@ Use `NODE_ENV=production` for both staging and production Next.js deployments, w
 - [ ] Custom domain connected and SSL issued
 
 - [ ] Authentication, Server Actions and checkout verified on the production origin
-- [ ] Static court assets and public testimonials verified
+- [ ] Static court assets, public Gallery image viewing and video playback (including seeking), and public testimonials verified
 
 **Payments & Messaging**
 - [ ] Meta Business Verification completed

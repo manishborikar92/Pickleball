@@ -18,7 +18,7 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 ## 2. Architecture
 
 ### Route Groups
-- `(marketing)/` — Static/cached public pages (landing, about, terms, privacy, support)
+- `(marketing)/` — Static/cached public pages (landing, about, gallery, terms, privacy, support)
 - `(booking)/` — Dynamic booking flow (venue selection, checkout, confirmation, pending, failed)
 - `(auth)/` — Customer login and onboarding, plus admin login, activation, forgot password, reset password, and forced password change
 - `(dashboard)/` — Customer authenticated area (overview, bookings, wallet, rewards, profile)
@@ -63,6 +63,14 @@ All frontend source files reside in `web/src/`:
 - `lib/` — Domain/utility modules (normalizers, bookingEngine, rbac, auth, cookies, csp, safeNext, mapLinks, utils)
 - `config/` — Application configuration (venue, metadata, map)
 - `proxy.js` — Optimistic proxy: cookie-presence redirects + proactive token refresh (+ security headers via `next.config`)
+
+### Public Gallery
+
+`/gallery` uses the marketing layout and is linked from the home page and footer. The mixed grid displays two columns on phones and gives the lead photo a larger tile from 768 px. Visitors can filter by photos or videos and browse the filtered collection with Previous and Next in the viewer. The ordered catalog is in [`src/config/gallery.config.js`](src/config/gallery.config.js). The gallery uses responsive Next.js previews. Full photos and native video playback open in a dialog on demand.
+
+To add media, commit the assets under `public/` and register the media type, stable ID, title and root-relative URL in the catalog. Give each photo descriptive alt text. Use a web-ready H.264 MP4 with a poster and a text description. A video can supply a second poster to show two stills in its tile. For meaningful speech or audio, add a WebVTT caption track with its language and label. Add a scoped `images.localPatterns` entry in `next.config.mjs` if a new photo or poster path falls outside the existing allowlist. Publish assets with the normal web build and deployment.
+
+The initial **Venue photo tour** is a silent 12.5-second MP4 made from the existing court and canteen photos in catalog order. Each photo is shown for 2.5 seconds, fitted within a 1280 × 720 frame.
 
 ---
 
@@ -117,6 +125,12 @@ npm run start
   ```bash
   npm run build
   ```
+- **Public Gallery browser tests** use the production web build and need no API or database. Install Chromium with `npx playwright install chromium`, then run:
+  ```bash
+  npm run build
+  npm run test:e2e -- --config=playwright.public.config.mjs
+  ```
+  Set `GALLERY_BROWSER_CHANNEL` to `chrome` or `msedge` to use an installed browser. The suite starts the web app at `127.0.0.1:5502` or uses a production build already running there.
 
 ---
 

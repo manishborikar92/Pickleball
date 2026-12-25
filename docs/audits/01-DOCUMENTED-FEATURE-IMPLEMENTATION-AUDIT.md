@@ -1,6 +1,6 @@
 # Documented Feature Implementation Audit and End-User Gap Analysis — Pickleball Platform
 
-> **Scope:** This audit tracks outstanding, incomplete and deferred work across the Pickleball platform. Each entry links to its source documentation.
+> **Scope:** This audit tracks outstanding gaps, planned follow-up, and pending external setup across the Pickleball platform. Each entry links to its source documentation.
 
 ---
 
@@ -9,15 +9,14 @@
 | Classification | Count | Scope Notes |
 |---|---:|---|
 | **Deferred feature work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
-| **Missing feature** | **1** | Gallery page, item 26 in Section 4 |
 | **Other deferred work, planned follow-up and external setup** | **17** | Items 1–17 in Section 4 |
-| **Total outstanding items** | **26** | Each row in Section 4 counts once |
+| **Total outstanding items** | **25** | Each row in Section 4 counts once |
 
 ---
 
 ## 2. Scope and Tracking
 
-Section 3 retains the original gap identifiers for cross-references. Each feature gap lists its remaining work, dependencies and priority.
+Section 3 retains the original gap identifiers for cross-references. Each entry records the remaining work, relevant dependencies and priority.
 
 Before public launch, verify live provider delivery and payments (items 1–3), production readiness (item 17) and static testimonials (item 20).
 
@@ -25,7 +24,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 ## 3. Feature Implementation Register
 
-Nine gaps remain open. Gap 6.4 is retained below as a completed item. Item 19 covers the remaining checkout presentation work in Gap 6.3.
+Eight feature gaps remain open. Item 19 covers the remaining checkout presentation work in Gap 6.3.
 
 ### 3.3 Venue, Courts, and Scheduling
 
@@ -46,7 +45,7 @@ Nine gaps remain open. Gap 6.4 is retained below as a completed item. Item 19 co
 * **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§5.2 Step 4), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.2 Section 5) and [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md) (§2.4).
 * **Documented requirement:** When an authenticated customer has `wallet_balance > 0`, offer a **wallet credit toggle** in the booking summary and checkout confirmation step. Pass the customer’s choice as `use_wallet_credits`.
 * **Current implementation status:** **Deferred**. Checkout applies wallet credits automatically without a toggle.
-* **Existing implementation:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js#L333-L335) hardcodes `useWalletCredits: true` for both checkout paths. [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js) and [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js) lack a switch.
+* **Existing implementation:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js#L290-L293) hardcodes `useWalletCredits: true` for both checkout paths. [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js) and [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js) lack a switch.
 * **Deferred work:** Add the toggle to `OrderSummary` and `AuthFlow` when `walletBalance > 0`. Pass its value to both `checkoutBookingAction` and `confirmHeldBookingAction`.
 * **Dependencies / relevant areas:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js), [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js), [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js), [`bookingEngine.js`](../../web/src/lib/bookingEngine.js).
 * **Priority / severity:** **Medium** — Users cannot opt out of spending wallet credits on a given booking.
@@ -68,13 +67,6 @@ Nine gaps remain open. Gap 6.4 is retained below as a completed item. Item 19 co
 * **Deferred work:** Add a collapsible per-slot price breakdown to the summary and checkout. Confirm whether the calendar popup and court toggle cards are still required before adding them.
 * **Dependencies / relevant areas:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js), [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js), [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js), [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js), [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js).
 * **Priority / severity:** **Low** — Presentation changes to the booking and checkout screens.
-
-#### Gap 6.4: My Bookings Upcoming / Past / Cancelled Grouping — Completed
-* **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#31-my-bookings) (§3.1 *My Bookings*).
-* **Documented requirement:** Present the customer’s booking history in separate Upcoming, Past and Cancelled groups.
-* **Current status:** Complete. All, Upcoming, Past and Cancelled use owner-scoped filtering and matching totals before pagination.
-* **Existing implementation:** [BookingsView](../../web/src/components/features/dashboard/bookings/BookingsView.js) shares the selected group across desktop rows and mobile cards.
-* **Verification:** [Database tests](../../server/tests/database/user-booking-pagination.test.js) and [responsive browser tests](../../web/e2e/dashboard-responsive.spec.js).
 
 ---
 
@@ -113,7 +105,7 @@ Nine gaps remain open. Gap 6.4 is retained below as a completed item. Item 19 co
 
 ---
 
-### 3.9 Media Storage and Gallery
+### 3.9 Media Storage
 
 #### Gap 9.1: Cloudflare R2 Object Storage and Upload APIs for Court Cover Images — Deferred
 * **Source documentation references:** [`01-PROJECT-OVERVIEW.md`](../product/01-PROJECT-OVERVIEW.md) (§3 Stack, §4.4 Integration Points), [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) (Domain A `courts.cover_image_url`).
@@ -126,20 +118,9 @@ Nine gaps remain open. Gap 6.4 is retained below as a completed item. Item 19 co
 
 ---
 
-#### Gap 9.2: Gallery Page for Photos and Videos — Missing / Not Implemented
-* **Source documentation references:** Gallery page requirement. See the [frontend architecture](../../web/README.md#2-architecture) and [responsive design guidelines](../product/03-UI-UX-SPECIFICATION.md#4-responsive-behaviour) for the applicable conventions.
-* **Documented requirement:** Provide a dedicated public Gallery page where visitors can browse photos and videos, open individual images for a larger view and play videos with playback controls.
-* **Current implementation status:** **Missing / Not Implemented**. The public pages lack a dedicated gallery.
-* **Remaining gap (initial implementation):** Serve photos and videos directly from the frontend’s `web/public/` folder. Use the existing public page layout and shared UI components. Make browsing, image viewing and video playback work on mobile and desktop following the application’s mobile-first design patterns.
-* **Future consideration:** The gallery could later fetch and serve media from cloud object storage such as Cloudflare R2. Cloud storage and its dependencies are outside the initial scope.
-* **Dependencies / relevant areas:** [Public page routes](../../web/src/app/(marketing)/), [shared layout](../../web/src/app/(marketing)/layout.js), [local media assets](../../web/public/).
-* **Priority / severity:** **Unassigned**.
-
----
-
 ## 4. Outstanding Work, Planned Follow-Up, and External Setup
 
-These **26** items cover missing features, deferred work, planned follow-up and pending external setup. Items 18–26 reference the detailed gaps in Section 3.
+These **25** items cover deferred work, planned follow-up and pending external setup. Items 18–25 reference the detailed gaps in Section 3.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Outstanding Work |
 |---|---|---|---|---|---|
@@ -168,4 +149,3 @@ These **26** items cover missing features, deferred work, planned follow-up and 
 | 23 | **Media** | R2 integration and dynamic court image uploads | Deferred (Gap 9.1) | [Product overview](../product/01-PROJECT-OVERVIEW.md) §2, [database schema](../specs/01-DATABASE-SCHEMA.md) `courts` | Configure R2 and add court image replacement. Review photo uploads are tracked in item 10. |
 | 24 | **Booking UI** | Customer choice to apply wallet credits at checkout | Deferred (Gap 6.1) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §§2.2–2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 7.2 | Allow customers to opt out of applying wallet credits. |
 | 25 | **Booking UI** | Independent booking-time confirmation and waiver-policy acknowledgement controls | Deferred (Gap 6.2) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 6.3 | Require separate booking-time and policy acknowledgements with the full session time in the confirmation text. |
-| 26 | **Media** | Gallery page for photos and videos | Missing / Not Implemented (Gap 9.2) | [Gap 9.2](#gap-92-gallery-page-for-photos-and-videos--missing--not-implemented) | Add a responsive gallery for browsing photos and playing videos served from `web/public/`. |

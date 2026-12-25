@@ -8,6 +8,7 @@ export default async function sitemap() {
   return [
     "",
     "/about",
+    "/gallery",
     "/privacy",
     "/support",
     "/terms",

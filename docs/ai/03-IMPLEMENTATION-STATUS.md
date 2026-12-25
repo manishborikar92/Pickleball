@@ -20,7 +20,7 @@ This document tracks the actual implementation status of all features defined in
 
 ## 1. Feature Status Summary
 
-The [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks 26 outstanding items across missing and deferred features, planned follow-up and operational checks. Gap 6.4 is complete. Item 19 retains the checkout presentation work in Gap 6.3. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
+The [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks 25 outstanding items across deferred features, planned follow-up and operational checks. Gaps 6.4 and 9.2 are complete. Item 19 retains the checkout presentation work in Gap 6.3. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
 
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
@@ -33,6 +33,7 @@ We classify codebase features using the following lifecycle states:
 | Customer Auth (OTP) | **Built** | `docs/product/02-BUSINESS-LOGIC.md` | `server/src/modules/auth` + `web/src/components/features/auth` |
 | Optimistic Proxy + Proactive Refresh | **Built** | `docs/product/03-UI-UX-SPECIFICATION.md` | `web/src/proxy.js` |
 | Data Access Layer + Authz Boundary | **Built** | `docs/adrs/ADR-WEB-current-web-architecture.md` | `web/src/lib/dal` |
+| Public Gallery | **Built** | [Frontend Gallery documentation](../../web/README.md#public-gallery) | `web/src/app/(marketing)/gallery` + `web/src/components/features/gallery` |
 | Server Actions (mutations, route-independent) | **Built** | `docs/adrs/ADR-WEB-current-web-architecture.md` | `web/src/lib/actions` |
 | Customer Profiles & Self-Service Update | **Built** | `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/profile` |
 | Customer Booking History & Pagination | **Built** | `docs/product/03-UI-UX-SPECIFICATION.md` §3.1, `docs/specs/02-API-SPECIFICATION.md` Section 4 | `server/src/modules/users` + `web/src/app/(dashboard)/dashboard/bookings` |

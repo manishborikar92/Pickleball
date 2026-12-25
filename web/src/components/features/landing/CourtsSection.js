@@ -1,4 +1,4 @@
-import { Badge, Card, SectionHeader } from "@/components/shared";
+import { Badge, Button, Card, SectionHeader } from "@/components/shared";
 import { VENUE } from "@/config/venue.config";
 import Image from "next/image";
 
@@ -24,6 +24,9 @@ export function CourtsSection() {
                 </li>
               ))}
             </ul>
+            <Button href="/gallery" variant="secondary" className="mt-6 self-start">
+              View gallery
+            </Button>
           </div>
 
           <div className="grid gap-6 sm:grid-cols-2 lg:gap-8">

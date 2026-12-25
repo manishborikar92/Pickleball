@@ -22,6 +22,8 @@ Client and Server Actions share Zod schemas in `web/src/lib/schemas`. Backend Jo
 
 Use per-read caching for public slow-changing data and tagged invalidation for current cached resources. Availability, session, personal bookings, wallet and other time-sensitive or private data are uncached. React request caching removes duplicate session reads.
 
+The public Gallery prerenders a repository-managed catalog and serves media from the web application's `public/` directory. The browser requests the selected video when its viewer opens.
+
 ## ADR-W005 — Forms and checkout
 
 Use React 19 form actions where appropriate. Booking selection is interval-based and checkout orchestration preserves the hold, waiver and payment flow. Keep genuine interactive components and existing product UX. The authoritative quote and final transactions remain server-controlled.

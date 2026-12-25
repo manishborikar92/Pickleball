@@ -48,7 +48,7 @@ The platform has a private root npm package for development orchestration and in
 └── web/                           # Next.js 16 App Router Frontend
     └── src/
         ├── app/                   # Next.js Page routes (grouped by domain) — routing/composition only
-        │   ├── (marketing)/       # Static/cached public pages (landing, about, terms, privacy, support)
+        │   ├── (marketing)/       # Static/cached public pages (landing, about, gallery, terms, privacy, support)
         │   ├── (booking)/         # Dynamic booking flow (venue selection, checkout, confirmation)
         │   ├── (auth)/            # Customer auth and admin login, activation, recovery, change password
         │   ├── (dashboard)/       # Customer authenticated views (overview, bookings, wallet, rewards)
@@ -60,7 +60,7 @@ The platform has a private root npm package for development orchestration and in
         │   ├── actions/           #   Server Actions (auth, booking, review, rewards, rewardsAdmin, notificationsAdmin) + shared result contract (result.js)
         │   ├── schemas/           #   Shared Zod validation schemas (client + server)
         │   └── …                  #   normalizers, bookingEngine, rbac, auth, customerOtp, cookies, csp, safeNext
-        ├── config/                # Application configuration (venue, metadata, map)
+        ├── config/                # Application configuration (venue, metadata, map, gallery)
         ├── hooks/                 # Client-side hooks (useOverlay, useTable, useBookingSelection, useBookingStatusPoll, useCountdown)
         └── proxy.js               # Optimistic proxy: cookie-presence redirects + proactive token refresh
 ```
@@ -87,6 +87,7 @@ The platform has a private root npm package for development orchestration and in
 - **Shared Form Controls (`web/src/components/shared/Form.js`)**: Provides the stable dashboard form primitives reused by the profile editor (`Input` and `FormAlert`) and other application forms. The profile editor owns its explicit label, description, and error associations so this shared component remains backward-compatible. *Owner: Frontend Engineer*.
 - **Cookie Management (`web/src/lib/cookies.js`)**: Centralized cookie operations (set, clear, extract). *Owner: Core Developer*.
 - **Marketing Pages (`web/src/app/(marketing)/`)**: Static/cached pages with shared Header + Footer layout. *Owner: Frontend Engineer*.
+- **Public Gallery (`web/src/app/(marketing)/gallery/`)**: Prerenders the catalog from `web/src/config/gallery.config.js`. The media viewer is in `web/src/components/features/gallery/`, and its local assets are in `web/public/`. Public browser coverage is in `web/e2e-public/`. *Owner: Frontend Engineer*.
 - **Booking Flow (`web/src/app/(booking)/`)**: Dynamic booking; the checkout transaction runs server-side via `checkoutBookingAction`. The Standard Checkout handler uses `verifyPaymentAction` and opens the booking detail. *Owner: Frontend Engineer*.
 - **Customer Dashboard (`web/src/app/(dashboard)/`)**: Renders overview, bookings, wallet, rewards, and the authenticated `/dashboard/profile` name-update form with Suspense streaming where applicable. My Bookings uses URL-backed `page`, `limit`, and `status` queries through the authenticated bookings DAL and shared `DataTable`. The profile page uses the shared dashboard shell and account-settings form composition. *Owner: Frontend Engineer*.
 - **Admin Panel (`web/src/app/(admin)/`)**: Operator interface for schedules, pricing, rewards (redemption desk, mechanism editor, instance table), notifications toggles + activity log, courts, users. *Owner: Frontend Engineer*.
