@@ -32,6 +32,8 @@ The Playwright admin lifecycle, booking operations and pricing tests run against
 
 Use `npm run test:e2e -- e2e/my-bookings.spec.js` to exercise authenticated server-backed booking pagination, sign-in deep links, status filters, browser history, loading, API and malformed-response recovery, and desktop/mobile booking cards with synthetic customer histories. The customer-auth spec also checks retention of booking-history query parameters through onboarding and token renewal.
 
+With `ADMIN_DESKTOP_AUDIT=1`, run `npm run test:e2e -- dashboard-responsive` against the same fixture for dashboard navigation, inherited theme, reservation groups, wallet, rewards and profile checks. The shared shell in `src/components/layout/DashboardShell.js` uses Tailwind utilities and the site theme. The suite checks header and sidebar divider alignment, drawer focus and scroll locking, active-link styling and ten widths and saves desktop, tablet and mobile screenshots under `.next/lifecycle-test-results`. Set `DASHBOARD_BROWSER_CHANNEL` to `chrome` or `msedge` for the corresponding installed browser. Run channels serially.
+
 The overview spec covers authorized venue selection, empty analytics and API-error recovery. The operations spec covers cancellation confirmation, credited customer wallet/history, block release and restored public availability on the same fixture.
 
 ### Data & Dependency Direction

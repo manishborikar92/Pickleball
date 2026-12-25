@@ -84,11 +84,17 @@ export const listMechanismsQuerySchema = Joi.object({
 
 // GET /rewards/instances
 export const myInstancesQuerySchema = Joi.object({
+  booking_id: Joi.string().guid({ version: ['uuidv4'] }),
+  page: Joi.number().integer().min(1).max(10000000).default(1),
+  limit: Joi.number().integer().min(1).max(100).default(20),
   status: Joi.string().valid(...INSTANCE_STATUSES).optional(),
 });
 
 // GET /rewards/instances/moderation
 export const moderationInstancesQuerySchema = Joi.object({
+  search: Joi.string().trim().max(80),
+  sort: Joi.string().valid('userName', 'expiresAt'),
+  direction: Joi.string().valid('asc', 'desc'),
   venue_id: id,
   status: Joi.string().valid(...INSTANCE_STATUSES).optional(),
   mechanism_id: Joi.string().guid({ version: ['uuidv4'] }).optional(),

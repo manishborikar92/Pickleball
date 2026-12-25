@@ -4,9 +4,13 @@ The identifiers below record the decisions that apply to the current JavaScript 
 
 ## ADR-W001 — Data access
 
+Dashboard reads use server-only data access modules. The account overview has bounded previews. Filtered collections carry matching pagination totals, and booking summaries include the pending reward reference. Wallet balance reads are independent of ledger pages.
+
 Reads use domain DAL modules in `web/src/lib/dal` with the shared HTTP transport. Server Actions handle mutations and service modules orchestrate multi-step business UI flows. Server Components read the DAL; Client Components interact through the appropriate actions.
 
 ## ADR-W002 — Authorization
+
+The shared dashboard shell derives navigation from the authenticated area, launch settings and effective permissions. The API checks ownership or venue permissions independently of link visibility.
 
 The DAL verifies the session against `/users/me`, using API-provided permissions and venue assignments. Protected routes are checked against their actual paths, unmapped paths fail closed, and owner-scoped resources enforce ownership. The backend and transaction-level venue authorization are authoritative. The proxy provides optimistic navigation hints and proactive refresh. SSR and 401 recovery share the refresh exchange and cookie security policy while retaining their own request execution and persistence contexts.
 

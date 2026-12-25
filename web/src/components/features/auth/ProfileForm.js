@@ -51,7 +51,7 @@ export function ProfileForm({ initialName = "", phone = "" }) {
   }
 
   return (
-    <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.8fr)]">
+    <div className="grid w-full max-w-5xl items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(17rem,1fr)]">
       <Card className="p-5 sm:p-6 lg:p-8">
         <div className="flex items-start gap-4">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
@@ -66,7 +66,7 @@ export function ProfileForm({ initialName = "", phone = "" }) {
           </div>
         </div>
 
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit} noValidate>
+        <form className="mt-6 space-y-5" onSubmit={handleSubmit} noValidate>
           <div className="grid gap-1.5">
             <div className="flex items-center justify-between text-sm font-bold text-muted">
               <label htmlFor="profile-name">

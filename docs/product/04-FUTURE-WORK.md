@@ -10,7 +10,7 @@
 - Admin account directory and lifecycle controls, venue-associated customer lookup and histories, manual wallet credit, verified phone change and login password visibility/lockout expiry (ADR-016).
 - Customer onboarding through `POST /auth/onboarding`.
 - Current-user profile through `GET /users/me`, self-service name updates through `PATCH /users/me`, and the authenticated `/dashboard/profile` editor.
-- Server-backed booking history pagination and status filtering at `/dashboard/bookings`.
+- Server-backed booking history pagination, Upcoming / Past / Cancelled groups and status filtering at `/dashboard/bookings`.
 - Booking availability, hold lock concurrency, waiver, Razorpay payment, wallet credits, reviews, and reward engine APIs.
 - Venue-scoped operating hours, daily exceptions with date/court filtering, administrative court metadata and operational status management, cash walk-ins, administrative court blocks, and the admin bookings list.
 - Venue-scoped overview metrics, facility-initiated cancellation with transactional wallet credit, and administrative court-block release.
@@ -37,7 +37,6 @@
 - 6.1 — Customer choice to apply wallet credits at checkout.
 - 6.2 — Independent booking-time and waiver-policy acknowledgement controls.
 - 6.3 — Collapsible per-slot summary, additional date picker and court toggle cards.
-- 6.4 — Separate Upcoming, Past and Cancelled groups in My Bookings.
 - 7.1 and 7.2 — Database-backed landing reviews and admin moderation UI. Existing review APIs remain available; verify static testimonials before public launch.
 - 8.1 — Additional immediate WhatsApp notification types for booking confirmation, facility cancellation, late-capture refunds and cancellation-related credits.
 - 9.1 — Cloudflare R2 integration and dynamic court image uploads, together with the previously deferred review photo upload. Existing static court images and reserved database fields remain sufficient for the current scope.

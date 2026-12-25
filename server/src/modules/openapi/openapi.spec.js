@@ -93,6 +93,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
             session_start_time: { type: 'string', example: '09:00' },
             session_end_time: { type: 'string', example: '10:00' },
             status: { type: 'string' }, total_amount: { type: 'number' }, has_review: { type: 'boolean' },
+            pending_reward_id: { type: 'string', format: 'uuid', nullable: true },
           },
         },
         BookingHistoryPagination: {
@@ -882,6 +883,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           description: 'Requires onboarding. Returns the authenticated user’s non-block bookings in descending reservation date and start time, with ascending booking ID as the final ordering field. Out-of-range pages return an empty data array with the requested page, limit and filtered total.',
           security: [{ bearerAuth: [] }],
           parameters: [
+            { name: 'group', in: 'query', example: 'past', description: 'Upcoming includes ongoing sessions and orders by start instant ascending.', schema: { type: 'string', enum: ['upcoming', 'past', 'cancelled'] } },
             { name: 'status', in: 'query', example: 'completed', schema: { type: 'string', enum: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled', 'walk_in'] } },
             { name: 'page', in: 'query', example: 2, schema: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 } },
             { name: 'limit', in: 'query', example: 20, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
@@ -900,15 +902,60 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
+      ['/users/me/overview']: {
+        get: {
+          tags: ['Users'], summary: 'Get current customer overview', security: [{ bearerAuth: [] }],
+          responses: {
+            200: { description: 'All-history totals, wallet balance and up to four upcoming and recent bookings', content: { 'application/json': { schema: {
+              type: 'object', properties: { data: { type: 'object', properties: {
+                active_holds: { type: 'array', maxItems: 2, items: { type: 'object', properties: {
+                  id: { type: 'string', format: 'uuid' }, expires_at: { type: 'string', format: 'date-time' }, venue: { type: 'object' },
+                } } },
+                upcoming_count: { type: 'integer' }, completed_count: { type: 'integer' },
+                pending_reward_count: { type: 'integer' }, wallet_balance: { type: 'number' },
+                upcoming_bookings: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } },
+                recent_bookings: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } },
+              } } },
+            } } } },
+            401: { description: 'Authentication required' }, 403: { description: 'Onboarding required' },
+          },
+        },
+      },
+      ['/users/me/wallet/transactions']: {
+        get: {
+          tags: ['Users'], summary: 'List current user wallet transactions', security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: 'page', in: 'query', example: 1, schema: { type: 'integer', minimum: 1, maximum: 10000000, default: 1 } },
+            { name: 'limit', in: 'query', example: 20, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'type', in: 'query', example: 'credit_issued', schema: { type: 'string', enum: ['credit_issued', 'credit_redeemed'] } },
+          ],
+          responses: {
+            200: { description: 'Owner-scoped ledger, newest first', content: { 'application/json': { schema: {
+              type: 'object', properties: {
+                data: { type: 'array', items: { type: 'object', properties: {
+                  id: { type: 'string', format: 'uuid' }, type: { type: 'string', enum: ['credit_issued', 'credit_redeemed'] },
+                  amount: { type: 'number' }, balance_after: { type: 'number' },
+                  reason: { type: 'string', nullable: true }, created_at: { type: 'string', format: 'date-time' },
+                } } },
+                meta: { type: 'object', properties: { pagination: { $ref: '#/components/schemas/BookingHistoryPagination' } } },
+              },
+            } } } },
+            400: { description: 'Invalid pagination or type' }, 401: { description: 'Authentication required' },
+            403: { description: 'Onboarding required' },
+          },
+        },
+      },
       [`/users/me/wallet`]: {
         get: {
           tags: ['Users'],
-          summary: 'Get wallet balance and transactions',
+          summary: 'Get wallet balance',
           security: [{ bearerAuth: [] }],
           responses: {
             200: {
-              description: 'Wallet balance and transaction history',
-              content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } },
+              description: 'Current wallet balance',
+              content: { 'application/json': { schema: { type: 'object', properties: {
+                data: { type: 'object', required: ['balance'], properties: { balance: { type: 'number' } } },
+              } } } },
             },
             401: { description: 'Unauthorized access', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
@@ -1279,7 +1326,10 @@ export const createOpenApiSpec = ({ config } = {}) => {
           description: 'The outcome field is omitted for pending instances — it is only returned after reveal.',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['pending', 'revealed', 'expired'] } },
+            { name: 'page', in: 'query', example: 1, schema: { type: 'integer', minimum: 1, maximum: 10000000, default: 1 } },
+            { name: 'limit', in: 'query', example: 20, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'booking_id', in: 'query', example: '{{bookingId}}', schema: { type: 'string', format: 'uuid' } },
+            { name: 'status', in: 'query', example: 'pending', required: false, schema: { type: 'string', enum: ['pending', 'revealed', 'expired'] } },
           ],
           responses: {
             200: { description: 'The caller\'s reward instances', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
@@ -1292,13 +1342,16 @@ export const createOpenApiSpec = ({ config } = {}) => {
           summary: 'List reward instances for a managed venue',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'venue_id', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
-            { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['pending', 'revealed', 'expired'] } },
+            { name: 'search', in: 'query', example: 'Coffee', schema: { type: 'string', maxLength: 80 } },
+            { name: 'sort', in: 'query', example: 'expiresAt', schema: { type: 'string', enum: ['userName', 'expiresAt'] } },
+            { name: 'direction', in: 'query', example: 'asc', schema: { type: 'string', enum: ['asc', 'desc'] } },
+            { name: 'venue_id', in: 'query', example: '{{venueId}}', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'status', in: 'query', example: 'revealed', required: false, schema: { type: 'string', enum: ['pending', 'revealed', 'expired'] } },
             { name: 'mechanism_id', in: 'query', required: false, schema: { type: 'string', format: 'uuid' } },
             { name: 'voucher_code', in: 'query', required: false, schema: { type: 'string', maxLength: 20 } },
             { name: 'redeemed', in: 'query', required: false, schema: { type: 'boolean' } },
-            { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 1, default: 1 } },
-            { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'page', in: 'query', example: 1, required: false, schema: { type: 'integer', minimum: 1, default: 1 } },
+            { name: 'limit', in: 'query', example: 20, required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],
           responses: {
             200: { description: 'Moderation view of venue reward instances', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },

@@ -25,7 +25,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 ## 3. Feature Implementation Register
 
-The ten gaps below map to nine inventory items. Item 19 groups the booking presentation changes in Gaps 6.3 and 6.4.
+Nine gaps remain open. Gap 6.4 is retained below as a completed item. Item 19 covers the remaining checkout presentation work in Gap 6.3.
 
 ### 3.3 Venue, Courts, and Scheduling
 
@@ -69,14 +69,12 @@ The ten gaps below map to nine inventory items. Item 19 groups the booking prese
 * **Dependencies / relevant areas:** [`BookingClient.js`](../../web/src/components/features/booking/BookingClient.js), [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js), [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js), [`OrderSummary.js`](../../web/src/components/features/booking/OrderSummary.js), [`AuthFlow.js`](../../web/src/components/features/booking/AuthFlow.js).
 * **Priority / severity:** **Low** — Presentation changes to the booking and checkout screens.
 
-#### Gap 6.4: My Bookings Upcoming / Past / Cancelled Grouping — Deferred
+#### Gap 6.4: My Bookings Upcoming / Past / Cancelled Grouping — Completed
 * **Source documentation references:** [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#31-my-bookings) (§3.1 *My Bookings*).
 * **Documented requirement:** Present the customer’s booking history in separate Upcoming, Past and Cancelled groups.
-* **Current implementation status:** **Deferred**. The history view lacks separate groups.
-* **Existing implementation:** [`BookingsView`](../../web/src/components/features/dashboard/DashboardViews.js) lacks grouping in both the table and mobile cards.
-* **Deferred work:** Group bookings by session timing and cancellation status in both layouts.
-* **Dependencies / relevant areas:** [`DashboardViews.js`](../../web/src/components/features/dashboard/DashboardViews.js), [`dashboard/bookings/page.js`](../../web/src/app/(dashboard)/dashboard/bookings/page.js).
-* **Priority / severity:** **Low** — Presentation enhancement for browsing booking history.
+* **Current status:** Complete. All, Upcoming, Past and Cancelled use owner-scoped filtering and matching totals before pagination.
+* **Existing implementation:** [BookingsView](../../web/src/components/features/dashboard/bookings/BookingsView.js) shares the selected group across desktop rows and mobile cards.
+* **Verification:** [Database tests](../../server/tests/database/user-booking-pagination.test.js) and [responsive browser tests](../../web/e2e/dashboard-responsive.spec.js).
 
 ---
 
@@ -163,7 +161,7 @@ These **26** items cover missing features, deferred work, planned follow-up and 
 | 16 | **Web DX and Testing** | Web Modernization Tooling and Testing Expansion (Prettier, Husky, lint-staged, `checkJs`/`tsc --noEmit`, Vitest/RTL, `useReportWebVitals`/`@next/bundle-analyzer`, `.github/workflows` CI) | Intentionally Deferred | [Web architecture decisions](../adrs/ADR-WEB-current-web-architecture.md) | Add formatting and pre-commit checks, JavaScript type checks, component tests, performance instrumentation and CI workflows. |
 | 17 | **Production Ops** | Deployment, health, HTTPS, backup/restore, monitoring and CI/CD | Essential launch verification; advanced tooling deferred | [`04-FUTURE-WORK.md`](../product/04-FUTURE-WORK.md#production-readiness-and-future-tooling), [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md), [`04-ISSUES-AND-DEBT.md`](../ai/04-ISSUES-AND-DEBT.md) | Confirm runtime capacity, production secrets, domains, HTTPS, ingress log redaction, coordinated database rollout, application health and backup/restore. Plan advanced monitoring, structured log sinks and CI/CD automation for a later phase. |
 | 18 | **Venue Management** | Operator-editable venue settings | Deferred (Gap 3.3) | [Gap 3.3](#gap-33-admin-venue-settings-api-and-ui-patch-venuesid--rollover-advance-window-tax-rate-contact-info--deferred) | Add venue configuration controls and an update endpoint. |
-| 19 | **Booking UI** | Collapsible per-unit summary, additional date picker, court toggle cards and separate booking-history grouping | Deferred (Gaps 6.3 and 6.4) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §§2.2–2.4, 3.1 | Add the collapsible unit breakdown, decide on the calendar trigger and court cards, and group bookings by Upcoming, Past and Cancelled. |
+| 19 | **Booking UI** | Collapsible per-unit summary, additional date picker, court toggle cards | Deferred (Gap 6.3) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §§2.2–2.4 | Add the collapsible unit breakdown, decide on the calendar trigger and court cards. |
 | 20 | **Reviews** | Database-backed landing page reviews | Deferred (Gap 7.1) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md#21-landing-page) §2.1 | Verify static testimonials before public launch. Add a public review read and display published reviews with empty and error states. |
 | 21 | **Reviews** | Admin review moderation UI | Deferred (Gap 7.2) | [API specification](../specs/02-API-SPECIFICATION.md) §9 | Add an admin view and actions for listing, publishing and suppressing reviews. |
 | 22 | **Notifications** | Additional immediate booking, cancellation and refund notices | Deferred (Gap 8.1) | [Business logic](../product/02-BUSINESS-LOGIC.md) §8, [WhatsApp integration](../integrations/01-WHATSAPP-INTEGRATION.md) §4.1 | Add outbox types, handlers and templates for booking confirmation, cancellation, late-capture refunds and cancellation-related credits. |

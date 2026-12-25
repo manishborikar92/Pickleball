@@ -192,9 +192,9 @@ export const createRewardsService = ({
   return {
     // ── Customer surface ────────────────────────────────────────────────
 
-    async getUserInstances({ userId, status }) {
-      const instances = await repository.getUserInstances({ userId, status });
-      return instances.map(serializeInstance);
+    async getUserInstances({ userId, status, bookingId, page = 1, limit = 20 }) {
+      const { instances, total } = await repository.getUserInstances({ userId, status, bookingId, page, limit });
+      return { data: instances.map(serializeInstance), pagination: { page, limit, total } };
     },
 
     async getInstance({ userId, instanceId }) {
@@ -402,9 +402,9 @@ export const createRewardsService = ({
 
     // ── Instance moderation (manage_bookings) ───────────────────────────
 
-    async getModerationInstances({ venueId, status, mechanismId, voucherCode, redeemed, page = 1, limit = 20 }) {
+    async getModerationInstances({ venueId, search, sort, direction, status, mechanismId, voucherCode, redeemed, page = 1, limit = 20 }) {
       const { instances, total } = await repository.getModerationInstances({
-        venueId,
+        venueId, search, sort, direction,
         status,
         mechanismId,
         voucherCode,

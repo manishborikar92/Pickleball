@@ -8,8 +8,11 @@ export const createRewardsController = ({ rewardsService }) => ({
     const result = await rewardsService.getUserInstances({
       userId: req.auth.subject,
       status: req.validated.query.status,
+      page: req.validated.query.page,
+      limit: req.validated.query.limit,
+      ...(req.validated.query.booking_id && { bookingId: req.validated.query.booking_id }),
     });
-    res.json(ApiResponse.success(result));
+    res.json(ApiResponse.paginated(result.data, result.pagination));
   }),
 
   getInstance: asyncHandler(async (req, res) => {
@@ -59,6 +62,9 @@ export const createRewardsController = ({ rewardsService }) => ({
     const result = await rewardsService.getModerationInstances({
       venueId: req.validated.query.venue_id,
       status: req.validated.query.status,
+      search: req.validated.query.search,
+      sort: req.validated.query.sort,
+      direction: req.validated.query.direction,
       mechanismId: req.validated.query.mechanism_id,
       voucherCode: req.validated.query.voucher_code,
       redeemed: req.validated.query.redeemed,

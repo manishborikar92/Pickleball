@@ -1,12 +1,14 @@
+import { collectionQuery } from "@/lib/schemas/collection";
 import { Suspense } from "react";
 import { RewardsView } from "@/components/features/rewards";
 import { getMyRewards } from "@/lib/dal/rewards";
 
 export const metadata = { title: "My Rewards" };
 
-async function RewardsContent() {
-  const rewards = await getMyRewards();
-  return <RewardsView rewards={rewards} />;
+async function RewardsContent({ searchParams }) {
+  const query = collectionQuery(await searchParams, ["pending", "revealed", "expired"]);
+  const result = await getMyRewards(query);
+  return <RewardsView {...result} status={query.status} />;
 }
 
 function RewardsSkeleton() {
@@ -21,10 +23,10 @@ function RewardsSkeleton() {
   );
 }
 
-export default function RewardsPage() {
+export default function RewardsPage({ searchParams }) {
   return (
     <Suspense fallback={<RewardsSkeleton />}>
-      <RewardsContent />
+      <RewardsContent searchParams={searchParams} />
     </Suspense>
   );
 }

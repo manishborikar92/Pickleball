@@ -132,6 +132,7 @@ export function normalizeBooking(booking = {}, { isDetail = false } = {}) {
     time,
     totalAmount: Number(booking.total_amount),
     hasReview: Boolean(booking.has_review),
+    ...(booking.pending_reward_id && { pendingRewardId: booking.pending_reward_id }),
   };
 
   if (!isDetail) {
@@ -241,20 +242,6 @@ export function normalizePaymentInitiationResponse(payload = {}) {
     };
   }
   return { ...base, kind: "error" };
-}
-
-export function normalizeWalletResponse(payload = {}) {
-  return {
-    balance: Number(payload.balance || 0),
-    transactions: (payload.transactions || []).map((transaction) => ({
-      id: transaction.id,
-      type: transaction.type,
-      amount: Number(transaction.amount || 0),
-      balanceAfter: Number(transaction.balance_after || 0),
-      reason: transaction.reason || "",
-      createdAt: transaction.created_at || "",
-    })),
-  };
 }
 
 /**

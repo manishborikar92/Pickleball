@@ -214,14 +214,15 @@ test('issuance propagates non-duplicate database errors (rolls back confirmation
 
 test('getUserInstances hides the outcome for pending instances and exposes voucher detail for revealed', async () => {
   const repository = stubRepository({
-    getUserInstances: async () => [
+    getUserInstances: async () => ({ total: 2, instances: [
       pendingInstance(),
       revealedVoucher({ id: '11111111-2222-4333-8444-555555555555' }),
-    ],
+    ] }),
   });
   const service = makeService(repository);
 
-  const result = await service.getUserInstances({ userId });
+  const { data: result, pagination } = await service.getUserInstances({ userId });
+  assert.deepEqual(pagination, { page: 1, limit: 20, total: 2 });
 
   assert.equal(result.length, 2);
   const [pending, past] = result;

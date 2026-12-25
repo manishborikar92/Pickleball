@@ -13,36 +13,35 @@ function bookingRows(length) {
   }));
 }
 
-test('booking pagination reconciles count and rows after a concurrent collection change', async () => {
-  for (const { counts, rowCount, page, total } of [
-    { counts: [21], rowCount: 2, page: 4, total: 17 },
-    { counts: [21, 13], rowCount: 0, page: 4, total: 13 },
-    { counts: [2], rowCount: 0, page: 1, total: 0 },
-    { counts: [21, 29], rowCount: 5, page: 5, total: 29 },
-    { counts: [21, 19], rowCount: 5, page: 5, total: 25 },
-    { counts: [21], rowCount: 0, page: 9007199254740991, total: 21 },
-  ]) {
-    const expectedQueries = [...counts];
+test('booking counts and rows use one repeatable snapshot even if the live collection changes', async () => {
+  for (const [total, page, rowCount] of [[17, 4, 2], [20, 4, 5], [0, 1, 0], [21, Number.MAX_SAFE_INTEGER, 0]]) {
     const expectedWhere = { userId: 'user-1', status: 'completed', bookingType: { not: 'admin_block' } };
-    let readCount = 0;
-    const repository = createUsersRepository({ prisma: { booking: {
-      async count({ where }) {
-        assert.deepEqual(where, expectedWhere);
-        assert.ok(expectedQueries.length);
-        return expectedQueries.shift();
+    const calls = [];
+    let live = bookingRows(total);
+    const repository = createUsersRepository({ prisma: {
+      async $transaction(read, options) {
+        assert.equal(options.isolationLevel, 'RepeatableRead');
+        const snapshot = live;
+        return read({ booking: {
+          async count({ where }) {
+            calls.push('count');
+            assert.deepEqual(where, expectedWhere);
+            live = [];
+            return snapshot.length;
+          },
+          async findMany({ where, skip, take }) {
+            calls.push('rows');
+            assert.deepEqual(where, expectedWhere);
+            assert.equal(skip, (page - 1) * 5);
+            assert.equal(take, 5);
+            return snapshot.slice(skip, skip + take);
+          },
+        } });
       },
-      async findMany({ where, skip, take }) {
-        assert.deepEqual(where, expectedWhere);
-        assert.equal(skip, (page - 1) * 5);
-        assert.equal(take, 5);
-        readCount += 1;
-        return bookingRows(rowCount);
-      },
-    } } });
+    } });
     const result = await repository.getMyBookings({ userId: 'user-1', status: 'completed', page, limit: 5 });
     assert.deepEqual(result.pagination, { page, limit: 5, total });
     assert.equal(result.data.length, rowCount);
-    assert.equal(readCount, page > Math.ceil(counts[0] / 5) ? 0 : 1);
-    assert.equal(expectedQueries.length, 0);
+    assert.deepEqual(calls, rowCount ? ['count', 'rows'] : ['count']);
   }
 });

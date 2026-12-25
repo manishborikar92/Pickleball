@@ -49,3 +49,53 @@ test('customer booking history retrieves all pages, filters and owner-scoped cou
   assert.deepEqual(emptyResult.meta.pagination, { page: 1, limit: 20, total: 0 });
   assert.deepEqual(emptyResult.data, []);
 });
+
+test('dashboard groups use venue time, protect ownership and cover complete histories', async (t) => {
+  const fixture = await createBookingHistoryFixture();
+  const { app, prisma, customer, other, rewardBooking, sorted } = fixture;
+  t.after(async () => {
+    await prisma.walletTransaction.deleteMany({ where: { userId: customer.user.id } });
+    await fixture.cleanUp();
+  });
+  const get = (path, owner = customer) => request(app).get('/api/v1/' + path).set('Authorization', 'Bearer ' + owner.token);
+  const overview = (await get('users/me/overview').expect(200)).body.data;
+  assert.equal(overview.completed_count, 24);
+  assert.equal(overview.upcoming_count, 0);
+  assert.equal(overview.pending_reward_count, 1);
+  assert.equal(overview.recent_bookings.length, 4);
+  assert.equal((await get('users/me/bookings?group=past').expect(200)).body.meta.pagination.total, 26);
+  assert.equal((await get('users/me/bookings?group=cancelled').expect(200)).body.meta.pagination.total, 3);
+  await get('users/me/bookings?group=invalid').expect(400);
+  const future = sorted.filter(row => ['confirmed', 'walk_in'].includes(row.status));
+  for (const [i, row] of future.entries()) {
+    await prisma.booking.update({ where: { id: row.id }, data: {
+      slotDate: new Date(Date.now() + (3 - i) * 86400000),
+    } });
+  }
+  const updated = (await get('users/me/overview').expect(200)).body.data;
+  assert.equal(updated.upcoming_count, 2);
+  assert.equal(updated.upcoming_bookings[0].id, future[1].id);
+  assert.equal((await get('users/me/bookings?group=upcoming&limit=1&page=2').expect(200)).body.data[0].id, future[0].id);
+  const hold = await prisma.booking.create({ data: {
+    userId: customer.user.id, venueId: fixture.venue.id, status: 'pending_payment', bookingType: 'online',
+    slotDate: new Date(Date.now() + 86400000), sessionStartTime: new Date('1970-01-01T12:00Z'),
+    sessionEndTime: new Date('1970-01-01T13:00Z'), sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1,
+    baseAmount: 500, totalAmount: 500, expiresAt: new Date(Date.now() + 600000),
+  } });
+  assert.equal((await get('users/me/overview').expect(200)).body.data.active_holds[0].id, hold.id);
+  assert.deepEqual((await get('users/me/overview', other).expect(200)).body.data.active_holds, []);
+  const rewards = 'rewards/instances?booking_id=' + rewardBooking.id;
+  assert.equal((await get(rewards).expect(200)).body.data[0].outcome, undefined);
+  assert.deepEqual((await get(rewards, other).expect(200)).body.data, []);
+  await get('rewards/instances?limit=101').expect(400);
+  await get('users/me/wallet/transactions?type=bad').expect(400);
+  await prisma.walletTransaction.createMany({ data: Array.from({ length: 55 }, (_, i) => ({
+    userId: customer.user.id, type: 'credit_issued', amount: 1, balanceAfter: i + 1, reason: 'Synthetic dashboard credit',
+  })) });
+  const ledger = 'users/me/wallet/transactions?limit=50';
+  const first = (await get(ledger).expect(200)).body;
+  const second = (await get(ledger + '&page=2').expect(200)).body;
+  assert.equal(second.meta.pagination.total, 55);
+  assert.equal(new Set([...first.data, ...second.data].map(row => row.id)).size, 55);
+  assert.deepEqual((await get(ledger, other).expect(200)).body.data, []);
+});

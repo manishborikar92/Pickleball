@@ -44,6 +44,7 @@ export function DateTime({ date, time }) {
     const d = new Date(date);
     if (!isNaN(d.getTime())) {
       formattedDate = d.toLocaleDateString("en-IN", {
+        timeZone: "UTC",
         day: "numeric",
         month: "short",
         year: "numeric",

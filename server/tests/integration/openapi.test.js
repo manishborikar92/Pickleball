@@ -36,7 +36,7 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.ok(response.body.paths['/users/me'].patch.responses['400']);
   assert.ok(response.body.paths['/users/me'].patch.responses['403']);
   const history = response.body.paths['/users/me/bookings'].get;
-  assert.deepEqual(history.parameters.map(({ name }) => name), ['status', 'page', 'limit']);
+  assert.deepEqual(history.parameters.map(({ name }) => name), ['group', 'status', 'page', 'limit']);
   assert.ok(history.responses['400'] && history.responses['401'] && history.responses['403']);
   const historyMeta = history.responses['200'].content['application/json'].schema.properties.meta;
   assert.deepEqual(historyMeta.required, ['pagination']);
@@ -129,6 +129,8 @@ test('OpenAPI JSON covers every built-in HTTP route', async () => {
     'PATCH /api/v1/users/me',
     'GET /api/v1/users/me/bookings',
     'GET /api/v1/users/me/wallet',
+    'GET /api/v1/users/me/overview',
+    'GET /api/v1/users/me/wallet/transactions',
     'GET /api/v1/admin/venues/{venueId}/accounts',
     'PATCH /api/v1/admin/venues/{venueId}/accounts/{id}',
     'POST /api/v1/admin/venues/{venueId}/accounts/{id}/suspend',

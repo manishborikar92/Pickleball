@@ -84,7 +84,14 @@ test('generated customer OTP requests validate cooldown and customer session con
 test('generated customer booking history request exposes opt-in pagination and status filters', () => {
   const users = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Users');
   const history = users.item.find(({ request }) => request.url.raw.endsWith('/users/me/bookings')).request;
+  const wallet = users.item.find(({ request }) => request.url.raw.endsWith('/wallet/transactions')).request;
+  assert.deepEqual(wallet.url.query.map(({ key }) => key), ['page', 'limit', 'type']);
+  const rewards = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Rewards');
+  const moderation = rewards.item.find(({ request }) => request.url.raw.includes('/instances/moderation')).request;
+  assert.ok(moderation.url.raw.endsWith('?venue_id={{venueId}}'));
+  assert.ok(moderation.url.query.some(({ key, disabled }) => key === 'search' && disabled));
   assert.deepEqual(history.url.query, [
+    { key: 'group', value: 'past', disabled: true },
     { key: 'status', value: 'completed', disabled: true },
     { key: 'page', value: '2', disabled: true },
     { key: 'limit', value: '20', disabled: true },

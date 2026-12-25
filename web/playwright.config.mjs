@@ -10,7 +10,11 @@ export default defineConfig({
   // Admin workflows share the seeded venue, authentication quotas and fixture cleanup.
   workers: 1,
   outputDir: ".next/lifecycle-test-results",
-  use: { baseURL: web, browserName: "chromium" },
+  use: {
+    baseURL: web,
+    browserName: "chromium",
+    ...(process.env.DASHBOARD_BROWSER_CHANNEL && { channel: process.env.DASHBOARD_BROWSER_CHANNEL }),
+  },
   webServer: [
     {
       command: "node --env-file-if-exists=.env.scratch tests/helpers/lifecycle-web-server.mjs",

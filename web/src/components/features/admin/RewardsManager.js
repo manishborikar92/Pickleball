@@ -1,20 +1,13 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Check, ChevronDown, Copy, Gift, Loader2, Plus, Search, Ticket, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Gift, Loader2, Plus, Search, Ticket, Trash2 } from "lucide-react";
 
 import { Badge, Button, Card, EmptyState, FormAlert, FormField, Input, Select, Textarea } from "@/components/shared";
-import { DataTable, StatusBadge } from "@/components/shared/Table";
-import { useTable } from "@/hooks/useTable";
+import { StatusBadge } from "@/components/shared/Table";
+import { InstancesPanel } from "./InstancesPanel";
 import { rewardMechanismSchema } from "@/lib/schemas";
-import {
-  createRewardMechanismAction,
-  expireRewardInstanceAction,
-  lookupVoucherAction,
-  redeemVoucherAction,
-  setRewardMechanismActiveAction,
-  updateRewardMechanismAction,
-} from "@/lib/actions/rewardsAdmin";
+import { createRewardMechanismAction, lookupVoucherAction, redeemVoucherAction, setRewardMechanismActiveAction, updateRewardMechanismAction } from "@/lib/actions/rewardsAdmin";
 import { formatRewardDateShort } from "@/lib/rewardDates";
 import { ManagerSurface } from "./ManagerSurface";
 
@@ -35,16 +28,17 @@ import { ManagerSurface } from "./ManagerSurface";
  * @param {object[]} props.instances - Normalized moderation instances.
  * @param {boolean} props.canEditPricing - Frontend gate for the mechanisms panel.
  */
-export function RewardsManager({ venueId, mechanisms = [], instances = [], canEditPricing = false }) {
+export function RewardsManager({ pagination, status, venueId, mechanisms = [], instances = [], canEditPricing = false }) {
   return (
     <ManagerSurface
       title="Rewards"
-      description="Redeem vouchers at the counter, configure scratch-card prize pools, and track every issued reward."
+      sections={{ desk: "Redeem a voucher", ...(canEditPricing && { mechanisms: "Manage offers" }), issued: "Issuance history" }}
+      description="Verify voucher codes at the counter and track issued rewards."
     >
       <div className="space-y-5 sm:space-y-6 md:h-full md:min-h-0 md:overflow-y-auto">
         <VoucherDesk venueId={venueId} />
         {canEditPricing && <MechanismsPanel venueId={venueId} mechanisms={mechanisms} />}
-        <InstancesPanel instances={instances} />
+        <InstancesPanel pagination={pagination} status={status} instances={instances} />
       </div>
     </ManagerSurface>
   );
@@ -76,7 +70,7 @@ function VoucherDesk({ venueId }) {
     <Card className="p-5 sm:p-6 shrink-0">
       <div className="flex items-center gap-2">
         <Ticket className="h-5 w-5 text-accent" aria-hidden="true" />
-        <h3 className="text-lg font-black tracking-tight sm:text-xl">Redemption Desk</h3>
+        <h3 id="desk" className="text-lg font-black tracking-tight sm:text-xl">Redemption Desk</h3>
       </div>
       <p className="mt-1 text-sm text-muted">
         Enter the code from the customer&apos;s voucher to verify and redeem it.
@@ -219,7 +213,7 @@ function MechanismsPanel({ venueId, mechanisms: initialMechanisms }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Gift className="h-5 w-5 text-accent" aria-hidden="true" />
-          <h3 className="text-lg font-black tracking-tight sm:text-xl">Reward Mechanisms</h3>
+          <h3 id="mechanisms" className="text-lg font-black tracking-tight sm:text-xl">Reward Mechanisms</h3>
         </div>
         <Button
           type="button"
@@ -579,187 +573,5 @@ function PrizeRow({ prize, onChange, onRemove }) {
         </FormField>
       )}
     </div>
-  );
-}
-
-/* ── 3. Instances panel (manage_bookings) ───────── */
-
-const INSTANCE_COLUMNS = [
-  {
-    key: "userName",
-    label: "Player",
-    sortable: true,
-    searchable: true,
-    render: (val, row) => (
-      <div className="min-w-0">
-        <p className="truncate font-bold text-foreground">{val || "Customer"}</p>
-        <p className="truncate text-xs text-muted">{row.userPhone}</p>
-      </div>
-    ),
-  },
-  {
-    key: "prizeLabel",
-    label: "Prize",
-    searchable: true,
-    render: (val, row) => (
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-foreground">{val}</p>
-        {row.voucherCode && (
-          <p className="truncate font-mono text-xs text-accent">{row.voucherCode}</p>
-        )}
-      </div>
-    ),
-  },
-  {
-    key: "state",
-    label: "Status",
-    filterable: true,
-    filterOptions: ["pending", "revealed", "redeemed", "expired"],
-    render: (val) => <StatusBadge value={val} />,
-  },
-  {
-    key: "expiresAt",
-    label: "Expires",
-    sortable: true,
-    render: (val) => <span className="text-xs text-muted">{formatRewardDateShort(val)}</span>,
-  },
-  {
-    key: "actions",
-    label: "",
-    className: "text-right md:pr-4",
-    render: (_, row) => <InstanceActions row={row} />,
-  },
-];
-
-function InstancesPanel({ instances }) {
-  const rows = useMemo(
-    () => instances.map((instance) => ({
-      id: instance.id,
-      userName: instance.user?.name || "",
-      userPhone: instance.user?.phone || "",
-      prizeLabel: instance.outcome?.label || "—",
-      voucherCode: instance.voucher?.code || "",
-      // Redemption folds into the status column: it is the state staff care about.
-      state: instance.voucher?.redeemed ? "redeemed" : instance.status,
-      status: instance.status,
-      redeemed: Boolean(instance.voucher?.redeemed),
-      validUntil: instance.voucher?.validUntil || "",
-      expiresAt: instance.expiresAt,
-    })),
-    [instances],
-  );
-
-  const table = useTable(rows, {
-    columns: INSTANCE_COLUMNS,
-    defaultSortBy: "expiresAt",
-    defaultSortOrder: "desc",
-    defaultPageSize: 10,
-  });
-
-  return (
-    <div className="flex flex-col">
-      <h3 className="mb-3 text-lg font-black tracking-tight sm:text-xl">Issued Rewards</h3>
-      <DataTable
-        {...table}
-        columns={INSTANCE_COLUMNS}
-        emptyTitle="No rewards issued yet"
-        emptyDescription="Instances appear here as soon as bookings are confirmed with an active mechanism."
-        searchPlaceholder="Search by player or prize…"
-        mobileCardRenderer={MobileInstanceCard}
-      />
-    </div>
-  );
-}
-
-function InstanceActions({ row }) {
-  const [error, setError] = useState("");
-  const [isPending, startTransition] = useTransition();
-
-  function run(action) {
-    setError("");
-    startTransition(async () => {
-      const result = await action();
-      if (!result.ok) {
-        setError(result.error.message);
-      }
-    });
-  }
-
-  const canRedeem = row.status === "revealed" && row.voucherCode && !row.redeemed
-    && !(row.validUntil && new Date(row.validUntil) <= new Date());
-  const canExpire = row.status === "pending";
-
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center justify-end gap-2">
-        {canRedeem && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={isPending}
-            onClick={() => run(() => redeemVoucherAction(row.id))}
-            className="min-h-0 px-3 py-1.5 text-xs"
-          >
-            {isPending ? "…" : "Redeem"}
-          </Button>
-        )}
-        {canExpire && (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={isPending}
-            onClick={() => run(() => expireRewardInstanceAction(row.id))}
-            className="min-h-0 px-3 py-1.5 text-xs"
-          >
-            {isPending ? "…" : "Expire"}
-          </Button>
-        )}
-      </div>
-      {error && <p className="text-right text-[10px] font-semibold text-danger" role="alert">{error}</p>}
-    </div>
-  );
-}
-
-function MobileInstanceCard(row) {
-  return (
-    <div className="flex flex-col gap-2 p-5 hover:bg-surface-high/10 transition-colors">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate font-bold text-foreground">{row.userName || "Customer"}</p>
-          <p className="truncate text-xs text-muted">{row.userPhone}</p>
-        </div>
-        <StatusBadge value={row.state} />
-      </div>
-      <p className="text-sm font-medium text-foreground">{row.prizeLabel}</p>
-      <div className="flex items-center justify-between text-xs text-muted">
-        {row.voucherCode ? <VoucherCodeChip code={row.voucherCode} /> : <span />}
-        <span>Expires {formatRewardDateShort(row.expiresAt)}</span>
-      </div>
-      <InstanceActions row={row} />
-    </div>
-  );
-}
-
-function VoucherCodeChip({ code }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard unavailable — code stays visible for manual copy.
-    }
-  }
-  return (
-    <button
-      type="button"
-      onClick={copy}
-      aria-label={`Copy voucher code ${code}`}
-      className="inline-flex items-center gap-1 font-mono text-xs font-bold text-accent"
-    >
-      {code}
-      {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
-    </button>
   );
 }

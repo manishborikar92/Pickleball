@@ -90,7 +90,7 @@ export function Input({
           {...props}
         />
         {suffix && (
-          <span className="flex items-center border-l border-line bg-surface-panel/50 px-4 text-sm font-bold text-muted select-none">
+          <span className="flex items-center bg-surface-panel/50 px-4 text-sm font-bold text-muted select-none">
             {suffix}
           </span>
         )}

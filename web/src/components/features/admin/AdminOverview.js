@@ -1,30 +1,34 @@
+import { Metric } from "@/components/shared/Metric";
+import { Button } from "@/components/shared";
+import { Banknote, ChartPie, Timer, Grid2X2, CalendarCheck } from "lucide-react";
 import { Badge, Card, SectionHeader } from "@/components/shared";
 import { AdminTable } from "./AdminTable";
 import { StatusBadge } from "@/components/shared/Table";
 
-export function AdminOverview({ overview }) {
+export function AdminOverview({ overview, operational }) {
   const { stats, venue, date, courts, court_grid, bookings } = overview;
   const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: venue.currency });
   const gridByCourt = new Map(court_grid.map((court) => [court.court_id, court.slots]));
   const metrics = [
-    { label: "Revenue Today", value: money.format(stats.revenue_today) },
-    { label: "Utilization", value: stats.utilization === null ? "N/A" : `${stats.utilization}%` },
-    { label: "Pending Holds", value: String(stats.pending_holds) },
-    { label: "Active Courts", value: String(stats.active_courts) },
-    { label: "Bookings Today", value: String(stats.booking_count) },
+    { icon: Banknote, label: "Revenue Today", value: money.format(stats.revenue_today) },
+    { icon: ChartPie, label: "Utilization", value: stats.utilization === null ? "N/A" : `${stats.utilization}%` },
+    { icon: Timer, href: "/admin/bookings?status=pending_payment", label: "Pending Holds", value: String(stats.pending_holds) },
+    { icon: Grid2X2, label: "Active Courts", value: String(stats.active_courts) },
+    { icon: CalendarCheck, href: `/admin/bookings?from=${date}&to=${date}`, label: "Bookings Today", value: String(stats.booking_count) },
   ];
 
   return (
     <div className="space-y-6 sm:space-y-8 md:h-full md:min-h-0 md:overflow-y-auto md:pr-2">
-      <div className="shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <SectionHeader align="left" title="Admin Command Center">
-          {venue.name} · {date} · {venue.timezone}
+          {venue.name} · {date} · {venue.timezone} · Updated {new Date(overview.as_of).toLocaleTimeString("en-GB", { timeZone: venue.timezone, hour: "2-digit", minute: "2-digit" })}
         </SectionHeader>
+        {operational && <Button href="/admin/bookings?view=actions">Booking actions</Button>}
       </div>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
-        {metrics.map(({ label, value }) => (
-          <MetricCard key={label} label={label} value={value} />
+        {metrics.map(({ label, value, icon, href }) => (
+          <Metric icon={icon} href={operational ? href : undefined} key={label} label={label} value={value} />
         ))}
       </div>
 
@@ -40,9 +44,9 @@ export function AdminOverview({ overview }) {
                 <StatusBadge value={court.status} />
               </div>
               {slots.length ? (
-                <ul className="flex gap-2 overflow-x-auto pb-2">
+                <ul aria-label={court.name + " time slots"} tabIndex={0} className="flex gap-2 overflow-x-auto pb-2">
                   {slots.map((slot) => (
-                    <li key={slot.start_time} className="min-w-28 shrink-0 rounded-lg border border-line p-2 text-xs">
+                    <li key={slot.start_time} className="min-w-28 shrink-0 rounded-lg border border-line bg-surface-soft p-3 text-xs">
                       <p className="mb-1 font-medium">{slot.start_time}–{slot.end_time}</p>
                       <Badge tone={slot.status === "booked" ? "accent" : slot.status === "blocked" ? "danger" : "neutral"} className="uppercase">
                         {slot.status}
@@ -60,18 +64,5 @@ export function AdminOverview({ overview }) {
         <AdminTable title="Today's Activity" rows={bookings} currency={venue.currency} />
       </div>
     </div>
-  );
-}
-
-function MetricCard({ label, value }) {
-  return (
-    <Card className="flex flex-col justify-center p-4 sm:p-5">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-muted sm:text-xs">
-        {label}
-      </p>
-      <p className="mt-2 truncate text-xl font-black tracking-tight text-accent sm:mt-3 sm:text-2xl md:text-3xl">
-        {value}
-      </p>
-    </Card>
   );
 }

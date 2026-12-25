@@ -13,20 +13,34 @@ export function venuePermission(session, venueId, permission) {
   )));
 }
 
-export async function adminVenueRequest(venueId, permission, path, options = {}) {
+async function authorizedRequest(venueId, permission, path, options = {}) {
   const session = await verifySession();
   if (!session) throw new ApiError("Your session has expired. Sign in to continue.", { status: 401, code: "unauthorized" });
   if (!venuePermission(session, venueId, permission)) {
     throw new ApiError("You do not have this permission at the venue.", { status: 403, code: "forbidden" });
   }
   const store = await cookies();
-  const { payload } = await apiRequest(`/api/v1/admin/venues/${venueId}${path}`, {
+  const { payload } = await apiRequest(path, {
     ...options,
     accessToken: store.get(COOKIE_NAMES.ACCESS_TOKEN)?.value,
     refreshToken: store.get(COOKIE_NAMES.REFRESH_TOKEN)?.value,
     retryOnUnauthorized: true,
   });
   return payload;
+}
+
+export function adminVenueRequest(venueId, permission, path, options) {
+  return authorizedRequest(venueId, permission, `/api/v1/admin/venues/${venueId}${path}`, options);
+}
+
+// Rewards and notifications retain their domain routes. Always resolve
+// venue_id here, independently of any caller-supplied filter values.
+export async function readVenuePanel(permission, resource, filters = {}) {
+  const { id: venueId } = await getOperationsVenue();
+  const query = new URLSearchParams(filters);
+  query.set("venue_id", venueId);
+  const payload = await authorizedRequest(venueId, permission, `/api/v1/${resource}?${query}`);
+  return { venueId, payload };
 }
 
 export const getOperationsVenue = () => getLiveVenue(VENUE.slug);

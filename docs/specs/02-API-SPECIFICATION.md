@@ -442,11 +442,19 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ---
 
+### `GET /users/me/overview`
+
+*Protected, onboarding required.* The authenticated customer receives `upcoming_count`, `completed_count`, `pending_reward_count` (unexpired), `wallet_balance`, up to four booking summaries each in `upcoming_bookings` and `recent_bookings` (newest created first), and up to two unexpired online payment holds in `active_holds` (`id`, `expires_at`, `venue`, soonest expiry first). Administrative blocks are excluded.
+
+---
+
 ### `GET /users/me/bookings`
 
 *Protected; onboarding required.* Returns a page of non-administrative-block bookings for the authenticated user, ordered by reservation date and session start time descending, then booking ID ascending.
 
 **Query params:** Optional `status` (`pending_payment`, `confirmed`, `completed`, `expired`, `cancelled`, `walk_in`), `page` (positive safe integer, default 1), and `limit` (1–100, default 20). When supplied, `status` filters both the returned bookings and the total.
+
+Optional `group` intersects with `status` before pagination. `upcoming` returns confirmed and walk-in sessions ending after the current instant in venue time, earliest start first. `past` includes completed sessions and elapsed confirmed or walk-in sessions, latest start first. `cancelled` restricts results to cancellations. Omit the group for all statuses. Each summary carries a nullable `pending_reward_id` for an unexpired pending reward.
 
 **Response `200`:**
 ```json
@@ -463,7 +471,8 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
         "session_end_time": "10:00",
         "status": "confirmed",
         "total_amount": 590.00,
-        "has_review": false
+        "has_review": false,
+        "pending_reward_id": null
       }
   ],
   "meta": {
@@ -472,7 +481,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 }
 ```
 
-`meta.pagination` provides the requested `page`, `limit`, and matching `total`. An out-of-range page returns `200` with an empty `data` array and the same pagination metadata. Booking history uses offset pagination; concurrent booking or status changes can alter the collection between requests.
+`meta.pagination` provides the requested `page`, `limit`, and matching `total`. An out-of-range page returns `200` with an empty `data` array and the same pagination metadata. Each page and its matching total share one repeatable-read snapshot. Booking history uses offset pagination; concurrent booking or status changes can alter the collection between requests.
 
 **Errors:** `400` for invalid query parameters, `401` for missing or invalid authentication, and `403` for incomplete onboarding (`ONBOARDING_INCOMPLETE`) or a required administrative password change (`FORCE_PASSWORD_CHANGE_REQUIRED`).
 
@@ -480,7 +489,7 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `GET /users/me/wallet`
 
-*Protected.* Returns wallet balance and transaction history.
+*Protected, onboarding required.* Returns the current balance only.
 
 **Response `200`:**
 ```json
@@ -488,8 +497,21 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
   "success": true,
   "message": "Success",
   "data": {
-    "balance": 500.00,
-    "transactions": [
+    "balance": 500.00
+  }
+}
+```
+
+### `GET /users/me/wallet/transactions`
+
+*Protected, onboarding required.* Returns the authenticated customer's ledger, newest first. Optional `type` is `credit_issued` or `credit_redeemed`. Use `page` (1–10000000, default 1) and `limit` (1–100, default 20). The total respects the selected type.
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "message": "Success",
+  "data": [
       {
         "id": "<uuid>",
         "type": "credit_issued",
@@ -498,8 +520,8 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
         "reason": "Force majeure cancellation — Court 1",
         "created_at": "2025-05-10T14:30:00Z"
       }
-    ]
-  }
+  ],
+  "meta": { "pagination": { "page": 1, "limit": 20, "total": 1 } }
 }
 ```
 
@@ -1185,7 +1207,7 @@ Directory status values are `invited`, `invitation_expired`, `invitation_revoked
 | `GET` | `/rewards/mechanisms?venue_id=<uuid>` | `edit_pricing` | List all mechanisms (active and inactive) for a venue |
 | `POST` | `/rewards/mechanisms` | `edit_pricing` | Create a new mechanism (`venue_id` in body) |
 | `PATCH` | `/rewards/mechanisms/:id` | `edit_pricing` (service-resolved venue) | Edit name, config (prize pool), active state, validity window |
-| `GET` | `/rewards/instances/moderation?venue_id=<uuid>` | `manage_bookings` | List instances with filters (`status`, `mechanism_id`, `voucher_code`, `redeemed`, paginated) |
+| `GET` | `/rewards/instances/moderation?venue_id=<uuid>` | `manage_bookings` | List instances with filters (`status`, `mechanism_id`, `voucher_code`, `redeemed`, `search` up to 80 characters, `sort` by `userName` or `expiresAt`, `direction` of `asc` or `desc`, paginated) |
 | `PATCH` | `/rewards/instances/:id/expire` | `manage_bookings` (service-resolved venue) | Manually expire an unrevealed instance |
 | `PATCH` | `/rewards/instances/:id/redeem` | `manage_bookings` (service-resolved venue) | Mark a revealed voucher as redeemed at the venue stall (optional `note` in body) |
 
@@ -1232,9 +1254,9 @@ Prize `probability` values must sum to exactly 1.0 — validated server-side on 
 
 ### `GET /rewards/instances`
 
-*Protected (JWT + onboarding).* Returns all reward instances for the authenticated user. The `outcome` and `voucher` fields are **omitted** for `status = 'pending'` instances — only returned after reveal.
+*Protected (JWT + onboarding).* Returns a page of reward instances for the authenticated user. The `outcome` and `voucher` fields are **omitted** for `status = 'pending'` instances — only returned after reveal.
 
-**Query params:** `status` (pending, revealed, expired)
+**Query params:** `status` (pending, revealed, expired), `booking_id` (UUID scoped to the caller), `page` (1–10000000, default 1), `limit` (1–100, default 20).
 
 **Response `200`:**
 ```json
@@ -1276,7 +1298,8 @@ Prize `probability` values must sum to exactly 1.0 — validated server-side on 
         "redeemed": false
       }
     }
-  ]
+  ],
+  "meta": { "pagination": { "page": 1, "limit": 20, "total": 2 } }
 }
 ```
 

@@ -13,6 +13,8 @@
  * after a success instead of tag revalidation.
  */
 
+import { getRewardInstancesForModeration } from "@/lib/dal/rewardsAdmin";
+import { z } from "zod";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 
@@ -300,4 +302,20 @@ export async function lookupVoucherAction(venueId, voucherCode) {
   } catch (error) {
     return fail(error, { message: "We couldn't look up that voucher. Please try again." });
   }
+}
+
+const issuedQuery = z.object({
+  search: z.string().trim().max(80),
+  state: z.enum(["", "pending", "revealed", "expired", "redeemed"]),
+  page: z.number().int().min(1).max(10000000),
+  limit: z.number().int().min(1).max(100),
+  sort: z.enum(["expiresAt", "userName"]),
+  direction: z.enum(["asc", "desc"]),
+});
+
+export async function readIssuedRewards(input) {
+  const { state, ...query } = issuedQuery.parse(input);
+  const filter = state === "redeemed" ? { redeemed: true } :
+    { status: state, ...(state === "revealed" && { redeemed: false }) };
+  return getRewardInstancesForModeration({ ...query, ...filter });
 }

@@ -25,15 +25,20 @@ export const createRewardsRepository = ({ prisma } = {}) => {
 
     // ── Customer reads ────────────────────────────────────────────────────
 
-    async getUserInstances({ userId, status }) {
-      return db().rewardInstance.findMany({
-        where: { userId, ...(status ? { status } : {}) },
-        include: {
-          mechanism: { select: { name: true } },
-          booking: { select: { id: true, slotDate: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+    async getUserInstances({ userId, status, bookingId, page, limit }) {
+      const where = { userId, ...(status && { status }), ...(bookingId && { bookingId }) };
+      const [total, instances] = await db().$transaction([
+        db().rewardInstance.count({ where }),
+        db().rewardInstance.findMany({
+          where, skip: (page - 1) * limit, take: limit,
+          include: {
+            mechanism: { select: { name: true } },
+            booking: { select: { id: true, slotDate: true } },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        }),
+      ], { isolationLevel: 'RepeatableRead' });
+      return { total, instances };
     },
 
     async getInstanceById({ instanceId }) {
@@ -123,7 +128,7 @@ export const createRewardsRepository = ({ prisma } = {}) => {
     async getVenueMechanisms({ venueId }) {
       return db().rewardMechanism.findMany({
         where: { venueId, deletedAt: null },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       });
     },
 
@@ -151,9 +156,14 @@ export const createRewardsRepository = ({ prisma } = {}) => {
 
     // ── Moderation listing ────────────────────────────────────────────────
 
-    async getModerationInstances({ venueId, status, mechanismId, voucherCode, redeemed, page, limit }) {
+    async getModerationInstances({ venueId, search, sort, direction = 'desc', status, mechanismId, voucherCode, redeemed, page, limit }) {
       const where = {
         mechanism: { venueId },
+        ...(search && { OR: [
+          { user: { name: { contains: search, mode: 'insensitive' } } },
+          // Never match hidden prize labels, even through a result count.
+          { status: 'revealed', outcome: { path: ['label'], string_contains: search, mode: 'insensitive' } },
+        ] }),
         ...(status ? { status } : {}),
         ...(mechanismId ? { mechanismId } : {}),
         ...(voucherCode ? { voucherCode } : {}),
@@ -170,7 +180,11 @@ export const createRewardsRepository = ({ prisma } = {}) => {
             user: { select: { id: true, name: true, phone: true } },
             booking: { select: { id: true, slotDate: true } },
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [
+            sort === 'userName' ? { user: { name: direction } } :
+              sort === 'expiresAt' ? { expiresAt: direction } : { createdAt: 'desc' },
+            { id: 'asc' },
+          ],
           skip,
           take: limit,
         }),

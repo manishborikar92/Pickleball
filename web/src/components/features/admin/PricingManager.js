@@ -16,7 +16,7 @@ const panels = {
 
 export function PricingManager({ venue, coupons, rules, pages }) {
   return (
-    <ManagerSurface title="Pricing Manager" description={venue.name}>
+    <ManagerSurface title="Pricing Manager" sections={{ "pricing-rules": "Dynamic pricing", "pricing-coupons": "Discount codes" }} description={venue.name + " · " + venue.timezone}>
       <div className="space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
         <PricingPanel key={`rules:${venue.id}:${pages.rules}`} kind="rules" initialData={rules} venue={venue} pages={pages} />
         <PricingPanel key={`coupons:${venue.id}:${pages.coupons}`} kind="coupons" initialData={coupons} venue={venue} pages={pages} />

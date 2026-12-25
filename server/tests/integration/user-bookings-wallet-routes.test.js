@@ -48,14 +48,6 @@ test('user routes expose owner-scoped bookings and wallet summaries', async () =
             calls.push(['wallet', walletUserId]);
             return {
               balance: 500,
-              transactions: [{
-                id: 'wallet-1',
-                type: 'credit_issued',
-                amount: 500,
-                balance_after: 500,
-                reason: 'Facility cancellation',
-                created_at: '2026-06-17T04:00:00.000Z',
-              }],
             };
           },
         },
@@ -77,7 +69,7 @@ test('user routes expose owner-scoped bookings and wallet summaries', async () =
     .set('Authorization', 'Bearer test');
 
   assert.equal(wallet.status, 200);
-  assert.equal(wallet.body.data.balance, 500);
+  assert.deepEqual(wallet.body.data, { balance: 500 });
   assert.deepEqual(calls, [
     ['bookings', userId, 'confirmed', 2, 5],
     ['wallet', userId],
@@ -94,7 +86,7 @@ test('user routes reject un-onboarded users on bookings and wallet endpoints', a
         },
         userService: {
           async getMyBookings() { return { data: [], pagination: {} }; },
-          async getMyWallet() { return { balance: 0, transactions: [] }; },
+          async getMyWallet() { return { balance: 0 }; },
         },
       }));
     },
@@ -109,6 +101,11 @@ test('user routes reject un-onboarded users on bookings and wallet endpoints', a
     .get('/api/v1/users/me/wallet')
     .set('Authorization', 'Bearer test');
   assert.equal(wallet.status, 403);
+  for (const path of ['overview', 'wallet/transactions']) {
+    const url = '/api/v1/users/me/' + path;
+    await request(app).get(url).set('Authorization', 'Bearer test').expect(403);
+    await request(createApp()).get(url).expect(401);
+  }
 });
 
 test('booking history applies query defaults and rejects invalid pagination and statuses', async () => {

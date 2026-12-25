@@ -200,7 +200,7 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
     const [rows, total] = await Promise.all([
       db().notification.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         take: limit,
         skip: (page - 1) * limit,
         include: {

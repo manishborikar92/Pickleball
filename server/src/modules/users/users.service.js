@@ -7,14 +7,18 @@ export const createUsersService = ({ repository }) => ({
     return repository.updateProfile({ userId, name });
   },
 
-  async getMyBookings({ userId, status, page = 1, limit = 20 }) {
+  async getMyBookings({ userId, group, status, page = 1, limit = 20 }) {
     return repository.getMyBookings({
       userId,
+      ...(group && { group }),
       status,
       page,
       limit,
     });
   },
+
+  getMyOverview: ({ userId }) => repository.getMyOverview({ userId }),
+  getWalletTransactions: (query) => repository.getWalletTransactions(query),
 
   async getMyWallet({ userId }) {
     return repository.getMyWallet({ userId });

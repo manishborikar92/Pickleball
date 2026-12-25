@@ -30,38 +30,24 @@ function requireSession(session) {
   }
 }
 
-/**
- * The current user's reward instances, optionally filtered by status.
- * @param {{ status?: string }} [query]
- * @returns {Promise<object[]>}
- */
-export async function getMyRewards({ status } = {}) {
-  const session = await verifySession();
-  requireSession(session);
-
-  const tokens = await readTokens();
-  const query = status ? `?${new URLSearchParams({ status })}` : "";
-  const { payload } = await apiRequest(`/api/v1/rewards/instances${query}`, {
-    ...tokens,
+export async function getMyRewards({ status, bookingId, page = 1, limit = 20 } = {}) {
+  requireSession(await verifySession());
+  const params = new URLSearchParams({ page, limit });
+  if (status) params.set("status", status);
+  if (bookingId) params.set("booking_id", bookingId);
+  const { payload } = await apiRequest(`/api/v1/rewards/instances?${params}`, {
+    ...await readTokens(),
     retryOnUnauthorized: true,
   });
-  return normalizeMyRewardsResponse(payload.data);
+  return { rewards: normalizeMyRewardsResponse(payload.data), pagination: payload.meta.pagination };
 }
 
-/**
- * The caller's reward instances for one booking — powers the inline scratch
- * card on the booking-confirmation page. Non-throwing: rewards are an
- * enhancement there, so any failure (including no session) yields [] and the
- * booking page renders unaffected.
- *
- * @param {string} bookingId
- * @returns {Promise<object[]>}
- */
+// Booking confirmation remains available during a reward service failure.
 export async function getRewardsForBooking(bookingId) {
   if (!bookingId) return [];
   try {
-    const rewards = await getMyRewards();
-    return rewards.filter((reward) => reward.bookingId === bookingId);
+    const { rewards } = await getMyRewards({ bookingId, limit: 100 });
+    return rewards;
   } catch {
     return [];
   }

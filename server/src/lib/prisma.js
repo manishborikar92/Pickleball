@@ -1,10 +1,10 @@
 import { PrismaClient } from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 
 import config from '../config/env.js';
 import logger from '../utils/logger.js';
 import { ScratchClient, scratchDatabaseOptions } from './scratch-database.js';
+import { TransactionPg } from './transaction-pg.js';
 
 let prismaInstance;
 
@@ -16,7 +16,7 @@ export const getPrisma = () => {
   if (config.isTest || process.env.NODE_TEST_CONTEXT) {
     const { schema, ...connection } = scratchDatabaseOptions();
     const pool = new pg.Pool({ ...connection, Client: ScratchClient });
-    prismaInstance = new PrismaClient({ adapter: new PrismaPg(pool, { schema, disposeExternalPool: true }) });
+    prismaInstance = new PrismaClient({ adapter: new TransactionPg(pool, { schema, disposeExternalPool: true }) });
     return prismaInstance;
   }
 
@@ -25,7 +25,7 @@ export const getPrisma = () => {
     throw new Error('DATABASE_URL is required to initialize Prisma');
   }
 
-  const adapter = new PrismaPg({
+  const adapter = new TransactionPg({
     connectionString: dbUrl,
   });
 

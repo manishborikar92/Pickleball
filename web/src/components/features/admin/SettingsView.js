@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 
 import { Badge, Card, FormAlert, Switch } from "@/components/shared";
+import { CollectionNav } from "@/components/shared/CollectionNav";
 import { StatusBadge } from "@/components/shared/Table";
 import { updateNotificationSettingsAction } from "@/lib/actions/notificationsAdmin";
 import { formatDateTime } from "@/lib/formatters";
@@ -31,7 +32,7 @@ import { ManagerSurface } from "./ManagerSurface";
  * @param {object|null} props.summary - Per-status dispatch counts.
  * @param {boolean} props.canViewLog - manage_bookings gate for the activity panel.
  */
-export function SettingsView({ venueId, settings, activity = [], summary = null, canViewLog = false }) {
+export function SettingsView({ status, pagination, venueId, settings, activity = [], summary = null, canViewLog = false }) {
   return (
     <ManagerSurface
       title="Settings"
@@ -39,7 +40,7 @@ export function SettingsView({ venueId, settings, activity = [], summary = null,
     >
       <div className="space-y-5 sm:space-y-6 md:h-full md:min-h-0 md:overflow-y-auto">
         <NotificationsCard venueId={venueId} settings={settings} />
-        {canViewLog && <ActivityCard activity={activity} summary={summary} />}
+        {canViewLog && <ActivityCard status={status} pagination={pagination} activity={activity} summary={summary} />}
       </div>
     </ManagerSurface>
   );
@@ -125,7 +126,7 @@ function NotificationsCard({ venueId, settings }) {
 
 /* ── 2. Recent dispatch activity ────────────────── */
 
-function ActivityCard({ activity, summary }) {
+function ActivityCard({ status, pagination, activity, summary }) {
   const counts = summary || {};
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
 
@@ -150,6 +151,8 @@ function ActivityCard({ activity, summary }) {
         </div>
       )}
 
+      <CollectionNav path="/admin/settings" pagination={pagination} value={status}
+        options={{ scheduled: "Scheduled", sending: "Sending", sent: "Sent", failed: "Failed", cancelled: "Cancelled", skipped: "Skipped" }} />
       {activity.length === 0 ? (
         <p className="mt-4 rounded-lg border border-line bg-surface-soft/40 p-4 text-sm font-medium text-muted">
           No notification activity yet. Scheduled booking reminders, review requests and manual wallet-credit notifications appear here.

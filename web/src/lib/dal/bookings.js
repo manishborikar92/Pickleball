@@ -33,7 +33,7 @@ async function readTokens() {
  * @param {{ page?: number, limit?: number, status?: string }} [query]
  * @returns {Promise<{ bookings: object[], pagination: {page: number, limit: number, total: number} }>}
  */
-export async function getUserBookings({ page = 1, limit = 20, status } = {}) {
+export async function getUserBookings({ page = 1, limit = 20, status, group } = {}) {
   const session = await verifySession();
   if (!session) {
     const err = new Error("Authentication required");
@@ -41,7 +41,7 @@ export async function getUserBookings({ page = 1, limit = 20, status } = {}) {
     throw err;
   }
   const tokens = await readTokens();
-  const { payload } = await apiRequest(`/api/v1/users/me/bookings?${bookingApiQuery({ page, limit, status })}`, {
+  const { payload } = await apiRequest(`/api/v1/users/me/bookings?${bookingApiQuery({ page, limit, status, group })}`, {
     ...tokens,
     retryOnUnauthorized: true,
   });

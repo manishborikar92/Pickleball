@@ -17,7 +17,6 @@ See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md)
 ### 1.2 Environment Discrepancies
 - **Local OTP Provider**: Sandbox mode uses the deterministic code `123456` and returns it in the backend send response; test mode uses `OTP_TEST_CODE`. These modes simulate OTP delivery without calling Meta. Live resend delivery requires production WhatsApp provider configuration and an authorized delivery check.
 - **Test database**: Mocked route tests work with the database health probe disabled. PostgreSQL-backed suites require a proven scratch schema within the existing development database, with a restricted login and synthetic rows.
-- **Prisma PostgreSQL adapter:** Integration/browser runs can emit the `pg` concurrent-query deprecation warning for relational includes inside interactive transactions. Current pg 8 regression suites pass; review the adapter behavior before upgrading to pg 9.
 
 ---
 
@@ -26,6 +25,9 @@ See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md)
 Our QA gating requires all tests to pass prior to merging.
 
 ### 2.1 Backend Tests (`server/tests/`)
+
+The Prisma adapter now serializes relation reads and other statements per transaction. `tests/unit/transaction-pg.test.js` and `tests/database/transaction-pg.test.js` cover ordering, independent clients, error handling and rollback. Check for renewed `pg` concurrency warnings when upgrading the adapter.
+
 - **Framework**: Built using the native Node.js test runner (`node --test`), keeping testing free of third-party package dependencies like Jest.
 - **Coverage**: Route and unit tests, PostgreSQL migration and concurrency tests, and payment, wallet and notification regression cases.
 - **Execution Command**:

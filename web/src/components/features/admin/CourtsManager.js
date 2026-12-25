@@ -44,6 +44,14 @@ export function CourtsManager({ venueId, courts }) {
   return (
     <ManagerSurface title="Courts" description="Manage court details and operational status.">
       <div className="min-w-0 space-y-4 md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-2">
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {Object.entries(statusLabels).map(([key, label]) => (
+            <div key={key} className="flex items-center justify-between rounded-lg border border-line bg-surface p-4">
+              <dt className="text-sm text-muted">{label} courts</dt>
+              <dd className="text-xl font-bold">{rows.filter(row => row.status === key).length}</dd>
+            </div>
+          ))}
+        </dl>
         <FormAlert type="success" message={success} />
         {editor && <CourtEditor key={`${editor.id}:${editor.updatedAt}`} court={editor} venueId={venueId}
           onClose={closeEditor} onReload={(current) => {

@@ -30,10 +30,20 @@ export const createUsersController = ({ userService }) => ({
   myBookings: asyncHandler(async (req, res) => {
     const result = await userService.getMyBookings({
       userId: req.auth.subject,
+      ...(req.validated.query.group && { group: req.validated.query.group }),
       status: req.validated.query.status,
       page: req.validated.query.page,
       limit: req.validated.query.limit,
     });
+    res.json(ApiResponse.paginated(result.data, result.pagination));
+  }),
+
+  myOverview: asyncHandler(async (req, res) => {
+    res.json(ApiResponse.success(await userService.getMyOverview({ userId: req.auth.subject })));
+  }),
+
+  walletTransactions: asyncHandler(async (req, res) => {
+    const result = await userService.getWalletTransactions({ ...req.validated.query, userId: req.auth.subject });
     res.json(ApiResponse.paginated(result.data, result.pagination));
   }),
 

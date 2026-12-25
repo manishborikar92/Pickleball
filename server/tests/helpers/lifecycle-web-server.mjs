@@ -26,7 +26,6 @@ let managementCustomer;
 const customerAuthFixtures = new Map();
 let bookingHistory;
 let nextHistoryRead;
-let malformedPendingRewards = false;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
@@ -104,9 +103,11 @@ const fixture = await createAdminLifecycleFixture({
     });
     router.post('/__test/booking-history', async (req, res) => {
       otpLimiter.resetKey(req.ip);
-      if (bookingHistory) await bookingHistory.cleanUp();
+      if (bookingHistory) {
+        await prisma.walletTransaction.deleteMany({ where: { userId: bookingHistory.customer.user.id } });
+        await bookingHistory.cleanUp();
+      }
       nextHistoryRead = null;
-      malformedPendingRewards = false;
       bookingHistory = await createBookingHistoryFixture(fixture.app);
       res.json({
         phone: bookingHistory.customer.user.phone.slice(3),
@@ -116,6 +117,17 @@ const fixture = await createAdminLifecycleFixture({
         rewardId: bookingHistory.rewardBooking.id,
         reviewedId: bookingHistory.reviewedBooking.id,
       });
+    });
+    router.post('/__test/booking-history/ledger', async (_req, res) => {
+      const userId = bookingHistory.customer.user.id;
+      await prisma.$transaction([
+        prisma.walletTransaction.createMany({ data: Array.from({ length: 55 }, (_, index) => ({
+          userId, amount: 1, balanceAfter: index + 1, type: 'credit_issued',
+          reason: 'Booking credit ' + (index + 1), createdAt: new Date(Date.now() - (55 - index) * 60000),
+        })) }),
+        prisma.user.update({ where: { id: userId }, data: { walletCredits: 55 } }),
+      ]);
+      res.sendStatus(204);
     });
     router.post('/__test/booking-history/next-read/:mode', (req, res) => {
       const { mode } = req.params;
@@ -132,20 +144,13 @@ const fixture = await createAdminLifecycleFixture({
       if (mode === 'delay') await new Promise((resolve) => setTimeout(resolve, 1500));
       next();
     });
-    router.post('/__test/booking-history/malformed-pending-rewards', (_req, res) => {
-      malformedPendingRewards = true;
-      res.sendStatus(204);
-    });
-    router.get('/rewards/instances', (req, res, next) => {
-      if (!malformedPendingRewards || req.query.status !== 'pending') return next();
-      malformedPendingRewards = false;
-      res.json({ success: true, data: [null] });
-    });
     router.delete('/__test/booking-history', async (req, res) => {
       nextHistoryRead = null;
-      malformedPendingRewards = false;
       otpLimiter.resetKey(req.ip);
-      if (bookingHistory) await bookingHistory.cleanUp();
+      if (bookingHistory) {
+        await prisma.walletTransaction.deleteMany({ where: { userId: bookingHistory.customer.user.id } });
+        await bookingHistory.cleanUp();
+      }
       bookingHistory = null;
       res.sendStatus(204);
     });
@@ -235,6 +240,18 @@ const fixture = await createAdminLifecycleFixture({
       return res.sendStatus(204);
     });
     if (auditRoot) {
+      let responsive;
+      router.post('/__test/responsive-admin', async (req, res) => {
+        loginLimiter.resetKey(req.ip);
+        responsive = await createAdminOperationsFixture({ app: fixture.app, primaryVenue: true });
+        const { email, password } = await responsive.person('super_admin');
+        res.json({ email, password });
+      });
+      router.delete('/__test/responsive-admin', async (_req, res) => {
+        await responsive?.cleanUp();
+        responsive = null;
+        res.sendStatus(204);
+      });
       const roles = ['manager', 'staff'];
       const auditEmails = Object.fromEntries(roles.map((role) => [role, email(`desktop-audit-${role}`)]));
       router.get('/__test/admin-audit', (_req, res) => res.json({

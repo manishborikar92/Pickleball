@@ -1,5 +1,6 @@
 "use client";
 
+import { CollectionNav } from "@/components/shared/CollectionNav";
 import { Gift, PartyPopper } from "lucide-react";
 
 import { Badge, Card, EmptyState, SectionHeader } from "@/components/shared";
@@ -16,19 +17,21 @@ import { RewardReveal } from "./RewardReveal";
  * @param {Object} props
  * @param {object[]} props.rewards - Normalized reward instances (newest first).
  */
-export function RewardsView({ rewards = [] }) {
+export function RewardsView({ rewards = [], pagination, status }) {
   const pending = rewards.filter((reward) => reward.status === "pending");
   const past = rewards.filter((reward) => reward.status !== "pending");
 
   return (
-    <div className="space-y-8 sm:space-y-10 flex flex-col md:h-full md:min-h-0 md:overflow-y-auto">
+    <div className="space-y-8 sm:space-y-10 flex flex-col">
       <div className="shrink-0">
         <SectionHeader align="left" title="My Rewards">
-          Every confirmed booking earns a scratch card. Reveal it before it expires to win venue offers.
+          Reveal scratch cards before they expire and check your vouchers.
         </SectionHeader>
       </div>
 
-      <section aria-labelledby="pending-rewards-heading" className="space-y-4">
+      <CollectionNav path="/dashboard/rewards" pagination={pagination} value={status}
+        options={{ pending: "Waiting", revealed: "Revealed", expired: "Expired" }} />
+      {(!status || status === "pending") && <section aria-labelledby="pending-rewards-heading" className="space-y-4">
         <h2 id="pending-rewards-heading" className="text-xl font-black sm:text-2xl">
           Ready to Scratch
         </h2>
@@ -41,14 +44,14 @@ export function RewardsView({ rewards = [] }) {
         ) : (
           <Card className="p-5 sm:p-6">
             <EmptyState
-              title="No rewards waiting"
-              description="Book and play a session — a scratch card lands here as soon as your booking is confirmed."
+              title="No waiting rewards on this page"
+              description="Eligible bookings earn rewards when confirmed."
             />
           </Card>
         )}
-      </section>
+      </section>}
 
-      <section aria-labelledby="past-rewards-heading" className="space-y-4">
+      {status !== "pending" && <section aria-labelledby="past-rewards-heading" className="space-y-4">
         <h2 id="past-rewards-heading" className="text-xl font-black sm:text-2xl">
           Past
         </h2>
@@ -61,12 +64,12 @@ export function RewardsView({ rewards = [] }) {
         ) : (
           <Card className="p-5 sm:p-6">
             <EmptyState
-              title="Nothing here yet"
+              title="No past rewards on this page"
               description="Rewards you've revealed (or let expire) will show up here."
             />
           </Card>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -477,17 +477,19 @@ Admin auth (`/admin/login`, activation, reset) uses an entirely separate `useAdm
 
 ## 3. User Account
 
+Both dashboards inherit the site palette. The shared navigation stays expanded on desktop with a continuous divider through the header and opens as a modal drawer on smaller screens. Administrative destinations reflect venue permissions and launch configuration. The customer overview links to upcoming and recent reservations, wallet credit and pending rewards. Customers can resume an active hold when their saved checkout matches the server record.
+
 ### 3.1 My Bookings
 
-Lists bookings for the authenticated customer in descending reservation date and time order with the existing status filter (`confirmed`, `walk_in`, `completed`, `cancelled`). The responsive table and mobile cards use server-backed pagination with 5 rows by default, page-size options of 5, 10, 20 and 50 (valid API limits are also supported in direct URLs), and the server-provided matching total. Changing or clearing the status filter or changing page size returns to page 1. The URL preserves the selected page, limit and status across navigation, refresh, sign-in and onboarding. Out-of-range pages return to the last available page (page 1 when no bookings match). Separate Upcoming, Past and Cancelled grouping is deferred.
+Lists bookings for the authenticated customer in descending reservation date and time order with the existing status filter (`confirmed`, `walk_in`, `completed`, `cancelled`). The responsive table and mobile cards use server-backed pagination with 5 rows by default, page-size options of 5, 10, 20 and 50 (valid API limits are also supported in direct URLs), and the server-provided matching total. Changing or clearing the status filter or changing page size returns to page 1. The URL preserves the selected page, limit and status across navigation, refresh, sign-in and onboarding. Out-of-range pages return to the last available page (page 1 when no bookings match). All is the default. Upcoming shows confirmed and walk-in sessions that have yet to end, earliest first. Past includes completed sessions and elapsed confirmed and walk-in bookings. The venue time zone determines the cutoff. Cancelled shows cancellations only. Switching groups resets status and page, and the URL retains the group.
 
-Each booking card shows: court name, date/time, status badge, total paid, and a "Rate Session" button for completed bookings without a review. Other bookings offer a "View" button.
+Each booking card shows: court name, date/time, status badge, booking amount, and a "Rate Session" button for completed bookings without a review. Other bookings offer a "View" button.
 
 If the booking has an associated pending reward instance, an accent badge ("🎁 Scratch Card waiting!") appears on the booking card and tapping it navigates to My Rewards, where the scratch card can be revealed.
 
 ### 3.2 Wallet & Credits
 
-Shows current `wallet_credits` balance and a list of `wallet_transactions` (credits issued, credits redeemed) with dates and reasons.
+Shows the balance separately from paginated transactions. Customers can filter credits issued or redeemed and see the date, reason, signed amount and resulting balance.
 
 ### 3.3 Profile
 
@@ -501,7 +503,7 @@ The verified sign-in phone number is displayed as read-only account context. Pho
 
 ### 3.4 My Rewards
 
-Lists all reward instances for the user, grouped by: **Pending** (unrevealed, not expired) and **Past** (revealed or expired).
+Customers can filter paginated rewards by All, Waiting, Revealed or Expired. Each page groups cards under **Ready to Scratch** and **Past**.
 
 **Pending card (scratch card):** Shows a scratch card graphic with an unscratched surface, the booking it was earned from, and an expiry countdown ("Expires in 5 days"). Tapping opens the reward overlay.
 
@@ -652,7 +654,7 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Admin Account Management** | Built | Venue directory at `/admin/users` with invitations/resend, link revocation, withdrawal/reinvitation, name/email/role editing, suspension/reactivation, unlocking and forced reset. Consequential actions require confirmation. |
 | **Settings** | Built for notifications | Notification toggles and dispatch logs. Operator-editable venue configuration (rollover, advance window, tax rate, contact info) is deferred. |
 | **Reviews moderation UI** | Deferred | Existing authorized moderation APIs remain available. Dynamic public reviews and a dedicated management screen are future work. |
-| **Reward Engine** | **Deferred** | Create/edit/activate reward mechanisms; edit prize pool config; view instances — activate when reward engine is enabled |
+| **Reward Engine** | **Built** | Manage mechanisms and prizes, search and filter issued instances, check expiry and redeem vouchers with the required venue permission |
 
 Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The bookings screen loads live slots for the chosen operation and confirms the recorded quote or block. On a contention error it refreshes the slot options and retains applicable form input.
 

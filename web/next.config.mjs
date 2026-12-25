@@ -32,6 +32,8 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Keep next dev from writing managed instructions into the source tree.
+  agentRules: false,
   poweredByHeader: false,
   cacheComponents: true,
   // Preserve the existing Cache Components prefetch behavior through this upgrade.
@@ -39,6 +41,8 @@ const nextConfig = {
   turbopack: { root: webRoot },
   outputFileTracingRoot: webRoot,
   experimental: {
+    agentUpgrade: false,
+    agentFeedback: false,
     // Subresource Integrity for build-output scripts — defense-in-depth for the
     // public, statically-served pages that cannot carry a per-request nonce.
     sri: { algorithm: "sha256" },

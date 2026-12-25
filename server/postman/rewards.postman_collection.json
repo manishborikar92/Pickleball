@@ -20,6 +20,28 @@
             "v1",
             "rewards",
             "instances"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1",
+              "disabled": true
+            },
+            {
+              "key": "limit",
+              "value": "20",
+              "disabled": true
+            },
+            {
+              "key": "booking_id",
+              "value": "{{bookingId}}",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "pending",
+              "disabled": true
+            }
           ]
         },
         "auth": {
@@ -40,7 +62,7 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/instances/moderation",
+          "raw": "{{baseUrl}}/api/v1/rewards/instances/moderation?venue_id={{venueId}}",
           "host": [
             "{{baseUrl}}"
           ],
@@ -50,6 +72,42 @@
             "rewards",
             "instances",
             "moderation"
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "Coffee",
+              "disabled": true
+            },
+            {
+              "key": "sort",
+              "value": "expiresAt",
+              "disabled": true
+            },
+            {
+              "key": "direction",
+              "value": "asc",
+              "disabled": true
+            },
+            {
+              "key": "venue_id",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "status",
+              "value": "revealed",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1",
+              "disabled": true
+            },
+            {
+              "key": "limit",
+              "value": "20",
+              "disabled": true
+            }
           ]
         },
         "auth": {

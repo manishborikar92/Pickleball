@@ -44,6 +44,7 @@ export const serializeBookingSummary = (booking) => {
     status: booking.status,
     total_amount: money(booking.totalAmount),
     has_review: Boolean(booking.review),
+    pending_reward_id: booking.rewardInstances?.[0]?.id ?? null,
   };
 };
 
@@ -55,6 +56,58 @@ export const serializeWalletTransaction = (transaction) => ({
   reason: transaction.reason,
   created_at: transaction.createdAt.toISOString(),
 });
+
+const summaryInclude = () => ({
+  rewardInstances: {
+    where: { status: 'pending', expiresAt: { gt: new Date() } }, take: 1,
+    orderBy: { id: 'asc' }, select: { id: true },
+  },
+  venue: {
+    select: { id: true, name: true, slug: true },
+  },
+  slots: {
+    orderBy: [
+      { slotDate: 'asc' },
+      { slotStartTime: 'asc' },
+    ],
+    include: {
+      court: {
+        select: { id: true, name: true },
+      },
+    },
+  },
+  review: {
+    select: { id: true },
+  },
+});
+
+// Restrict before pagination. PostgreSQL resolves local wall time at each venue,
+// including sessions ending on the next local date.
+async function groupedBookings(db, { userId, group, status, page, limit }) {
+  const upcoming = group === 'upcoming';
+  const predicate = upcoming
+    ? Prisma.sql`status IN ('confirmed','walk_in') AND ends_at > CURRENT_TIMESTAMP`
+    : Prisma.sql`(status = 'completed' OR (status IN ('confirmed','walk_in') AND ends_at <= CURRENT_TIMESTAMP))`;
+  const order = upcoming ? Prisma.sql`starts_at ASC, id ASC` : Prisma.sql`starts_at DESC, id ASC`;
+  const [result] = await db.$queryRaw`
+    WITH sessions AS (
+      SELECT b.id, b.status,
+        (b.slot_date + b.session_start_time) AT TIME ZONE v.timezone AS starts_at,
+        (b.slot_date + (b.session_end_time <= b.session_start_time)::int + b.session_end_time)
+          AT TIME ZONE v.timezone AS ends_at
+      FROM bookings b JOIN venues v ON v.id = b.venue_id
+      WHERE b.user_id = ${userId}::uuid AND b.booking_type <> 'admin_block'
+        ${status ? Prisma.sql`AND b.status::text = ${status}` : Prisma.empty}
+    ), filtered AS (SELECT * FROM sessions WHERE ${predicate})
+    SELECT count(*)::int AS total, ARRAY(
+      SELECT id FROM filtered ORDER BY ${order} LIMIT ${limit} OFFSET ${(page - 1) * limit}
+    ) AS ids FROM filtered`;
+  const rows = result.ids.length ? await db.booking.findMany({
+    where: { userId, id: { in: result.ids } }, include: summaryInclude(),
+  }) : [];
+  const byId = new Map(rows.map(row => [row.id, serializeBookingSummary(row)]));
+  return { data: result.ids.map(id => byId.get(id)).filter(Boolean), pagination: { page, limit, total: result.total } };
+}
 
 export const createUsersRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
@@ -108,88 +161,82 @@ export const createUsersRepository = ({ prisma } = {}) => {
       return updateUserName({ userId, name });
     },
 
-    async getMyBookings({ userId, status, page = 1, limit = 20 }) {
+    async getMyOverview({ userId }) {
+      const [upcoming, completed, pending, wallet, recent, holds] = await Promise.all([
+        this.getMyBookings({ userId, group: 'upcoming', limit: 4 }),
+        db().booking.count({ where: { userId, bookingType: { not: 'admin_block' }, status: 'completed' } }),
+        db().rewardInstance.count({ where: { userId, status: 'pending', expiresAt: { gt: new Date() } } }),
+        this.getMyWallet({ userId }),
+        db().booking.findMany({ where: { userId, bookingType: { not: 'admin_block' } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 4, include: summaryInclude() }),
+        db().booking.findMany({
+          where: { userId, status: 'pending_payment', bookingType: 'online', expiresAt: { gt: new Date() } },
+          orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }], take: 2,
+          select: { id: true, expiresAt: true, venue: { select: { id: true, slug: true, name: true } } },
+        }),
+      ]);
+      return {
+        active_holds: holds.map(row => ({ id: row.id, expires_at: row.expiresAt, venue: row.venue })),
+        upcoming_count: upcoming.pagination.total, completed_count: completed,
+        pending_reward_count: pending, wallet_balance: wallet.balance,
+        upcoming_bookings: upcoming.data, recent_bookings: recent.map(serializeBookingSummary),
+      };
+    },
+
+    async getMyBookings({ userId, group, status, page = 1, limit = 20 }) {
+      if (group === 'upcoming' || group === 'past') {
+        // A cancellation between selecting the page and reading its details
+        // must not turn an upcoming row into a cancelled booking.
+        return db().$transaction(
+          tx => groupedBookings(tx, { userId, group, status, page, limit }),
+          { isolationLevel: 'RepeatableRead' },
+        );
+      }
+      if (group === 'cancelled') {
+        if (status && status !== 'cancelled') return { data: [], pagination: { page, limit, total: 0 } };
+        status = 'cancelled';
+      }
       const where = {
         userId,
         bookingType: { not: 'admin_block' },
         ...(status ? { status } : {}),
       };
-      // These independent read queries deliberately avoid an interactive
-      // transaction: Prisma's PostgreSQL adapter executes relational includes
-      // internally, and wrapping them in one shared client causes pg's
-      // concurrent-query deprecation warning. The previous transaction used
-      // PostgreSQL's default READ COMMITTED isolation, so it did not provide a
-      // shared pagination snapshot in the first place.
-      let total = await db().booking.count({ where });
-      if (page > Math.ceil(total / limit)) return { data: [], pagination: { page, limit, total } };
+      // Keep the total, page and included relations on one snapshot.
+      return db().$transaction(async tx => {
+        const total = await tx.booking.count({ where });
+        const pagination = { page, limit, total };
+        if (page > Math.ceil(total / limit)) return { data: [], pagination };
 
-      const skip = (page - 1) * limit;
-      const rows = await db().booking.findMany({
-        where,
-        orderBy: [
-          { slotDate: 'desc' },
-          { sessionStartTime: 'desc' },
-          { id: 'asc' },
-        ],
-        skip,
-        take: limit,
-        include: {
-          venue: {
-            select: { id: true, name: true, slug: true },
-          },
-          slots: {
-            orderBy: [
-              { slotDate: 'asc' },
-              { slotStartTime: 'asc' },
-            ],
-            include: {
-              court: {
-                select: { id: true, name: true },
-              },
-            },
-          },
-          review: {
-            select: { id: true },
-          },
-        },
-      });
-
-      // A status transition can change the collection between the count and read.
-      // A short final page identifies its total at the time of the row query.
-      // Recount when a later page vanishes or the original count underestimates
-      // a full page, so the metadata remains consistent with the returned rows.
-      if (rows.length < limit && (rows.length > 0 || page === 1)) {
-        total = skip + rows.length;
-      } else if (rows.length === 0 || skip + rows.length > total) {
-        total = await db().booking.count({ where });
-        if (rows.length > 0) total = Math.max(total, skip + rows.length);
-      }
-      return {
-        data: rows.map(serializeBookingSummary),
-        pagination: { page, limit, total },
-      };
+        const rows = await tx.booking.findMany({
+          where,
+          orderBy: [
+            { slotDate: 'desc' },
+            { sessionStartTime: 'desc' },
+            { id: 'asc' },
+          ],
+          skip: (page - 1) * limit,
+          take: limit,
+          include: summaryInclude(),
+        });
+        return { data: rows.map(serializeBookingSummary), pagination };
+      }, { isolationLevel: 'RepeatableRead' });
     },
 
     async getMyWallet({ userId }) {
-      const user = await db().user.findUnique({
-        where: { id: userId },
-        select: {
-          walletCredits: true,
-          walletTransactions: {
-            orderBy: { createdAt: 'desc' },
-            take: 50,
-          },
-        },
-      });
+      const user = await db().user.findUnique({ where: { id: userId }, select: { walletCredits: true } });
+      if (!user) throw new NotFoundError('User not found');
+      return { balance: money(user.walletCredits) };
+    },
 
-      if (!user) {
-        throw new NotFoundError('User not found');
-      }
-
-      return {
-        balance: money(user.walletCredits),
-        transactions: user.walletTransactions.map(serializeWalletTransaction),
-      };
+    async getWalletTransactions({ userId, page, limit, type }) {
+      const where = { userId, ...(type && { type }) };
+      const [total, rows] = await db().$transaction([
+        db().walletTransaction.count({ where }),
+        db().walletTransaction.findMany({
+          where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit,
+        }),
+      ], { isolationLevel: 'RepeatableRead' });
+      return { data: rows.map(serializeWalletTransaction), pagination: { page, limit, total } };
     },
   };
 };

@@ -1,15 +1,16 @@
 import { Suspense } from "react";
 import { DashboardOverview } from "@/components/features/dashboard";
-import { getUserBookings } from "@/lib/dal/bookings";
-import { getWallet } from "@/lib/dal/wallet";
+import { readAccount } from "@/lib/dal/account";
+import { requireRouteAccess } from "@/lib/dal/session";
 
 export const metadata = {
   title: "Dashboard",
 };
 
 async function DashboardContent() {
-  const [{ bookings }, wallet] = await Promise.all([getUserBookings(), getWallet()]);
-  return <DashboardOverview bookings={bookings} wallet={wallet} />;
+  const session = await requireRouteAccess("/dashboard/overview");
+  const { data } = await readAccount("overview");
+  return <DashboardOverview overview={data} name={session.user.name} />;
 }
 
 function DashboardSkeleton() {

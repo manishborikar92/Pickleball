@@ -4,7 +4,7 @@ import { authenticate } from '../../middleware/authenticate.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { requireOnboarding } from '../../middleware/require-onboarding.middleware.js';
 import { createUsersController } from './users.controller.js';
-import { myBookingsQuerySchema, onboardingSchema, profileUpdateSchema } from './users.validators.js';
+import { walletQuerySchema, myBookingsQuerySchema, onboardingSchema, profileUpdateSchema } from './users.validators.js';
 
 export const createUsersRouter = ({
   userService,
@@ -23,6 +23,8 @@ export const createUsersRouter = ({
   router.get('/me', requireProfile, controller.currentUser);
   router.patch('/me', requireAuth, onboardingMiddleware, validate(profileUpdateSchema), controller.updateProfile);
   router.get('/me/bookings', requireAuth, onboardingMiddleware, validate(myBookingsQuerySchema, 'query'), controller.myBookings);
+  router.get('/me/overview', requireAuth, onboardingMiddleware, controller.myOverview);
+  router.get('/me/wallet/transactions', requireAuth, onboardingMiddleware, validate(walletQuerySchema, 'query'), controller.walletTransactions);
   router.get('/me/wallet', requireAuth, onboardingMiddleware, controller.myWallet);
 
   return router;

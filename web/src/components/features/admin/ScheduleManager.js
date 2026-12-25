@@ -36,13 +36,13 @@ export function ScheduleManager({ calendar, exceptions, pagination, query, filte
   const allDates = new URLSearchParams({ history: "1", ...(query.court_id && { court_id: query.court_id }), ...(query.limit && { limit: query.limit }) });
 
   return (
-    <ManagerSurface title="Schedule Manager" description={`Venue time ${calendar.timezone} · Booking rollover ${calendar.rollover_time}`}>
+    <ManagerSurface title="Schedule Manager" sections={{ hours: "Weekly schedule", exceptions: "Date exceptions" }} description={`Venue time ${calendar.timezone} · Booking rollover ${calendar.rollover_time}`}>
       <div className="min-w-0 space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
         <FormAlert type="success" message={success} />
         {editor && <CalendarEditor key={`${editor.kind}:${editor.row?.id || "new"}`} {...{ editor, calendar, onSaved }} onClose={closeEditor} />}
         <Card className="grid gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold">Operating hours</h2>
+            <h2 id="hours" className="text-lg font-bold">Operating hours</h2>
             <Button onClick={(event) => openEditor(event, "hours")} type="button">Add operating hours</Button>
           </div>
           {calendar.overlapping_schedule_ids.length > 0 && (
@@ -65,7 +65,7 @@ export function ScheduleManager({ calendar, exceptions, pagination, query, filte
         </Card>
         <Card className="grid gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold">Daily exceptions</h2>
+            <h2 id="exceptions" className="text-lg font-bold">Daily exceptions</h2>
             <Button onClick={(event) => openEditor(event, "exception")} type="button">Add exception</Button>
           </div>
           <form method="get" aria-label="Daily exception filters" className="flex flex-wrap items-end gap-3">

@@ -58,7 +58,7 @@ test('GET /rewards/instances returns the caller\'s instances with a success enve
   const rewardsService = {
     async getUserInstances(args) {
       calls.push(args);
-      return [{ id: instanceId, status: 'pending', mechanism_type: 'scratch_card' }];
+      return { data: [{ id: instanceId, status: 'pending', mechanism_type: 'scratch_card' }], pagination: { page: 1, limit: 20, total: 1 } };
     },
   };
   const { factory } = createPermissionRecorder();
@@ -69,7 +69,8 @@ test('GET /rewards/instances returns the caller\'s instances with a success enve
   assert.equal(response.status, 200);
   assert.equal(response.body.success, true);
   assert.equal(response.body.data.length, 1);
-  assert.deepEqual(calls, [{ userId, status: 'pending' }]);
+  assert.deepEqual(calls, [{ userId, status: 'pending', page: 1, limit: 20 }]);
+  assert.equal(response.body.meta.pagination.total, 1);
 });
 
 test('GET /rewards/instances rejects an invalid status filter with 400', async () => {

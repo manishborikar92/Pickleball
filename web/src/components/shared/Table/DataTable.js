@@ -136,6 +136,7 @@ export function DataTable({
                     return (
                       <th
                         key={col.key}
+                        aria-sort={isSorted ? (sortOrder === "asc" ? "ascending" : "descending") : undefined}
                         className={cn("px-6 py-4 font-extrabold", col.className)}
                       >
                         {canSort ? (

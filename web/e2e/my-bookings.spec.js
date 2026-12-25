@@ -102,11 +102,10 @@ test("customer booking history uses API pagination, status filters and recoverab
     await expectPagination(page, 1, 5, 24, 1, 5);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    expect((await request.post(`${fixtureApi}/malformed-pending-rewards`)).ok()).toBe(true);
     await page.goto("/dashboard/bookings?page=5&status=completed");
     await expectPagination(page, 21, 24, 24, 5, 5);
     await expectVisibleBooking(page, fixture.rewardId);
-    await expect(page.getByRole("link", { name: /Scratch card waiting/i })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Scratch card waiting/i })).toBeVisible();
     await page.reload();
     await expectPagination(page, 21, 24, 24, 5, 5);
     await expect(page.getByRole("link", { name: /Scratch card waiting/i })).toBeVisible();

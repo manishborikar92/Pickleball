@@ -16,6 +16,7 @@ import { OperationsField, OperationsPagination } from "./OperationsFields";
 const columns = [
   { key: "player_name", label: "Booking", render: (name, row) => (
     <div><p className="font-bold text-foreground [overflow-wrap:anywhere]">{name || (row.booking_type === "admin_block" ? "Court block" : "Player")}</p>
+      <span className="text-xs font-mono text-muted" title={row.id}>#{row.id.slice(0, 8)}</span>
       {row.notes && <p className="max-w-52 [overflow-wrap:anywhere]">{row.notes}</p>}</div>
   ) },
   { key: "courts", label: "Courts", render: (courts) => courts.map(({ name }) => name).join(", ") },
@@ -38,13 +39,13 @@ const renderBooking = (row, actionColumns) => (
   </dl>
 );
 
-export function BookingsManager({ venue, today, rows, pagination, query, canWalkIn, canManage, canCancel, filterError }) {
+export function BookingsManager({ showActions, venue, today, rows, pagination, query, canWalkIn, canManage, canCancel, filterError }) {
   const tabs = [
     { id: "actions", label: "Booking actions" },
     ...(canManage ? [{ id: "list", label: "Booking list" }] : []),
   ];
   const defaultTab = canManage ? "list" : "actions";
-  const [activeTab, setActiveTab] = useState(defaultTab);
+  const [activeTab, setActiveTab] = useState(showActions ? "actions" : defaultTab);
   const [formVersions, setFormVersions] = useState({ walk_in: 0, admin_block: 0 });
   const [success, setSuccess] = useState("");
   const [operation, setOperation] = useState(null);
@@ -52,7 +53,7 @@ export function BookingsManager({ venue, today, rows, pagination, query, canWalk
   const closeOperation = useCallback(() => setOperation(null), []);
   const id = useId();
   const tabButtons = useRef({});
-  const currentTab = useRef(defaultTab);
+  const currentTab = useRef(showActions ? "actions" : defaultTab);
   const content = useRef(null);
   const actionColumns = [...columns, {
     key: "action", label: "Actions", render: (_, row) => {

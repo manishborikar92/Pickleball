@@ -23,7 +23,7 @@ async function BookingsContent({ session, searchParams }) {
     ? "Choose an end date on or after the start date."
     : "";
   const payload = canManage && !filterError && await adminVenueRequest(venue.id, "manage_bookings", `/bookings?${new URLSearchParams(query)}`);
-  return <BookingsManager {...{ venue, query, canManage, canCancel, canWalkIn, filterError }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
+  return <BookingsManager showActions={params.view === "actions"} {...{ venue, query, canManage, canCancel, canWalkIn, filterError }} today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
 }
 
 export default async function AdminBookingsPage({ searchParams }) {
