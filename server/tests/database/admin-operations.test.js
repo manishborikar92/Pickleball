@@ -43,13 +43,13 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     await auth(http.get(`${base}/schedules`), staff).expect(403);
     await auth(http.post(`${base}/schedules`), staff).send({ ...layout, court_id: court.id }).expect(403);
     await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: foreignCourt.id }).expect(400);
-    await auth(http.patch(`${base}/schedules/${foreignSchedule.id}`), manager).send({ slot_duration_mins: 30 }).expect(404);
+    await auth(http.patch(`${base}/schedules/${foreignSchedule.id}`), manager).send({ expected_updated_at: foreignSchedule.updatedAt, slot_duration_mins: 30 }).expect(404);
     await auth(http.get(`${api}/admin/venues/${other.venue.id}/schedules`), manager).expect(403);
     await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: court.id, admin: true }).expect(400);
     const created = await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: court.id }).expect(201);
     const id = created.body.data.id;
     await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: court.id }).expect(409);
-    await auth(http.patch(`${base}/schedules/${id}`), manager).send({ close_time: '23:00' }).expect(200);
+    await auth(http.patch(`${base}/schedules/${id}`), manager).send({ expected_updated_at: created.body.data.updated_at, close_time: '23:00' }).expect(200);
     const list = await auth(http.get(`${base}/schedules`), manager).expect(200);
     assert.equal(list.body.data.schedules.find((row) => row.id === id).close_time, '23:00');
 
@@ -64,15 +64,18 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     const before = slotsAt(await available(dates.tomorrow).expect(200), court.id);
     assert.equal(before.find((slot) => slot.start_time === '11:00').status, 'blocked');
     assert.equal(before.find((slot) => slot.start_time === '12:00').status, 'blocked');
-    await auth(http.patch(`${base}/exceptions/${exceptionId}`), manager).send({
+    const changed = await auth(http.patch(`${base}/exceptions/${exceptionId}`), manager).send({
+      expected_updated_at: duplicate.find(result => result.status === 201).body.data.updated_at,
       exception_type: 'modified_hours', open_time: '10:00', close_time: '14:00',
     }).expect(200);
     const after = slotsAt(await available(dates.tomorrow).expect(200), court.id);
     assert.equal(after[0].start_time, '10:00');
     const exceptions = await auth(http.get(`${base}/exceptions`), manager).query({ from: dates.tomorrow, limit: 1 }).expect(200);
     assert.equal(exceptions.body.meta.pagination.total, 1);
-    await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).expect(204);
-    await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).expect(404);
+    const previous = duplicate.find(result => result.status === 201).body.data.updated_at;
+    await auth(http.delete(base + "/exceptions/" + exceptionId), manager).query({ expected_updated_at: previous }).expect(409);
+    await auth(http.delete(base + "/exceptions/" + exceptionId), manager).query({ expected_updated_at: changed.body.data.updated_at }).expect(204);
+    await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).query({ expected_updated_at: changed.body.data.updated_at }).expect(404);
     assert.equal(slotsAt(await available(dates.tomorrow).expect(200), court.id)[0].start_time, '00:00');
   });
 
@@ -108,7 +111,10 @@ test('admin calendar and reservations enforce venue permissions and commit opera
       await list({ page: 0 }).expect(400);
       await list({ limit: 101 }).expect(400);
     } finally {
-      for (const id of created) await auth(http.delete(`${base}/exceptions/${id}`), manager).expect(204);
+      for (const id of created) {
+        const row = await prisma.scheduleException.findUniqueOrThrow({ where: { id } });
+        await auth(http.delete(`${base}/exceptions/${id}`), manager).query({ expected_updated_at: row.updatedAt.toISOString() }).expect(204);
+      }
     }
   });
 

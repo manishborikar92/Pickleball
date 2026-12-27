@@ -11,15 +11,23 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/notifications/settings",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/notification-settings",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "notifications",
-            "settings"
+            "admin",
+            "venues",
+            ":venueId",
+            "notification-settings"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
           ]
         },
         "auth": {
@@ -46,20 +54,28 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/notifications/settings",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/notification-settings",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "notifications",
-            "settings"
+            "admin",
+            "venues",
+            ":venueId",
+            "notification-settings"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
           ]
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"venue_id\": \"\",\n  \"reminders_enabled\": true,\n  \"review_requests_enabled\": false\n}",
+          "raw": "{\n  \"reminders_enabled\": true,\n  \"review_requests_enabled\": false\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -84,15 +100,35 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/notifications/log",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/notifications",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "notifications",
-            "log"
+            "admin",
+            "venues",
+            ":venueId",
+            "notifications"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "status",
+              "value": "failed",
+              "disabled": true
+            },
+            {
+              "key": "type",
+              "value": "review_request",
+              "disabled": true
+            }
           ]
         },
         "auth": {

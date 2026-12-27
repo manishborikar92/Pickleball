@@ -52,7 +52,7 @@ const checkHours = (value, context) => {
   }
 };
 export const createHoursSchema = z.strictObject({ ...hoursFields, court_id: venueIdSchema }).superRefine(checkHours);
-export const updateHoursSchema = z.strictObject(hoursFields).partial().superRefine(checkHours);
+export const updateHoursSchema = z.strictObject(hoursFields).partial().extend({ expected_updated_at: z.iso.datetime({ precision: 3 }) }).superRefine(checkHours);
 export const exceptionSchema = z.strictObject({
   court_id: venueIdSchema.nullable(),
   exception_date: adminDate,
@@ -87,3 +87,32 @@ export const adminBlockSchema = z.strictObject({ ...selectionFields, reason: not
 export const cancelAdminBookingSchema = z.strictObject({ reason: note.refine((value) => !value.includes("\0"), "Enter a valid reason.") });
 export const adminBookingKind = z.enum(["walk_in", "admin_block"]);
 export const bookingStatuses = ["pending_payment", "confirmed", "completed", "cancelled", "expired", "walk_in", "admin_block"];
+
+export function bookingFilters(params, tab) {
+  const blocks = tab === "blocks";
+  const query = {};
+  const choices = blocks ? ["active_blocks", "released_blocks", "past_blocks", "all"]
+    : ["customer", "booked_sessions", "live_holds", "all"];
+  const group = params.group || (blocks ? "active_blocks" : "customer");
+  const invalid = () => ({ query, filterError: "Check the booking filters or clear them to start again." });
+  if (!choices.includes(group)) return invalid();
+  if (group !== "all") query.group = group;
+  if (blocks && group === "all") query.booking_type = "admin_block";
+  for (const [key, validator] of Object.entries({
+    from: adminDate, to: adminDate, court_id: venueIdSchema,
+    page: z.string().regex(/^[1-9]\d{0,5}$/), limit: z.string().regex(/^(?:[1-9]\d?|100)$/),
+    ...(!blocks && { status: z.enum(bookingStatuses), booking_type: z.enum(["online", "walk_in", "admin_block"]) }),
+  })) {
+    if (params[key] === undefined || params[key] === "") continue;
+    if (!validator.safeParse(params[key]).success) return invalid();
+    query[key] = params[key];
+  }
+  if (query.from && query.to && query.to < query.from) {
+    return { query, filterError: "Choose an end date on or after the start date." };
+  }
+  if (!blocks && ((group !== "all" && [query.status, query.booking_type].includes("admin_block"))
+    || (group === "live_holds" && (query.status || query.booking_type === "walk_in"))
+    || (group === "booked_sessions" && query.status && !["confirmed", "completed", "walk_in"].includes(query.status))
+    || (query.status === "admin_block" && query.booking_type && query.booking_type !== "admin_block"))) return invalid();
+  return { query, filterError: "" };
+}

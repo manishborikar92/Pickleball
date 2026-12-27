@@ -79,7 +79,7 @@ export function BookingsView({ bookings = [], query, pagination, error = "" }) {
         </SectionHeader>
       </div>
 
-      <FilterNav label="Booking groups">
+      <FilterNav label="Booking groups" activeKey={query.group || ""}>
         {["", "upcoming", "past", "cancelled"].map(group => (
           <button className={filterItem} key={group} aria-current={(query.group || "") === group ? "page" : undefined}
             disabled={pending} onClick={() => navigate({ group, page: 1, status: "" })}>

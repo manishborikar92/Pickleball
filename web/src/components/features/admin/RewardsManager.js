@@ -7,39 +7,23 @@ import { Badge, Button, Card, EmptyState, FormAlert, FormField, Input, Select, T
 import { StatusBadge } from "@/components/shared/Table";
 import { InstancesPanel } from "./InstancesPanel";
 import { rewardMechanismSchema } from "@/lib/schemas";
-import { createRewardMechanismAction, lookupVoucherAction, redeemVoucherAction, setRewardMechanismActiveAction, updateRewardMechanismAction } from "@/lib/actions/rewardsAdmin";
+import { saveRewardMechanism, lookupVoucherAction, redeemVoucherAction, setRewardMechanismActiveAction } from "@/lib/actions/rewardsAdmin";
 import { formatRewardDateShort } from "@/lib/rewardDates";
 import { ManagerSurface } from "./ManagerSurface";
 
-/**
- * /admin/rewards — end-to-end reward operations:
- *   1. Redemption desk: staff look up a voucher code and mark it redeemed
- *      (manage_bookings; first redemption wins, backend-guarded).
- *   2. Mechanisms: create/edit scratch-card prize pools, expiry, and active
- *      state (edit_pricing; hidden for staff, backend re-enforces).
- *   3. Instances: the venue's recent reward instances with expire/redeem.
- *
- * Mutations run through server actions. The mechanism list displays the
- * returned records and moderation actions revalidate the issued rewards.
- *
- * @param {Object} props
- * @param {string} props.venueId
- * @param {object[]} props.mechanisms - Normalized mechanisms (empty for staff).
- * @param {object[]} props.instances - Normalized moderation instances.
- * @param {boolean} props.canEditPricing - Frontend gate for the mechanisms panel.
- */
-export function RewardsManager({ pagination, status, venueId, mechanisms = [], instances = [], canEditPricing = false }) {
+import { useAdminConfirmation } from "./AdminConfirmDialog";
+import { AdminTabs } from "./AdminTabs";
+import { pricingDateTimeToIso, pricingLocalDateTime } from "@/lib/pricingDates";
+
+export function RewardsManager({ tabs, activeTab, venue, data, status, sort, direction }) {
   return (
-    <ManagerSurface
-      title="Rewards"
-      sections={{ desk: "Redeem a voucher", ...(canEditPricing && { mechanisms: "Manage offers" }), issued: "Issuance history" }}
-      description="Verify voucher codes at the counter and track issued rewards."
-    >
-      <div className="space-y-5 sm:space-y-6 md:h-full md:min-h-0 md:overflow-y-auto">
-        <VoucherDesk venueId={venueId} />
-        {canEditPricing && <MechanismsPanel venueId={venueId} mechanisms={mechanisms} />}
-        <InstancesPanel pagination={pagination} status={status} instances={instances} />
-      </div>
+    <ManagerSurface title="Rewards" description={venue.name + " · " + venue.timezone}>
+      <AdminTabs {...{ tabs, activeTab }} label="Reward sections">
+        {activeTab === "redeem" && <VoucherDesk venueId={venue.id} />}
+        {activeTab === "configuration" && <MechanismsPanel venueId={venue.id} timezone={venue.timezone} mechanisms={data.mechanisms} />}
+        {activeTab === "issued" && <InstancesPanel key={JSON.stringify([status, data.pagination.page, data.pagination.limit, sort, direction])}
+          {...{ ...data, status, sort, direction }} />}
+      </AdminTabs>
     </ManagerSurface>
   );
 }
@@ -81,7 +65,7 @@ function VoucherDesk({ venueId }) {
           <Input
             id={id}
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            disabled={isPending} onChange={(e) => { setCode(e.target.value.toUpperCase()); setResults(null); setError(""); }}
             placeholder="RWD-XXXXXXXX"
             maxLength={20}
             autoComplete="off"
@@ -107,11 +91,7 @@ function VoucherDesk({ venueId }) {
             results.map((instance) => (
               <VoucherResultCard
                 key={instance.id}
-                instance={instance}
-                onRedeemed={() => {
-                  setResults(null);
-                  setCode("");
-                }}
+                instance={instance} venueId={venueId}
               />
             ))
           )}
@@ -121,8 +101,9 @@ function VoucherDesk({ venueId }) {
   );
 }
 
-function VoucherResultCard({ instance, onRedeemed }) {
+function VoucherResultCard({ instance, venueId }) {
   const [note, setNote] = useState("");
+  const { confirm, dialog } = useAdminConfirmation();
   const [error, setError] = useState("");
   const [redeemed, setRedeemed] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -134,11 +115,9 @@ function VoucherResultCard({ instance, onRedeemed }) {
   function handleRedeem() {
     setError("");
     startTransition(async () => {
-      const result = await redeemVoucherAction(instance.id, note);
+      const result = await redeemVoucherAction(venueId, instance.id, note).catch(() => ({ ok: false, error: { message: "Look up the voucher again to check its status." } }));
       if (result.ok) {
         setRedeemed(true);
-        // Give the counter a beat to read the confirmation before the list refresh.
-        setTimeout(onRedeemed, 1600);
       } else {
         setError(result.error.message);
       }
@@ -160,6 +139,7 @@ function VoucherResultCard({ instance, onRedeemed }) {
             {voucher?.validUntil ? ` · Valid until ${formatRewardDateShort(voucher.validUntil)}` : ""}
           </p>
         </div>
+        {dialog}
         <VoucherStateBadge instance={instance} validityPassed={validityPassed} justRedeemed={redeemed} />
       </div>
 
@@ -171,12 +151,12 @@ function VoucherResultCard({ instance, onRedeemed }) {
       ) : isRedeemable && !validityPassed ? (
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <Input
-            value={note}
+            aria-label="Redemption note" value={note}
             onChange={(e) => setNote(e.target.value.slice(0, 500))}
             placeholder="Optional note (e.g. redeemed at café counter)"
             className="flex-1 py-2.5"
           />
-          <Button type="button" onClick={handleRedeem} disabled={isPending} className="justify-center sm:w-auto">
+          <Button type="button" onClick={() => confirm("Redeem voucher", voucher.code + " · " + instance.outcome?.label, handleRedeem)} disabled={isPending} className="justify-center sm:w-auto">
             {isPending ? "Redeeming…" : "Mark Redeemed"}
           </Button>
         </div>
@@ -198,22 +178,15 @@ function VoucherStateBadge({ instance, validityPassed, justRedeemed }) {
 
 /* ── 2. Mechanisms panel (edit_pricing) ─────────── */
 
-function MechanismsPanel({ venueId, mechanisms: initialMechanisms }) {
+function MechanismsPanel({ venueId, timezone, mechanisms }) {
   const [showCreate, setShowCreate] = useState(false);
-  const [mechanisms, setMechanisms] = useState(initialMechanisms);
-
-  function updateMechanism(saved) {
-    setMechanisms((current) => current.some(({ id }) => id === saved.id)
-      ? current.map((mechanism) => mechanism.id === saved.id ? saved : mechanism)
-      : [saved, ...current]);
-  }
 
   return (
     <Card className="p-5 sm:p-6 shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Gift className="h-5 w-5 text-accent" aria-hidden="true" />
-          <h3 id="mechanisms" className="text-lg font-black tracking-tight sm:text-xl">Reward Mechanisms</h3>
+          <h3 id="mechanisms" className="text-lg font-black tracking-tight sm:text-xl">Reward configuration</h3>
         </div>
         <Button
           type="button"
@@ -222,21 +195,18 @@ function MechanismsPanel({ venueId, mechanisms: initialMechanisms }) {
           aria-expanded={showCreate}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>New Mechanism</span>
+          <span>New scratch card</span>
         </Button>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Each active mechanism issues one reward per confirmed booking. Prize probabilities must sum to exactly 1.0.
+        Each active scratch card issues one reward per confirmed booking. Prize probabilities must add up to 1.0.
       </p>
 
       {showCreate && (
         <div className="mt-4">
           <MechanismEditor
-            venueId={venueId}
-            onDone={(saved) => {
-              updateMechanism(saved);
-              setShowCreate(false);
-            }}
+            venueId={venueId} timezone={timezone} onCancel={() => setShowCreate(false)}
+            onDone={() => setShowCreate(false)}
           />
         </div>
       )}
@@ -249,7 +219,7 @@ function MechanismsPanel({ venueId, mechanisms: initialMechanisms }) {
           />
         ) : (
           mechanisms.map((mechanism) => (
-            <MechanismCard key={mechanism.id} mechanism={mechanism} onSaved={updateMechanism} />
+            <MechanismCard key={mechanism.id} {...{ venueId, timezone, mechanism }} />
           ))
         )}
       </div>
@@ -257,7 +227,7 @@ function MechanismsPanel({ venueId, mechanisms: initialMechanisms }) {
   );
 }
 
-function MechanismCard({ mechanism, onSaved }) {
+function MechanismCard({ mechanism, venueId, timezone }) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -265,9 +235,8 @@ function MechanismCard({ mechanism, onSaved }) {
   function handleToggleActive() {
     setError("");
     startTransition(async () => {
-      const result = await setRewardMechanismActiveAction(mechanism.id, !mechanism.isActive);
-      if (result.ok) onSaved(result.data);
-      else setError(result.error.message);
+      const result = await setRewardMechanismActiveAction(venueId, mechanism.id, !mechanism.isActive, mechanism.updatedAt);
+      if (!result.ok) setError(result.error.message);
     });
   }
 
@@ -286,7 +255,8 @@ function MechanismCard({ mechanism, onSaved }) {
             </Badge>
             <Badge tone="neutral" className="capitalize">{mechanism.type.replace("_", " ")}</Badge>
           </div>
-          <p className="mt-1 truncate text-xs text-muted" title={prizeSummary}>
+          {(mechanism.validFrom || mechanism.validUntil) && <p className="text-xs text-muted">{pricingLocalDateTime(mechanism.validFrom, timezone) || "Immediately"} – {pricingLocalDateTime(mechanism.validUntil, timezone) || "No end date"}</p>}
+          <p className="mt-1 text-xs text-muted" title={prizeSummary}>
             {prizeSummary || "No prizes configured"} · Cards expire after {mechanism.instanceExpiryDays} day{mechanism.instanceExpiryDays === 1 ? "" : "s"}
           </p>
         </div>
@@ -299,7 +269,7 @@ function MechanismCard({ mechanism, onSaved }) {
             variant="ghost"
             onClick={() => setExpanded((open) => !open)}
             aria-expanded={expanded}
-            aria-label={expanded ? "Collapse editor" : "Edit mechanism"}
+            aria-label={expanded ? "Collapse editor" : "Edit scratch card"}
           >
             <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
             <span>Edit</span>
@@ -307,14 +277,11 @@ function MechanismCard({ mechanism, onSaved }) {
         </div>
       </div>
 
-      {error && <FormAlert type="error" message={error} className="mx-4 mb-3" />}
+      {error && <><FormAlert type="error" message={error} className="mx-4 mb-3" /><Button variant="secondary" onClick={() => window.location.reload()}>Reload configuration</Button></>}
 
       {expanded && (
         <div className="border-t border-line p-4">
-          <MechanismEditor mechanism={mechanism} onDone={(saved) => {
-            onSaved(saved);
-            setExpanded(false);
-          }} />
+          <MechanismEditor {...{ mechanism, timezone, venueId }} onCancel={() => setExpanded(false)} onDone={() => setExpanded(false)} />
         </div>
       )}
     </div>
@@ -348,7 +315,7 @@ function toSchemaInput(form) {
  * client-side via the shared Zod schema for instant feedback, then again
  * authoritatively inside the server action.
  */
-function MechanismEditor({ venueId, mechanism, onDone }) {
+function MechanismEditor({ venueId, timezone, mechanism, onDone, onCancel }) {
   const isEdit = Boolean(mechanism);
   const [form, setForm] = useState(() => ({
     name: mechanism?.name || "Post-Booking Scratch Card",
@@ -397,7 +364,18 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
     event.preventDefault();
     setError("");
 
-    const input = toSchemaInput(form);
+    const input = {
+      ...toSchemaInput(form),
+      card_theme: mechanism?.config.card_theme,
+      segment_count: mechanism?.config.segment_count,
+    };
+    const fields = new FormData(event.currentTarget);
+    for (const [key, original] of [["valid_from", mechanism?.validFrom], ["valid_until", mechanism?.validUntil]]) {
+      const value = fields.get(key);
+      input[key] = pricingDateTimeToIso(value, timezone, original);
+      if (value && !input[key]) return setError("Choose a unique local time in the venue time zone.");
+    }
+    if (input.valid_from && input.valid_until && input.valid_from >= input.valid_until) return setError("End date must be after the start date.");
     const parsed = rewardMechanismSchema.safeParse(input);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message || "Please complete the mechanism form.");
@@ -405,9 +383,7 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
     }
 
     startTransition(async () => {
-      const result = isEdit
-        ? await updateRewardMechanismAction(mechanism.id, input)
-        : await createRewardMechanismAction(venueId, input);
+      const result = await saveRewardMechanism(venueId, mechanism?.id, input, mechanism?.updatedAt);
       if (result.ok) {
         onDone(result.data);
       } else {
@@ -417,7 +393,7 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-line bg-surface-soft/30 p-4">
+    <form onChange={event => { event.currentTarget.dataset.adminDirty = "true"; }} onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-line bg-surface-soft/30 p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <FormField label="Name" className="sm:col-span-2">
           {(id) => <Input id={id}
@@ -444,7 +420,11 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
         </FormField>
       </div>
 
-      <fieldset>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label={"Active from · " + timezone}>{id => <Input id={id} type="datetime-local" name="valid_from" defaultValue={pricingLocalDateTime(mechanism?.validFrom, timezone)} />}</FormField>
+        <FormField label={"Active until · " + timezone}>{id => <Input id={id} type="datetime-local" name="valid_until" defaultValue={pricingLocalDateTime(mechanism?.validUntil, timezone)} />}</FormField>
+      </div>
+      <fieldset disabled={isPending}>
         <legend className="flex w-full items-center justify-between text-sm font-bold text-muted">
           <span>
             Prize pool
@@ -484,9 +464,9 @@ function MechanismEditor({ venueId, mechanism, onDone }) {
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button type="submit" disabled={isPending} className="justify-center">
-          {isPending ? "Saving…" : isEdit ? "Save Changes" : "Create Mechanism"}
+          {isPending ? "Saving…" : isEdit ? "Save Changes" : "Create scratch card"}
         </Button>
-        <Button type="button" variant="ghost" onClick={onDone} className="justify-center">
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={isPending} className="justify-center">
           Cancel
         </Button>
       </div>

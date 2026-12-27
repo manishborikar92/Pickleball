@@ -44,7 +44,7 @@ The `notifications` table is the outbox: `booking_id, venue_id, user_id, type, s
 
 ### Transport abstraction — dry-run vs live
 
-`createNotificationTransport({ config, fetchImpl })` generalizes the OTP-provider pattern (`auth/otp.provider.js`): in `dry_run` mode (default, when `NOTIFICATIONS_TRANSPORT_MODE !== 'live'` or Meta creds/templates are absent) it logs the would-be message and returns `{ provider: 'dry_run', delivered: true }` without a network call, so the full pipeline is exercised and observable pre-Meta. In `live` mode it POSTs the utility template to the Graph API. Scheduling/business logic never call the transport directly — only the dispatcher does — so transport replacement later (Meta-specific final config) touches one module, not the business rules. `otp.provider.js` is intentionally left untouched (auth-specific; refactoring it to share the transport is out of scope).
+`createNotificationTransport({ config, fetchImpl })` generalizes the OTP-provider pattern (`auth/otp.provider.js`): in `dry_run` mode (default, when `NOTIFICATIONS_TRANSPORT_MODE !== 'live'`) it logs the would-be message and returns `{ provider: 'dry_run', delivered: true }` without a network call, so the full pipeline is exercised and observable pre-Meta. Missing live credentials or templates cause a dispatch error. In `live` mode it POSTs the utility template to the Graph API. Scheduling/business logic never call the transport directly — only the dispatcher does — so transport replacement later (Meta-specific final config) touches one module, not the business rules. `otp.provider.js` is intentionally left untouched (auth-specific; refactoring it to share the transport is out of scope).
 
 ### Admin controls
 
@@ -52,11 +52,11 @@ Venue notification toggles are a DB row (`notification_settings`, per-venue — 
 
 | Method & path | Purpose | Auth |
 |---|---|---|
-| `GET /notifications/settings?venue_id=` | Venue notification toggles | `manage_venues` (route-resolved) |
-| `PATCH /notifications/settings` | `{ venue_id, reminders_enabled?, review_requests_enabled? }` upsert | `manage_venues` (route-resolved) |
-| `GET /notifications/log?venue_id=&status=&type=&page=&limit=` | Paginated dispatch log + per-status summary (observability) | `manage_bookings` (route-resolved) |
+| `GET /admin/venues/:venueId/notification-settings` | Venue notification toggles | `manage_venues` (route-resolved) |
+| `PATCH /admin/venues/:venueId/notification-settings` | `{ reminders_enabled?, review_requests_enabled? }` upsert | `manage_venues` (route-resolved) |
+| `GET /admin/venues/:venueId/notifications?status=&type=&page=&limit=` | Paginated dispatch log + per-status summary (observability) | `manage_bookings` (route-resolved) |
 
-Permission enforcement is at the route layer via `requireVenuePermission` (venue supplied in query/body), mirroring the reviews/rewards list endpoints; the service does not re-authorize. The frontend `/admin/settings` page (previously a read-only stub) now renders the two toggles (accessible `role=switch` control) plus a recent-activity panel, following the rewards admin pattern.
+The route checks the venue path with `requireVenuePermission`. Settings writes recheck access in the transaction and record an audit event. `/admin/notifications` exposes Activity log to booking operators and Delivery settings to venue managers.
 
 ## Alternatives Considered
 
@@ -74,5 +74,5 @@ ADR-016 extends the outbox with `wallet_credit_issued`. A unique `wallet_transac
 
 - **Benefits:** Clear domain ownership; scheduling atomicity for free at every present and future confirmation path (walk-ins included); idempotency, retry, dead-letter, and full dispatch auditability from the outbox table; zero new infrastructure or dependencies; the whole pipeline is exercisable and observable pre-Meta; activation later requires only env vars + Meta credentials + approved templates + enabling the toggles.
 - **Trade-offs:** Dispatch precision is bounded by the scheduler interval (30s–5min) — irrelevant at this notification granularity. Bookings confirmed before a toggle is enabled are never scheduled (scheduling is at confirm time); a backfill is out of scope. The `otp.provider` and notifications transport remain two similar modules (a deliberate scope decision — a shared transport can be extracted later).
-- **Meta activation runbook:** (1) configure Meta credentials and approve the four utility templates (`reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`); (2) set `NOTIFICATIONS_TRANSPORT_MODE=live` + the four `WHATSAPP_*_TEMPLATE_NAME` env vars (config-build validation enforces them in production); (3) admin enables the booking reminder/review toggles at `/admin/settings`. New credit events send independently of these toggles.
+- **Meta activation runbook:** (1) configure Meta credentials and approve the four utility templates (`reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`); (2) set `NOTIFICATIONS_TRANSPORT_MODE=live` + the four `WHATSAPP_*_TEMPLATE_NAME` env vars (config-build validation enforces them in production); (3) admin enables the booking reminder/review toggles at `/admin/notifications`. New credit events send independently of these toggles.
 - **Documentation reconciliation:** `docs/product/02-BUSINESS-LOGIC.md` §8 still classifies these workflows as deferred — accurate, since *delivery* is deferred; the scheduling/logic/admin layers are now built. Recorded in `docs/ai/03-IMPLEMENTATION-STATUS.md`.

@@ -282,9 +282,8 @@ export const createOpenApiSpec = ({ config } = {}) => {
         },
         RewardMechanismInput: {
           type: 'object',
-          required: ['venue_id', 'name', 'type', 'config'],
+          required: ['name', 'type', 'config'],
           properties: {
-            venue_id: { type: 'string', format: 'uuid' },
             name: { type: 'string', example: 'Post-Booking Scratch Card' },
             type: { type: 'string', enum: ['scratch_card'] },
             trigger_event: { type: 'string', enum: ['booking_confirmed'], default: 'booking_confirmed' },
@@ -301,6 +300,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
           properties: {
             id: { type: 'string', format: 'uuid', nullable: true },
             venue_id: { type: 'string', format: 'uuid' },
+            transport_mode: { type: 'string', enum: ['dry_run', 'live'] },
             reminders_enabled: { type: 'boolean', default: false, description: 'T-24h + T-2h WhatsApp reminders before a session' },
             review_requests_enabled: { type: 'boolean', default: false, description: 'Post-session WhatsApp review request linking /review/{bookingId}' },
             updated_at: { type: 'string', format: 'date-time', nullable: true },
@@ -1336,29 +1336,6 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
-      [`/rewards/instances/moderation`]: {
-        get: {
-          tags: ['Rewards'],
-          summary: 'List reward instances for a managed venue',
-          security: [{ bearerAuth: [] }],
-          parameters: [
-            { name: 'search', in: 'query', example: 'Coffee', schema: { type: 'string', maxLength: 80 } },
-            { name: 'sort', in: 'query', example: 'expiresAt', schema: { type: 'string', enum: ['userName', 'expiresAt'] } },
-            { name: 'direction', in: 'query', example: 'asc', schema: { type: 'string', enum: ['asc', 'desc'] } },
-            { name: 'venue_id', in: 'query', example: '{{venueId}}', required: true, schema: { type: 'string', format: 'uuid' } },
-            { name: 'status', in: 'query', example: 'revealed', required: false, schema: { type: 'string', enum: ['pending', 'revealed', 'expired'] } },
-            { name: 'mechanism_id', in: 'query', required: false, schema: { type: 'string', format: 'uuid' } },
-            { name: 'voucher_code', in: 'query', required: false, schema: { type: 'string', maxLength: 20 } },
-            { name: 'redeemed', in: 'query', required: false, schema: { type: 'boolean' } },
-            { name: 'page', in: 'query', example: 1, required: false, schema: { type: 'integer', minimum: 1, default: 1 } },
-            { name: 'limit', in: 'query', example: 20, required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
-          ],
-          responses: {
-            200: { description: 'Moderation view of venue reward instances', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
-            403: { description: 'Missing manage_bookings permission for the venue', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-          },
-        },
-      },
       [`/rewards/instances/{instanceId}`]: {
         get: {
           tags: ['Rewards'],
@@ -1390,13 +1367,37 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
-      [`/rewards/instances/{instanceId}/expire`]: {
-        patch: {
+      [`/admin/venues/{venueId}/reward-instances`]: {
+        get: {
+          tags: ['Rewards'],
+          summary: 'List reward instances for a managed venue',
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+            { name: 'search', in: 'query', example: 'Coffee', schema: { type: 'string', maxLength: 80 } },
+            { name: 'sort', in: 'query', example: 'expiresAt', schema: { type: 'string', enum: ['userName', 'expiresAt'] } },
+            { name: 'direction', in: 'query', example: 'asc', schema: { type: 'string', enum: ['asc', 'desc'] } },
+            { name: 'status', in: 'query', example: 'revealed', required: false, schema: { type: 'string', enum: ['pending', 'revealed', 'expired'] } },
+            { name: 'mechanism_id', in: 'query', required: false, schema: { type: 'string', format: 'uuid' } },
+            { name: 'voucher_code', in: 'query', required: false, schema: { type: 'string', maxLength: 20 } },
+            { name: 'redeemed', in: 'query', required: false, schema: { type: 'boolean' } },
+            { name: 'page', in: 'query', example: 1, required: false, schema: { type: 'integer', minimum: 1, default: 1 } },
+            { name: 'limit', in: 'query', example: 20, required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+          ],
+          responses: {
+            200: { description: 'Moderation view of venue reward instances', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
+            403: { description: 'Missing manage_bookings permission for the venue', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+          },
+        },
+      },
+      [`/admin/venues/{venueId}/reward-instances/{id}/expiration`]: {
+        post: {
           tags: ['Rewards'],
           summary: 'Manually expire a pending reward instance',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'instanceId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{instanceId}}' } },
           ],
           responses: {
             200: { description: 'Reward expired', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
@@ -1405,14 +1406,15 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
-      [`/rewards/instances/{instanceId}/redeem`]: {
-        patch: {
+      [`/admin/venues/{venueId}/reward-instances/{id}/redemption`]: {
+        post: {
           tags: ['Rewards'],
           summary: 'Mark a revealed voucher as redeemed at the venue stall',
           description: 'Staff-tracked redemption: first redemption wins; repeat attempts return 409 (VOUCHER_ALREADY_REDEEMED). A voucher past its validity window returns 410 (VOUCHER_EXPIRED).',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'instanceId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{instanceId}}' } },
           ],
           requestBody: {
             required: false,
@@ -1435,13 +1437,13 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
-      [`/rewards/mechanisms`]: {
+      [`/admin/venues/{venueId}/reward-mechanisms`]: {
         get: {
           tags: ['Rewards'],
           summary: 'List a venue\'s reward mechanisms (active and inactive)',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'venue_id', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
           ],
           responses: {
             200: { description: 'The venue\'s reward mechanisms', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
@@ -1453,11 +1455,15 @@ export const createOpenApiSpec = ({ config } = {}) => {
           summary: 'Create a reward mechanism for a venue',
           description: 'Prize probabilities must sum to exactly 1.0 — validated server-side on save.',
           security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+          ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/RewardMechanismInput' },
+                example: { name: 'Scratch card', type: 'scratch_card', config: { prizes: [{ id: 'p1', type: 'no_prize', label: 'Try again', probability: 1 }] } },
               },
             },
           },
@@ -1468,22 +1474,26 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
-      [`/rewards/mechanisms/{mechanismId}`]: {
+      [`/admin/venues/{venueId}/reward-mechanisms/{id}`]: {
         patch: {
           tags: ['Rewards'],
           summary: 'Edit a reward mechanism (name, config, active state, validity window)',
-          description: 'Config edits affect only future issuances — existing instances retain their config snapshot.',
+          description: 'Requires edit_pricing and the observed updated_at. Stale edits return 409. Config edits affect only future issuances — existing instances retain their config snapshot.',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'mechanismId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{mechanismId}}' } },
           ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
+                example: { expected_updated_at: '{{mechanismUpdatedAt}}', is_active: false },
                 schema: {
                   type: 'object',
+                  required: ['expected_updated_at'], minProperties: 2,
                   properties: {
+                    expected_updated_at: { type: 'string', format: 'date-time', example: '{{mechanismUpdatedAt}}' },
                     name: { type: 'string', maxLength: 255 },
                     instance_expiry_days: { type: 'integer', minimum: 1, maximum: 365 },
                     is_active: { type: 'boolean' },
@@ -1498,18 +1508,19 @@ export const createOpenApiSpec = ({ config } = {}) => {
           responses: {
             200: { description: 'Reward mechanism updated', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiSuccess' } } } },
             400: { description: 'Invalid prize configuration', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            409: { description: 'STALE_ADMIN_EDIT' },
             404: { description: 'Mechanism not found or not manageable by the caller', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },
-      [`/notifications/settings`]: {
+      [`/admin/venues/{venueId}/notification-settings`]: {
         get: {
           tags: ['Notifications'],
           summary: 'Get a venue notification toggle settings',
           description: 'Returns the venue reminders + review-request toggles. Defaults to both off when no row exists yet.',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'venue_id', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
           ],
           responses: {
             200: { description: 'Notification settings', content: { 'application/json': { schema: { allOf: [{ $ref: '#/components/schemas/ApiSuccess' }, { type: 'object', properties: { data: { $ref: '#/components/schemas/NotificationSettings' } } }] } } } },
@@ -1521,15 +1532,16 @@ export const createOpenApiSpec = ({ config } = {}) => {
           summary: 'Update a venue notification toggle settings',
           description: 'Upserts the venue reminders + review-request toggles. At least one toggle must be provided. Delivery stays dry-run until Meta WhatsApp is configured (NOTIFICATIONS_TRANSPORT_MODE=live).',
           security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+          ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
                 schema: {
                   type: 'object',
-                  required: ['venue_id'],
                   properties: {
-                    venue_id: { type: 'string', format: 'uuid' },
                     reminders_enabled: { type: 'boolean', example: true },
                     review_requests_enabled: { type: 'boolean', example: false },
                   },
@@ -1544,16 +1556,16 @@ export const createOpenApiSpec = ({ config } = {}) => {
           },
         },
       },
-      [`/notifications/log`]: {
+      [`/admin/venues/{venueId}/notifications`]: {
         get: {
           tags: ['Notifications'],
           summary: 'Paginated notification dispatch log for a venue',
           description: 'Observability surface for scheduled notification delivery (sent/failed/cancelled/skipped) with per-status summary counts.',
           security: [{ bearerAuth: [] }],
           parameters: [
-            { name: 'venue_id', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
-            { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['scheduled', 'sending', 'sent', 'failed', 'cancelled', 'skipped'] } },
-            { name: 'type', in: 'query', required: false, schema: { type: 'string', enum: ['reminder_t24', 'reminder_t2h', 'review_request', 'wallet_credit_issued'] } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+            { name: 'status', in: 'query', required: false, example: 'failed', schema: { type: 'string', enum: ['scheduled', 'sending', 'sent', 'failed', 'cancelled', 'skipped'] } },
+            { name: 'type', in: 'query', required: false, example: 'review_request', schema: { type: 'string', enum: ['reminder_t24', 'reminder_t2h', 'review_request', 'wallet_credit_issued'] } },
             { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 1, default: 1 } },
             { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
           ],

@@ -9,6 +9,7 @@ import { createDefaultBookingsService } from '../modules/bookings/index.js';
 import { createBookingsRouter } from '../modules/bookings/bookings.routes.js';
 import { createPaymentsRouter, createRefundsRouter } from '../modules/payments/payments.routes.js';
 import { createDefaultVenuesRouter, createDefaultVenuesService } from '../modules/venues/index.js';
+import { createAdminRewardsRouter } from '../modules/rewards/rewards.routes.js';
 import { createDefaultReviewsService, createReviewsRouter } from '../modules/reviews/index.js';
 import { createDefaultRewardsService, createRewardsRouter } from '../modules/rewards/index.js';
 import { createDefaultNotificationsService, createNotificationsRouter } from '../modules/notifications/index.js';
@@ -42,7 +43,7 @@ export const createRouter = ({ config, startedAt, configureRoutes, authService: 
 
   const bookingsService = createDefaultBookingsService({ config, venueService });
   const reviewsService = createDefaultReviewsService({ authorizationService });
-  const rewardsService = createDefaultRewardsService({ authorizationService });
+  const rewardsService = createDefaultRewardsService();
   const notificationsService = createDefaultNotificationsService({ config });
 
   // Create venue permission middleware factory for admin routes
@@ -60,14 +61,16 @@ export const createRouter = ({ config, startedAt, configureRoutes, authService: 
   router.use('/admin/venues/:venueId', createAdminAccountsRouter({ service: createAdminAccountsService({ adminLifecycle }) }));
   router.use('/admin/venues/:venueId', createAdminUsersRouter({ service: createAdminUsersService({ config }) }));
 
+  router.use('/admin/venues/:venueId', createAdminRewardsRouter({ rewardsService, requireVenuePermission }));
+  router.use('/admin/venues/:venueId', createNotificationsRouter({ notificationsService, requireVenuePermission }));
+
   router.use('/auth', createDefaultAuthRouter({ userService, authService: authorizationService, adminLifecycle }));
   router.use('/users', createDefaultUsersRouter({ userService }));
   router.use('/venues', createDefaultVenuesRouter({ venueService }));
   router.use('/bookings', createBookingsRouter({ bookingsService, paymentsService }));
   router.use('/payments', createPaymentsRouter({ paymentsService }));
   router.use('/reviews', createReviewsRouter({ reviewsService, requireVenuePermission }));
-  router.use('/rewards', createRewardsRouter({ rewardsService, requireVenuePermission }));
-  router.use('/notifications', createNotificationsRouter({ notificationsService, requireVenuePermission }));
+  router.use('/rewards', createRewardsRouter({ rewardsService }));
   router.use('/docs', createOpenApiRouter({ config }));
 
   return router;

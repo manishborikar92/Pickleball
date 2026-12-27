@@ -89,6 +89,13 @@ test('venue overview, cancellation and block release preserve the live calendar 
     assert.equal(data.stats.active_courts, 2);
     assert.equal(data.court_grid.find(({ court_id }) => court_id === court.id).slots.find(({ start_time }) => start_time === '07:00').status, 'booked');
     assert.equal(data.bookings.length, 3);
+    const list = query => auth(http.get(base + '/bookings'), manager).query(query).expect(200);
+    const booked = await list({ group: 'booked_sessions', from: today, to: today, limit: 1, page: 99 });
+    assert.equal(booked.body.meta.pagination.total, data.stats.booking_count);
+    assert.equal(booked.body.meta.pagination.page, 3);
+    assert.equal((await list({ group: 'live_holds' })).body.meta.pagination.total, data.stats.pending_holds);
+    assert.equal((await list({ booking_type: 'walk_in' })).body.data.length, 1);
+    await auth(http.get(base + '/bookings'), manager).query({ group: 'past_blocks', status: 'confirmed' }).expect(400);
   });
 
   await t.test('cash cancellation is atomic, idempotent and voids booking messages', async () => {

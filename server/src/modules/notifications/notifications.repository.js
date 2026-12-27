@@ -1,4 +1,7 @@
+import { auditConfiguration, requireManagementPermission } from '../../shared/admin-management.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { getPrisma } from '../../lib/prisma.js';
+import { buildPagination } from '../../utils/pagination.js';
 import {
   DEFAULT_DISPATCH_LIMIT,
   DEFAULT_MAX_ATTEMPTS,
@@ -172,20 +175,28 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
 
   // ── Admin: settings ──────────────────────────────────────────────────────
 
-  async function upsertSettings({ venueId, remindersEnabled, reviewRequestsEnabled, updatedBy }) {
-    return db().notificationSetting.upsert({
-      where: { venueId },
-      update: {
-        ...(remindersEnabled !== undefined ? { remindersEnabled } : {}),
-        ...(reviewRequestsEnabled !== undefined ? { reviewRequestsEnabled } : {}),
-        ...(updatedBy !== undefined ? { updatedBy } : {}),
-      },
-      create: {
-        venueId,
-        remindersEnabled: remindersEnabled ?? false,
-        reviewRequestsEnabled: reviewRequestsEnabled ?? false,
-        ...(updatedBy !== undefined ? { updatedBy } : {}),
-      },
+  async function upsertSettings(context) {
+    const { venueId, remindersEnabled, reviewRequestsEnabled, updatedBy } = context;
+    return db().$transaction(async tx => {
+      await requireManagementPermission(tx, context.principal, venueId, Permissions.MANAGE_VENUES);
+      const updated = await tx.notificationSetting.upsert({
+        where: { venueId },
+        update: {
+          ...(remindersEnabled !== undefined ? { remindersEnabled } : {}),
+          ...(reviewRequestsEnabled !== undefined ? { reviewRequestsEnabled } : {}),
+          ...(updatedBy !== undefined ? { updatedBy } : {}),
+        },
+        create: {
+          venueId,
+          remindersEnabled: remindersEnabled ?? false,
+          reviewRequestsEnabled: reviewRequestsEnabled ?? false,
+          ...(updatedBy !== undefined ? { updatedBy } : {}),
+        },
+      });
+      await auditConfiguration(tx, context, 'notifications:settings', updated.id, {
+        remindersEnabled: updated.remindersEnabled, reviewRequestsEnabled: updated.reviewRequestsEnabled,
+      });
+      return updated;
     });
   }
 
@@ -197,12 +208,12 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
     };
-    const [rows, total] = await Promise.all([
-      db().notification.findMany({
-        where,
+    return db().$transaction(async tx => {
+      const total = await tx.notification.count({ where });
+      const { skip, limit: take, pagination } = buildPagination({ page, limit }, total, { clamp: true });
+      const rows = await tx.notification.findMany({
+        where, skip, take,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        take: limit,
-        skip: (page - 1) * limit,
         include: {
           user: { select: { id: true, name: true, phone: true } },
           walletTransaction: { select: { userId: true, issuanceVenueId: true } },
@@ -217,13 +228,12 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
             },
           },
         },
-      }),
-      db().notification.count({ where }),
-    ]);
-    return { rows, total };
+      });
+      return { rows, pagination };
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
-  /** Aggregate counts by status for the admin settings overview. */
+  /** Aggregate venue-wide counts by status for the notification activity log. */
   async function statusCounts({ venueId }) {
     const grouped = await db().notification.groupBy({
       by: ['status'],

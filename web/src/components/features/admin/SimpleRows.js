@@ -1,10 +1,20 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { Button } from "@/components/shared";
 import { DataTable, StatusBadge } from "@/components/shared/Table";
 import { useTable } from "@/hooks/useTable";
 
 const DEFAULT_PAGE_SIZE = 20;
+const tableMediaQuery = "(min-width: 48rem)";
+
+function subscribeToTableLayout(onChange) {
+  const query = window.matchMedia(tableMediaQuery);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const isDesktopTable = () => window.matchMedia(tableMediaQuery).matches;
 
 const COLUMNS = [
   {
@@ -49,6 +59,7 @@ const COLUMNS = [
           onClick={row.action}
           disabled={row.disabled}
           aria-label={`${row.actionLabel || "Toggle"} ${row.name}`}
+          {...row.disclosure}
           className="py-1.5 px-3 text-xs min-h-[2rem] w-full md:w-auto"
         >
           {row.actionLabel || "Toggle"}
@@ -58,16 +69,24 @@ const COLUMNS = [
   },
 ];
 
-export function SimpleRows({ rows = [], className }) {
+export function SimpleRows({ rows = [], className, renderDetails, onViewChange }) {
+  const desktop = useSyncExternalStore(subscribeToTableLayout, isDesktopTable, () => false);
   const columns = rows.some(({ action }) => action) ? COLUMNS : COLUMNS.filter(({ key }) => key !== "action");
   const table = useTable(rows, {
     columns,
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
 
+  const withViewChange = (action) => (value) => {
+    if (!onViewChange || onViewChange()) action(value);
+  };
+
   return (
     <DataTable
       {...table}
+      toggleSort={withViewChange(table.toggleSort)}
+      setPage={withViewChange(table.setPage)}
+      setPageSize={withViewChange(table.setPageSize)}
       columns={columns}
       enableSearch={false}
       enableFiltering={false}
@@ -75,13 +94,14 @@ export function SimpleRows({ rows = [], className }) {
       enablePagination={rows.length > DEFAULT_PAGE_SIZE || table.pageSize !== DEFAULT_PAGE_SIZE}
       emptyTitle="No courts configured"
       emptyDescription="Courts will appear here when they are configured for the venue."
-      mobileCardRenderer={MobileCardRow}
+      renderRowDetails={desktop ? renderDetails : undefined}
+      mobileCardRenderer={(row) => <MobileCardRow row={row} details={!desktop && renderDetails?.(row)} />}
       className={className}
     />
   );
 }
 
-function MobileCardRow(row) {
+function MobileCardRow({ row, details }) {
   return (
     <div className="flex flex-col gap-3 p-5 hover:bg-surface-high/10 transition-colors">
       <div className="min-w-0 flex flex-col">
@@ -101,11 +121,13 @@ function MobileCardRow(row) {
           onClick={row.action}
           disabled={row.disabled}
           aria-label={`${row.actionLabel || "Toggle"} ${row.name}`}
+          {...row.disclosure}
           className="mt-2 w-full py-2.5 text-sm"
         >
           {row.actionLabel || "Toggle"}
         </Button>
       )}
+      {details}
     </div>
   );
 }

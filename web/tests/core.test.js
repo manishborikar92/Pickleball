@@ -51,8 +51,9 @@ test("canAccessRoute fails closed for unmapped protected paths", () => {
   assert.equal(canAccessRoute("/admin/settings", ["manage_bookings"]), false);
   assert.equal(canAccessRoute("/admin/unknown", ["manage_venues"]), false);
   assert.equal(canAccessRoute("/dashboard/secret", ["view_own_bookings"]), false);
-  assert.equal(canAccessRoute("/admin/settings", ["manage_venues"]), true);
-  assert.equal(canAccessRoute("/admin/users", ["issue_credits"]), true);
+  assert.equal(canAccessRoute("/admin/notifications", ["manage_venues"]), true);
+  assert.equal(canAccessRoute("/admin/users", ["issue_credits"]), false);
+  assert.equal(canAccessRoute("/admin/notifications", ["manage_bookings"]), true);
   assert.equal(canAccessRoute("/admin/bookings", ["walk_in_entry"]), true);
   assert.equal(canAccessRoute("/about", []), true);
 });

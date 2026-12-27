@@ -13,9 +13,9 @@ const slot = (end) => ({ bookingId: 'booking', courtId: 'court', slotDate: new D
 function service({ commitments = [], authorize = async () => {}, now = updatedAt } = {}) {
   const calls = [];
   const repository = {
-    edit: (_id, work) => work({}, { timezone: 'Asia/Kolkata' }),
+    edit: (_id, work) => work({ adminAuditEvent: { create: async () => {} } }, { timezone: 'Asia/Kolkata' }),
     findCourt: async () => current,
-    lockPendingCourtBookings: async () => { calls.push('lock'); },
+    lockPendingBookings: async () => { calls.push('lock'); },
     findCommitments: async () => { calls.push('read'); return commitments; },
     updateCourt: async (_tx, _id, changes) => { calls.push('write'); return { ...current, ...changes }; },
   };

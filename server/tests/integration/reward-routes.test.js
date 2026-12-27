@@ -3,7 +3,7 @@ import test from 'node:test';
 import request from 'supertest';
 
 import createApp from '../../src/app.js';
-import { createRewardsRouter } from '../../src/modules/rewards/rewards.routes.js';
+import { createRewardsRouter, createAdminRewardsRouter } from '../../src/modules/rewards/rewards.routes.js';
 
 const userId = '33333333-3333-4333-8333-333333333333';
 const venueId = '11111111-1111-4111-8111-111111111111';
@@ -28,7 +28,6 @@ const createPermissionRecorder = () => {
 };
 
 const validMechanismBody = {
-  venue_id: venueId,
   name: 'Post-Booking Scratch Card',
   type: 'scratch_card',
   config: {
@@ -42,9 +41,9 @@ const validMechanismBody = {
 
 const mountRewards = ({ rewardsService, requireVenuePermission }) => createApp({
   configureRoutes(router) {
+    router.use('/admin/venues/:venueId', createAdminRewardsRouter({ rewardsService, requireVenuePermission, authMiddleware }));
     router.use('/rewards', createRewardsRouter({
       rewardsService,
-      requireVenuePermission,
       authMiddleware,
       onboardingMiddleware,
     }));
@@ -104,7 +103,8 @@ test('POST /rewards/instances/:id/reveal returns the outcome and voucher', async
 
   assert.equal(response.status, 200);
   assert.equal(response.body.data.voucher.code, 'RWD-ABCD2345');
-  assert.deepEqual(calls, [{ userId, instanceId }]);
+  assert.equal(calls[0].instanceId, instanceId);
+  assert.equal(calls[0].userId, userId);
 });
 
 test('POST /rewards/instances/:id/reveal rejects a malformed id with 400', async () => {
@@ -138,7 +138,7 @@ test('reveal error codes map through the error handler (404/409/410)', async () 
 
 // ── Mechanism management routes ────────────────────────────────────────────
 
-test('GET /rewards/mechanisms is gated by edit_pricing resolved from the query venue', async () => {
+test('GET /reward-mechanisms is gated by edit_pricing resolved from the path', async () => {
   const rewardsService = {
     async getVenueMechanisms(args) {
       assert.deepEqual(args, { venueId });
@@ -148,24 +148,24 @@ test('GET /rewards/mechanisms is gated by edit_pricing resolved from the query v
   const { factory, calls } = createPermissionRecorder();
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
-  const response = await request(app).get(`/api/v1/rewards/mechanisms?venue_id=${venueId}`);
+  const response = await request(app).get(`/api/v1/admin/venues/${venueId}/reward-mechanisms`);
 
   assert.equal(response.status, 200);
   assert.deepEqual(calls, [{ permission: 'edit_pricing', venueId }]);
 });
 
-test('POST /rewards/mechanisms creates a mechanism with a 201 envelope', async () => {
+test('POST /reward-mechanisms creates a mechanism with a 201 envelope', async () => {
   const created = [];
   const rewardsService = {
     async createMechanism({ input }) {
       created.push(input);
-      return { id: mechanismId, venue_id: input.venue_id, is_active: false };
+      return { id: mechanismId, venue_id: venueId, is_active: false };
     },
   };
   const { factory, calls } = createPermissionRecorder();
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
-  const response = await request(app).post('/api/v1/rewards/mechanisms').send(validMechanismBody);
+  const response = await request(app).post(`/api/v1/admin/venues/${venueId}/reward-mechanisms`).send(validMechanismBody);
 
   assert.equal(response.status, 201);
   assert.equal(response.body.data.id, mechanismId);
@@ -176,7 +176,7 @@ test('POST /rewards/mechanisms creates a mechanism with a 201 envelope', async (
   assert.equal(created[0].is_active, false);
 });
 
-test('POST /rewards/mechanisms rejects probabilities that do not sum to 1.0 with 400', async () => {
+test('POST /reward-mechanisms rejects probabilities that do not sum to 1.0 with 400', async () => {
   const rewardsService = { async createMechanism() { throw new Error('should not be called'); } };
   const { factory } = createPermissionRecorder();
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
@@ -190,13 +190,13 @@ test('POST /rewards/mechanisms rejects probabilities that do not sum to 1.0 with
       ],
     },
   };
-  const response = await request(app).post('/api/v1/rewards/mechanisms').send(body);
+  const response = await request(app).post(`/api/v1/admin/venues/${venueId}/reward-mechanisms`).send(body);
 
   assert.equal(response.status, 400);
   assert.match(JSON.stringify(response.body.data), /sum to exactly 1\.0/);
 });
 
-test('POST /rewards/mechanisms rejects voucher fields on non-voucher prizes with 400', async () => {
+test('POST /reward-mechanisms rejects voucher fields on non-voucher prizes with 400', async () => {
   const rewardsService = { async createMechanism() { throw new Error('should not be called'); } };
   const { factory } = createPermissionRecorder();
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
@@ -209,11 +209,11 @@ test('POST /rewards/mechanisms rejects voucher fields on non-voucher prizes with
       ],
     },
   };
-  const response = await request(app).post('/api/v1/rewards/mechanisms').send(body);
+  const response = await request(app).post(`/api/v1/admin/venues/${venueId}/reward-mechanisms`).send(body);
   assert.equal(response.status, 400);
 });
 
-test('PATCH /rewards/mechanisms/:id forwards partial updates (authorization in service)', async () => {
+test('PATCH /reward-mechanisms/:id forwards partial updates (authorization in service)', async () => {
   const calls = [];
   const rewardsService = {
     async updateMechanism(args) {
@@ -225,27 +225,27 @@ test('PATCH /rewards/mechanisms/:id forwards partial updates (authorization in s
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
   const response = await request(app)
-    .patch(`/api/v1/rewards/mechanisms/${mechanismId}`)
-    .send({ is_active: false });
+    .patch(`/api/v1/admin/venues/${venueId}/reward-mechanisms/${mechanismId}`)
+    .send({ is_active: false, expected_updated_at: '2026-01-01T00:00:00.000Z' });
 
   assert.equal(response.status, 200);
-  assert.deepEqual(calls, [{ userId, mechanismId, input: { is_active: false } }]);
-  // Venue permission resolved in the service, not the route.
-  assert.deepEqual(permissionCalls, []);
+  assert.equal(calls[0].mechanismId, mechanismId);
+  assert.equal(calls[0].input.is_active, false);
+  assert.deepEqual(permissionCalls, [{ permission: 'edit_pricing', venueId }]);
 });
 
-test('PATCH /rewards/mechanisms/:id rejects an empty body with 400', async () => {
+test('PATCH /reward-mechanisms/:id rejects an empty body with 400', async () => {
   const rewardsService = { async updateMechanism() { throw new Error('should not be called'); } };
   const { factory } = createPermissionRecorder();
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
-  const response = await request(app).patch(`/api/v1/rewards/mechanisms/${mechanismId}`).send({});
+  const response = await request(app).patch(`/api/v1/admin/venues/${venueId}/reward-mechanisms/${mechanismId}`).send({});
   assert.equal(response.status, 400);
 });
 
 // ── Moderation routes ──────────────────────────────────────────────────────
 
-test('GET /rewards/instances/moderation is gated by manage_bookings with paginated envelope', async () => {
+test('GET /reward-instances is gated by manage_bookings with paginated envelope', async () => {
   const rewardsService = {
     async getModerationInstances(args) {
       assert.equal(args.venueId, venueId);
@@ -260,14 +260,14 @@ test('GET /rewards/instances/moderation is gated by manage_bookings with paginat
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
   const response = await request(app)
-    .get(`/api/v1/rewards/instances/moderation?venue_id=${venueId}&redeemed=false`);
+    .get(`/api/v1/admin/venues/${venueId}/reward-instances?redeemed=false`);
 
   assert.equal(response.status, 200);
   assert.deepEqual(calls, [{ permission: 'manage_bookings', venueId }]);
   assert.deepEqual(response.body.meta.pagination, { page: 1, limit: 20, total: 1, total_pages: 1 });
 });
 
-test('PATCH /rewards/instances/:id/redeem marks a voucher redeemed (authorization in service)', async () => {
+test('POST /reward-instances/:id/redemption marks a voucher redeemed (authorization in service)', async () => {
   const calls = [];
   const rewardsService = {
     async redeemVoucher(args) {
@@ -279,15 +279,16 @@ test('PATCH /rewards/instances/:id/redeem marks a voucher redeemed (authorizatio
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
   const response = await request(app)
-    .patch(`/api/v1/rewards/instances/${instanceId}/redeem`)
+    .post(`/api/v1/admin/venues/${venueId}/reward-instances/${instanceId}/redemption`)
     .send({ note: 'Café counter' });
 
   assert.equal(response.status, 200);
   assert.equal(response.body.data.voucher_code, 'RWD-ABCD2345');
-  assert.deepEqual(calls, [{ userId, instanceId, note: 'Café counter' }]);
+  assert.equal(calls[0].instanceId, instanceId);
+  assert.equal(calls[0].venueId, venueId);
 });
 
-test('PATCH /rewards/instances/:id/expire expires a pending instance (authorization in service)', async () => {
+test('POST /reward-instances/:id/expiration expires a pending instance (authorization in service)', async () => {
   const calls = [];
   const rewardsService = {
     async expireInstanceManually(args) {
@@ -298,17 +299,18 @@ test('PATCH /rewards/instances/:id/expire expires a pending instance (authorizat
   const { factory } = createPermissionRecorder();
   const app = mountRewards({ rewardsService, requireVenuePermission: factory });
 
-  const response = await request(app).patch(`/api/v1/rewards/instances/${instanceId}/expire`);
+  const response = await request(app).post(`/api/v1/admin/venues/${venueId}/reward-instances/${instanceId}/expiration`);
 
   assert.equal(response.status, 200);
   assert.equal(response.body.data.status, 'expired');
-  assert.deepEqual(calls, [{ userId, instanceId }]);
+  assert.equal(calls[0].instanceId, instanceId);
+  assert.equal(calls[0].venueId, venueId);
 });
 
 // ── Router wiring guards ───────────────────────────────────────────────────
 
 test('createRewardsRouter requires its dependencies', async () => {
-  const { createRewardsRouter: factory } = await import('../../src/modules/rewards/rewards.routes.js');
+  const { createAdminRewardsRouter: factory } = await import('../../src/modules/rewards/rewards.routes.js');
   assert.throws(() => factory({}), /rewardsService is required/);
   assert.throws(() => factory({ rewardsService: {} }), /requireVenuePermission is required/);
 });

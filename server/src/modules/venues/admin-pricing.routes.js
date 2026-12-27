@@ -3,7 +3,7 @@ import Joi from 'joi';
 import { authenticate } from '../../middleware/authenticate.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { Permissions } from '../../shared/auth-constants.js';
-import { paginationQuerySchema } from '../../validators/common.validator.js';
+import { expectedRevision, paginationQuerySchema } from '../../validators/common.validator.js';
 import { asyncHandler } from '../../utils/api-error.js';
 import { ApiResponse } from '../../utils/api-response.js';
 import { calendarItemParams, venueAdminParams } from './admin-calendar.validators.js';
@@ -26,7 +26,7 @@ export const createAdminPricingRouter = ({ service, requireVenuePermission }) =>
     ['/pricing-rules', service.listRules, service.saveRule, pricingRuleCreateSchema, pricingRulePatchSchema],
   ]) {
     const write = (status) => asyncHandler(async (req, res) => {
-      const result = await save({ ...req.validated.params, input: req.validated.body });
+      const result = await save({ ...req.validated.params, input: req.validated.body, principal: req.auth, requestId: req.id });
       res.set('Cache-Control', 'no-store').status(status).json(ApiResponse.success(result));
     });
     router.get(path, ...authorize(), validate(pricingPage, 'query'), asyncHandler(async (req, res) => {
@@ -34,7 +34,7 @@ export const createAdminPricingRouter = ({ service, requireVenuePermission }) =>
       res.set('Cache-Control', 'no-store').json(ApiResponse.paginated(rows, pagination));
     }));
     router.post(path, ...authorize(), validate(createSchema), write(201));
-    router.patch(`${path}/:id`, ...authorize(calendarItemParams), validate(patchSchema), write(200));
+    router.patch(`${path}/:id`, ...authorize(calendarItemParams), validate(patchSchema.keys({ expected_updated_at: expectedRevision }).min(2)), write(200));
   }
   return router;
 };

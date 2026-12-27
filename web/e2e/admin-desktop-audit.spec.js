@@ -3,13 +3,13 @@ import { expect, test } from "@playwright/test";
 const base = "http://127.0.0.1:5501/api/v1";
 const password = "Desktop-Audit-Local-Test!";
 const titles = {
-  overview: "Admin Command Center", bookings: "Bookings", schedule: "Schedule Manager",
-  pricing: "Pricing Manager", rewards: "Rewards", courts: "Courts", users: "Users", settings: "Settings",
+  overview: "Admin Command Center", bookings: "Bookings", schedule: "Schedule",
+  pricing: "Pricing", rewards: "Rewards", courts: "Courts", users: "People", notifications: "Notifications",
 };
 const routes = {
   super_admin: Object.keys(titles),
-  manager: ["overview", "bookings", "schedule", "pricing", "rewards", "users"],
-  staff: ["overview", "bookings", "rewards", "users"],
+  manager: ["overview", "bookings", "schedule", "pricing", "rewards", "users", "notifications"],
+  staff: ["overview", "bookings", "rewards", "users", "notifications"],
 };
 
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 10000 });
@@ -34,11 +34,11 @@ async function openPage(page, key) {
 
 async function invite(page, fixture, role, request) {
   await openPage(page, "users");
+  await page.getByRole("tab", { name: "Administrator accounts" }).click();
   const invitation = page.locator("details").filter({ hasText: "Invite an administrator" });
   if (!await invitation.locator("form").isVisible()) await invitation.locator("summary").click();
   await invitation.getByRole("textbox", { name: "Full name" }).fill(`Desktop Audit ${role}`);
   await invitation.getByRole("textbox", { name: "Admin email" }).fill(fixture.emails[role]);
-  await invitation.getByRole("combobox", { name: "Venue" }).selectOption(fixture.venueId);
   await invitation.getByRole("combobox", { name: "Role" }).selectOption(role);
   await invitation.getByRole("button", { name: "Send invitation", exact: true }).click();
   await expect(invitation.getByRole("status")).toContainText("Invitation email is queued");
@@ -56,22 +56,17 @@ async function verifyRolePages(page, role) {
     if (key === "overview") await expect(page.getByText("Active Courts", { exact: true })).toBeVisible();
     if (key === "bookings") {
       await expect(page.getByRole("tab", { name: "Booking list" })).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByRole("tab", { name: "Booking actions" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Walk-in booking" })).toBeVisible();
     }
   }
   for (const key of Object.keys(titles).filter((value) => !routes[role].includes(value))) {
     await page.goto(`/admin/${key}`);
-    if (key === "schedule") {
-      await expect(page.getByText("You cannot edit schedules at this venue.", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Add exception" })).toHaveCount(0);
-    } else {
-      await expect(page).toHaveURL(/\/admin\/overview$/);
-    }
+    await expect(page).toHaveURL(/\/admin\/overview$/);
   }
 }
 
 test("desktop administration checks the permission matrix and live workflows", async ({ page, browser, request }) => {
-  test.setTimeout(150000);
+  test.setTimeout(240000);
   const response = await request.get(`${base}/__test/admin-audit`);
   expect(response.ok()).toBe(true);
   const fixture = await response.json();
@@ -133,13 +128,14 @@ test("desktop administration checks the permission matrix and live workflows", a
     await expect(tab.getByText("Invite an administrator", { exact: true })).toHaveCount(0);
     await openPage(tab, "rewards");
     await expect(tab.getByRole("heading", { name: "Redemption Desk" })).toBeVisible();
-    await expect(tab.getByRole("heading", { name: "Reward Mechanisms" })).toHaveCount(role === "manager" ? 1 : 0);
+    await expect(tab.getByRole("tab", { name: "Reward configuration" })).toHaveCount(role === "manager" ? 1 : 0);
   }
 
   const manager = tabs.manager;
   await openPage(manager, "schedule");
+  await manager.getByRole("tab", { name: "Date exceptions" }).click();
   await manager.getByRole("button", { name: "Add exception" }).click();
-  await manager.getByLabel("Date", { exact: false }).first().fill(fixture.tomorrow);
+  await manager.getByRole("form", { name: "Add daily exception" }).getByLabel("Date").fill(fixture.tomorrow);
   await manager.getByRole("form", { name: "Add daily exception" }).getByRole("combobox", { name: /^Court/ }).selectOption({ label: "Court 2" });
   await manager.getByRole("combobox", { name: /Exception type/ }).selectOption("blocked");
   await manager.getByLabel("Start time").fill("06:15");
@@ -167,22 +163,28 @@ test("desktop administration checks the permission matrix and live workflows", a
   await expect(manager.getByText("Desktop date filter test 1", { exact: true })).toBeVisible();
 
   await openPage(manager, "rewards");
-  await manager.getByRole("button", { name: "New Mechanism" }).click();
+  await manager.getByRole("tab", { name: "Reward configuration" }).click();
+  await manager.getByRole("button", { name: "New scratch card" }).click();
+  await manager.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(manager.getByRole("textbox", { name: "Name" })).toHaveCount(0);
+  await manager.getByRole("button", { name: "New scratch card" }).click();
   await manager.getByRole("textbox", { name: "Name" }).fill("Desktop audit scratch card");
   await manager.getByRole("textbox", { name: "Label" }).fill("Desktop audit prize");
   const probability = manager.getByRole("spinbutton", { name: /Probability/ });
   await probability.fill("0.5");
-  await manager.getByRole("button", { name: "Create Mechanism" }).click();
+  await manager.getByRole("button", { name: "Create scratch card" }).click();
   await expect(manager.getByRole("alert").filter({ hasText: /probabilit/i })).toBeVisible();
   await probability.fill("1");
-  await manager.getByRole("button", { name: "Create Mechanism" }).click();
+  await manager.getByRole("button", { name: "Create scratch card" }).click();
   const mechanism = manager.getByText("Desktop audit scratch card", { exact: true }).locator("xpath=../../..");
   await expect(mechanism.getByRole("button", { name: "Activate" })).toBeVisible();
   await mechanism.getByRole("button", { name: "Activate" }).click();
   await expect(mechanism.getByRole("button", { name: "Pause" })).toBeVisible();
   await mechanism.getByRole("button", { name: "Pause" }).click();
   await expect(mechanism.getByRole("button", { name: "Activate" })).toBeVisible();
-  await mechanism.getByRole("button", { name: "Edit mechanism" }).click();
+  await mechanism.getByRole("button", { name: "Edit scratch card" }).click();
+  await manager.getByRole("button", { name: "Cancel", exact: true }).click();
+  await mechanism.getByRole("button", { name: "Edit scratch card" }).click();
   await manager.getByRole("textbox", { name: "Name" }).fill("Desktop audit scratch card revised");
   const addPrize = manager.getByRole("button", { name: "Add prize" });
   await addPrize.click();
@@ -199,10 +201,10 @@ test("desktop administration checks the permission matrix and live workflows", a
 
   const staff = tabs.staff;
   await openPage(staff, "bookings");
-  const actionsTab = staff.getByRole("tab", { name: "Booking actions" });
+  const actionsTab = staff.getByRole("tab", { name: "Walk-in booking" });
   await actionsTab.click();
   const walkIn = staff.getByRole("form", { name: "Record walk-in" });
-  await walkIn.getByRole("button", { name: "Load slots" }).click();
+  await expect(walkIn.getByRole("checkbox", { name: "Court 1", exact: true })).toBeVisible();
   await walkIn.getByRole("checkbox", { name: "Court 1", exact: true }).check();
   const start = walkIn.getByRole("combobox", { name: "Start time" });
   const firstStart = await start.locator("option[value]:not([value='']):not([disabled])").first().getAttribute("value");
@@ -210,29 +212,29 @@ test("desktop administration checks the permission matrix and live workflows", a
   await staff.getByLabel(/Player name/).fill("Desktop Audit Player");
   await staff.getByLabel(/Player mobile number/).fill(fixture.phone);
   await staff.getByRole("button", { name: "Review cash total" }).click();
-  await expect(staff.getByRole("status")).toContainText("Cash due");
+  await expect(staff.getByRole("status").filter({ hasText: "Cash due" })).toBeVisible();
   await staff.getByLabel(/Cash received/).fill("1");
   await staff.getByRole("button", { name: "Record walk-in and cash" }).click();
   await expect(staff.getByLabel(/Cash received/)).toHaveAttribute("aria-invalid", "true");
   await expect(staff.getByText("Cash received must match the amount due.", { exact: true })).toBeVisible();
   await staff.getByLabel(/Cash received/).fill("500");
   await staff.getByRole("button", { name: "Record walk-in and cash" }).click();
-  await expect(staff.getByRole("status")).toContainText("Walk-in and cash payment recorded.");
+  await expect(staff.getByRole("status").filter({ hasText: "Walk-in and cash payment recorded." })).toBeVisible();
 
-  await actionsTab.click();
+  await staff.getByRole("tab", { name: "Court blocks" }).click();
+  await staff.getByRole("button", { name: "Block court slots" }).click();
   const courtBlock = staff.getByRole("form", { name: "Block court slots" });
   await courtBlock.getByLabel(/^Date ·/).fill(fixture.tomorrow);
-  await courtBlock.getByRole("button", { name: "Load slots" }).click();
+  await expect(courtBlock.getByRole("checkbox", { name: "Court 1", exact: true })).toBeVisible();
   await courtBlock.getByRole("checkbox", { name: "Court 1", exact: true }).check();
   await courtBlock.getByRole("combobox", { name: "Start time" }).selectOption("16:00");
   await courtBlock.getByLabel("Reason").fill("Desktop audit block");
-  await courtBlock.getByRole("button", { name: "Apply block" }).click();
-  await expect(staff.getByRole("status")).toContainText("Court slots blocked.");
-  await staff.getByRole("combobox", { name: "Status" }).selectOption("admin_block");
-  await staff.getByRole("button", { name: "Filter bookings" }).click();
+  await courtBlock.getByRole("button", { name: "Confirm block" }).click();
+  await expect(staff.getByRole("status").filter({ hasText: "Court slots blocked." })).toBeVisible();
+  await staff.getByRole("button", { name: "Filter blocks" }).click();
   await expect(staff.getByRole("row").filter({ hasText: "Desktop audit block" })).toBeVisible();
   expect((await request.post(`${base}/__test/admin-audit/booking-pages`)).ok()).toBe(true);
-  await staff.reload();
+  await staff.goto("/admin/bookings?group=all");
   const pages = staff.getByRole("navigation", { name: "Results pages" });
   await expect(pages).toContainText("Page 1 of 2");
   await pages.getByRole("link", { name: "Next" }).click();
@@ -252,21 +254,27 @@ test("desktop administration checks the permission matrix and live workflows", a
   expect(voucher.ok()).toBe(true);
   const { code } = await voucher.json();
   await openPage(staff, "rewards");
+  await staff.getByRole("tab", { name: "Issued rewards" }).click();
   await staff.getByRole("textbox", { name: /Search by player or prize/ }).fill("Desktop Audit Player");
   await staff.getByRole("combobox", { name: "Status" }).selectOption("pending");
   const reward = staff.getByRole("row").filter({ hasText: "Desktop Audit Player" });
   await reward.getByRole("button", { name: /Expire/ }).click();
+  await staff.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(reward).toHaveCount(0);
+  await staff.getByRole("tab", { name: "Redeem voucher" }).click();
   await staff.getByPlaceholder("RWD-XXXXXXXX").fill(code);
   await staff.getByRole("button", { name: "Look up" }).click();
   await expect(staff.getByText("Desktop Counter Voucher", { exact: true })).toBeVisible();
   await staff.getByRole("button", { name: "Mark Redeemed", exact: true }).click();
+  await staff.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(staff.getByRole("status").filter({ hasText: "Redeemed — enjoy!" })).toBeVisible();
   expect((await request.post(`${base}/__test/admin-audit/reward-pages`)).ok()).toBe(true);
-  await staff.reload();
+  await staff.goto("/admin/rewards?tab=issued");
   await staff.getByRole("combobox", { name: "Status" }).selectOption("pending");
+  await expect(staff).toHaveURL(/status=pending/);
   await staff.getByRole("textbox", { name: /Search by player or prize/ }).fill("Desktop Audit Player");
-  const expires = staff.getByRole("button", { name: "Expires", exact: true });
+  expect(new URL(staff.url()).searchParams.has("search")).toBe(false);
+  const expires = staff.getByRole("button", { name: "Card expiry", exact: true });
   const firstResult = staff.getByRole("row").filter({ hasText: "Desktop Audit Player" }).first();
   const before = await firstResult.innerText();
   await expires.click();
@@ -291,14 +299,19 @@ test("notification toggles reflect the saved value and survive reload", async ({
   expect(response.ok()).toBe(true);
   const { root } = await response.json();
   await signIn(page, root.email, root.password);
-  await openPage(page, "settings");
+  await openPage(page, "notifications");
   await expect(page.getByRole("heading", { name: "Recent Notification Activity" })).toBeVisible();
   await expect(page.getByText(/No notification activity yet/)).toBeVisible();
   expect((await request.post(`${base}/__test/admin-audit/activity`)).ok()).toBe(true);
   await page.reload();
   const activity = page.locator("section").filter({ has: page.getByRole("heading", { name: "Recent Notification Activity" }) });
-  await expect(activity.getByText("Review request", { exact: true })).toBeVisible();
+  await expect(activity.getByRole("listitem").getByText("Review request", { exact: true })).toBeVisible();
   await expect(activity.getByText("sent: 1", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Simulated", { exact: true })).toBeVisible();
+  await activity.getByLabel("Type").selectOption("review_request");
+  await activity.getByRole("button", { name: "Filter activity" }).click();
+  await expect(page).toHaveURL(/type=review_request/);
+  await page.getByRole("tab", { name: "Delivery settings" }).click();
   for (const label of [/Booking reminders/, /Post-session review requests/]) {
     const toggle = page.getByRole("switch", { name: label });
     const initial = await toggle.getAttribute("aria-checked");
@@ -312,7 +325,7 @@ test("notification toggles reflect the saved value and survive reload", async ({
   }
   const reminders = page.getByRole("switch", { name: /Booking reminders/ });
   const saved = await reminders.getAttribute("aria-checked");
-  await page.route("**/admin/settings", (route) => (
+  await page.route("**/admin/notifications*", (route) => (
     route.request().method() === "POST" ? route.abort() : route.continue()
   ));
   await reminders.click();

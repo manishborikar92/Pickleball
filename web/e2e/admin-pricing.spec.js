@@ -25,6 +25,7 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   const cash = `${fixture.prefix}-CASH`;
   await openPricing(page, fixture.manager);
   await expect(page).toHaveURL(/\/admin\/pricing$/);
+  await page.getByRole("tab", { name: "Coupons" }).click();
   const coupons = page.getByRole("region", { name: "Coupons" });
   const rules = page.getByRole("region", { name: "Pricing rules" });
   await expect(coupons.getByText("No coupons on this page.")).toBeVisible();
@@ -34,6 +35,7 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
     await page.keyboard.press("Enter");
     const editor = coupons.getByRole("form", { name: "Add coupon" });
     await expect(editor.getByRole("heading")).toBeFocused();
+    await expect(coupons.getByRole("button", { name: "Add coupon" })).toHaveAttribute("aria-expanded", "true");
     await editor.getByLabel("Coupon code").fill(code.toLowerCase());
     await editor.getByLabel("Discount type").selectOption(kind);
     await editor.getByLabel("Discount value").fill(discount);
@@ -53,11 +55,15 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await expect(coupons.getByRole("button", { name: `Deactivate ${online}` })).toBeVisible();
   editor = await couponEditor(cash, "100", "flat");
   await editor.getByRole("button", { name: "Save coupon" }).click();
-  await coupons.getByRole("button", { name: `Edit ${cash}` }).click();
-  await coupons.getByLabel("Discount value").fill("150");
+  const cashCoupon = coupons.getByRole("listitem").filter({ hasText: cash });
+  await cashCoupon.getByRole("button", { name: `Edit ${cash}` }).click();
+  const couponEdit = cashCoupon.getByRole("form", { name: "Edit coupon" });
+  await expect(couponEdit).toBeVisible();
+  await couponEdit.getByLabel("Discount value").fill("150");
   await coupons.getByRole("button", { name: "Save coupon" }).click();
   await expect(coupons.getByRole("listitem").filter({ hasText: cash })).toContainText("150.00");
 
+  await page.getByRole("tab", { name: "Pricing rules" }).click();
   const addRule = async (name, priority) => {
     await rules.getByRole("button", { name: "Add pricing rule" }).click();
     const form = rules.getByRole("form", { name: "Add pricing rule" });
@@ -75,10 +81,16 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   const secondRule = `${fixture.prefix} second`;
   await addRule(firstRule, "10");
   await addRule(secondRule, "0");
-  await rules.getByRole("button", { name: `Edit ${secondRule}` }).click();
-  await rules.getByLabel("Priority", { exact: false }).fill("20");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const rule = rules.getByRole("listitem").filter({ hasText: secondRule });
+  const ruleTrigger = rule.getByRole("button", { name: `Edit ${secondRule}` });
+  await ruleTrigger.click();
+  const ruleEditor = rule.getByRole("form", { name: "Edit pricing rule" });
+  await expect(ruleEditor).toBeVisible();
+  await ruleEditor.getByLabel("Priority", { exact: false }).fill("20");
   await rules.getByRole("button", { name: "Save pricing rule" }).click();
   await expect(rules.getByRole("listitem").first()).toContainText(secondRule);
+  await expect(ruleTrigger).toBeFocused();
   for (const name of [firstRule, secondRule]) {
     await rules.getByRole("button", { name: `Deactivate ${name}` }).click();
     await expect(rules.getByRole("button", { name: `Activate ${name}` })).toBeVisible();
@@ -86,9 +98,9 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   await page.goto("/admin/bookings");
-  await page.getByRole("tab", { name: "Booking actions" }).click();
+  await page.getByRole("tab", { name: "Walk-in booking" }).click();
   const walkIn = page.getByRole("form", { name: "Record walk-in" });
-  await walkIn.getByRole("button", { name: "Load slots" }).click();
+  await walkIn.getByRole("button", { name: "Refresh slots" }).click();
   await walkIn.getByRole("checkbox", { name: fixture.courtName }).check();
   await walkIn.getByLabel("Start time").selectOption("13:00");
   await walkIn.getByLabel("Player name").fill("Pricing Walk-In");
@@ -103,7 +115,8 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   const staff = await browser.newPage({ baseURL });
   await openPricing(staff, fixture.staff);
   await expect(staff).toHaveURL(/\/admin\/overview$/);
-  await expect(staff.getByRole("heading", { name: "Pricing Manager" })).toHaveCount(0);
+  await expect(staff.getByRole("heading", { name: "Admin Command Center", exact: true })).toBeVisible();
+  await expect(staff.getByRole("heading", { name: "Pricing", exact: true })).toHaveCount(0);
   await staff.close();
 
   const guest = await browser.newPage({ baseURL });

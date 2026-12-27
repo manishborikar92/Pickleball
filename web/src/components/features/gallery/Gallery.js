@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, Play, X } from "lucide-react";
+import { ScrollableNav } from "@/components/shared/ScrollableNav";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/shared/Button";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -212,20 +213,21 @@ export function Gallery({ media }) {
 
   return (
     <>
-      <div role="group" aria-label="Filter gallery media" className="mt-5 mb-4 flex flex-wrap gap-2 sm:mt-6 sm:mb-5">
+      <ScrollableNav as="div" role="group" aria-label="Filter gallery media" activeKey={filter}
+        className="mt-5 mb-4 gap-2 sm:mt-6 sm:mb-5">
         {filters.map(({ label, kind }) => (
           <Button
             key={kind}
             type="button"
             variant="secondary"
             aria-pressed={filter === kind}
-            className="px-4 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-black sm:px-5"
+            className="px-4 focus-visible:ring-inset aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-black sm:px-5"
             onClick={() => setFilter(kind)}
           >
             {label}
           </Button>
         ))}
-      </div>
+      </ScrollableNav>
       <p aria-live="polite" className="sr-only">{items.length} {filter === "all" ? "gallery items" : currentFilter.label.toLowerCase()}</p>
       {items.length ? (
         <ul aria-label="Gallery media" className={cn("grid gap-2 sm:gap-3", single ? "max-w-xl grid-cols-1" : "grid-cols-2 md:grid-cols-3")}>

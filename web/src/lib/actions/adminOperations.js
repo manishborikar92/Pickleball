@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { revalidatePath, updateTag } from "next/cache";
 
 import { adminVenueRequest, venuePermission } from "@/lib/dal/adminOperations";
@@ -28,6 +29,7 @@ async function request({ venueId, permission, path, method, schema, input, idemp
     });
     if (refreshVenue) updateTag(venueTag(VENUE.slug));
     if (refreshPath) revalidatePath(refreshPath);
+    if (["/admin/schedule", "/admin/courts"].includes(refreshPath)) revalidatePath("/admin/overview");
     return ok(payload?.data ?? null);
   } catch (error) {
     const details = error.status >= 400 && error.status < 500 ? error.details : null;
@@ -41,8 +43,8 @@ async function request({ venueId, permission, path, method, schema, input, idemp
       ...(!error.status || error.status >= 500 ? { message: "The request could not be completed. Please retry." } : {}),
     });
     return { ...result, error: { ...result.error, expectedAmount: details?.expected_amount,
-      ...(details?.code === "COURT_BOOKING_CONFLICT" && { bookingConflict: {
-        bookingId: details.booking_id, date: details.slot_date, start: details.start_time, end: details.end_time,
+      ...(["COURT_BOOKING_CONFLICT", "CALENDAR_BOOKING_CONFLICT"].includes(details?.code) && { bookingConflict: {
+        courtId: details.court_id, bookingId: details.booking_id, date: details.slot_date, start: details.start_time, end: details.end_time,
       } }),
     } };
   }
@@ -73,14 +75,16 @@ export async function saveOperatingHours(venueId, id, input) {
 export async function saveScheduleException(venueId, id, input) {
   if (id && !venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
   return request({
-    venueId, permission: "edit_schedule", input, schema: exceptionSchema,
+    venueId, permission: "edit_schedule", input, schema: id ? exceptionSchema.extend({ expected_updated_at: revision }) : exceptionSchema,
     path: id ? `/exceptions/${id}` : "/exceptions", method: id ? "PATCH" : "POST", refreshPath: "/admin/schedule",
   });
 }
 
-export async function deleteScheduleException(venueId, id) {
+const revision = z.iso.datetime({ precision: 3 });
+export async function deleteScheduleException(venueId, id, expected) {
+  if (!revision.safeParse(expected).success) return fail(null, { message: "Reload the exception before deleting it." });
   if (!venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
-  return request({ venueId, permission: "edit_schedule", path: `/exceptions/${id}`, method: "DELETE", refreshPath: "/admin/schedule" });
+  return request({ venueId, permission: "edit_schedule", path: `/exceptions/${id}?expected_updated_at=${encodeURIComponent(expected)}`, method: "DELETE", refreshPath: "/admin/schedule" });
 }
 
 export async function getAdminSlots(venueId, kind, date) {

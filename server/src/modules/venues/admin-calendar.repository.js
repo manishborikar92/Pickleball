@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { getPrisma } from '../../lib/prisma.js';
 import { NotFoundError } from '../../utils/api-error.js';
 import { buildPagination } from '../../utils/pagination.js';
@@ -34,7 +35,6 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
     },
 
     async listExceptions(venueId, query) {
-      const { skip, limit } = buildPagination(query);
       const where = {
         venueId,
         venue: { isActive: true, deletedAt: null },
@@ -44,11 +44,12 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
           ...(query.to ? { lte: toDateValue(query.to) } : {}),
         } } : {}),
       };
-      const [rows, total] = await Promise.all([
-        db().scheduleException.findMany({ where, skip, take: limit, orderBy: exceptionOrder }),
-        db().scheduleException.count({ where }),
-      ]);
-      return { rows, pagination: buildPagination(query, total).pagination };
+      return db().$transaction(async tx => {
+        const total = await tx.scheduleException.count({ where });
+        const { skip, limit, pagination } = buildPagination(query, total, { clamp: true });
+        const rows = await tx.scheduleException.findMany({ where, skip, take: limit, orderBy: exceptionOrder });
+        return { rows, pagination };
+      }, { isolationLevel: 'RepeatableRead' });
     },
 
     edit(venueId, work) {
@@ -59,7 +60,9 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
       return tx.court.findFirst({ where: { id, venueId, deletedAt: null } });
     },
 
-    lockPendingCourtBookings(tx, venueId, courtId, startDate) {
+    lockPendingBookings(tx, venueId, { courtIds, startDate, dates }) {
+      const courts = courtIds ? Prisma.sql`AND s.court_id IN (${Prisma.join(courtIds.map(id => Prisma.sql`${id}::uuid`))})` : Prisma.empty;
+      const days = dates ? Prisma.sql`s.slot_date IN (${Prisma.join(dates)})` : Prisma.sql`s.slot_date >= ${startDate}::date`;
       // Confirmation, wallet payment and expiry take this same booking lock.
       // Include expired-but-still-pending holds: a confirmation might have
       // started before their deadline and still be committing.
@@ -68,7 +71,7 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
         WHERE b.venue_id = ${venueId}::uuid AND b.status = 'pending_payment'
           AND EXISTS (
             SELECT 1 FROM booking_slots s WHERE s.booking_id = b.id
-              AND s.court_id = ${courtId}::uuid AND s.slot_date >= ${startDate}::date
+              ${courts} AND ${days}
           )
         ORDER BY b.id FOR NO KEY UPDATE OF b
       `;

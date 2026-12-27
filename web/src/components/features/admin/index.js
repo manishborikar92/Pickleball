@@ -1,6 +1,6 @@
 export { BookingsManager } from "./BookingsManager";
 export { AdminOverview } from "./AdminOverview";
-export { SettingsView } from "./SettingsView";
+export { NotificationsManager } from "./NotificationsManager";
 export { CourtsManager } from "./CourtsManager";
 export { PricingManager } from "./PricingManager";
 export { RewardsManager } from "./RewardsManager";

@@ -9,55 +9,18 @@
  * (`edit_pricing` for mechanisms, `manage_bookings` for instances) — a stale
  * client role can never over-write. Mechanism input is validated
  * authoritatively with the shared `rewardMechanismSchema` (HI-2). All reads
- * these actions affect are uncached DAL reads, so consumers refresh the route
- * after a success instead of tag revalidation.
+ * these actions affect are uncached DAL reads. A successful mutation
+ * revalidates the Rewards page.
  */
 
 import { getRewardInstancesForModeration } from "@/lib/dal/rewardsAdmin";
 import { z } from "zod";
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-
-import { apiRequest } from "@/lib/dal/httpClient";
-import { verifySession } from "@/lib/dal/session";
-import { venuePermission } from "@/lib/dal/adminOperations";
-import {
-  normalizeModerationInstance,
-  normalizeRewardMechanism,
-} from "@/lib/normalizers";
+import { adminVenueRequest } from "@/lib/dal/adminOperations";
+import { venueIdSchema } from "@/lib/schemas/admin-operations";
+import { normalizeRewardMechanism } from "@/lib/normalizers";
 import { rewardMechanismSchema, redemptionNoteSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
-import { COOKIE_NAMES } from "@/config/auth.config";
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-async function readTokens() {
-  const cookieStore = await cookies();
-  return {
-    accessToken: cookieStore.get(COOKIE_NAMES.ACCESS_TOKEN)?.value || "",
-    refreshToken: cookieStore.get(COOKIE_NAMES.REFRESH_TOKEN)?.value || "",
-  };
-}
-
-async function requireActionPermission(permission, venueId) {
-  const session = await verifySession();
-  if (!session?.user) {
-    return fail(null, {
-      code: "unauthorized",
-      status: 401,
-      message: "Your session has expired. Please sign in again.",
-    });
-  }
-  const allowed = venueId ? venuePermission(session, venueId, permission) : session.permissions.includes(permission);
-  if (!allowed || session.forcePasswordChange) {
-    return fail(null, {
-      code: "forbidden",
-      status: 403,
-      message: "You do not have permission to perform this action.",
-    });
-  }
-  return null;
-}
 
 /** Builds the backend mechanism payload from validated form input. */
 function toMechanismBody(parsed) {
@@ -66,6 +29,8 @@ function toMechanismBody(parsed) {
     instance_expiry_days: parsed.instance_expiry_days,
     is_active: parsed.is_active,
     config: {
+      ...(parsed.card_theme !== undefined && { card_theme: parsed.card_theme }),
+      ...(parsed.segment_count !== undefined && { segment_count: parsed.segment_count }),
       prizes: parsed.prizes.map((prize) => ({
         id: prize.id,
         label: prize.label,
@@ -80,242 +45,74 @@ function toMechanismBody(parsed) {
   };
 }
 
-/**
- * Creates a reward mechanism for the venue. `edit_pricing`.
- * @param {string} venueId
- * @param {object} input - Unvalidated editor state.
- */
-export async function createRewardMechanismAction(venueId, input) {
-  const denied = await requireActionPermission("edit_pricing", venueId);
-  if (denied) return denied;
-
-  if (typeof venueId !== "string" || !UUID_PATTERN.test(venueId)) {
-    return fail(null, { code: "bad_request", message: "Invalid venue reference." });
-  }
-  const parsed = rewardMechanismSchema.safeParse(input);
-  if (!parsed.success) {
-    return fail(null, {
-      code: "bad_request",
-      message: parsed.error.issues[0]?.message || "Please complete the mechanism form.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    });
-  }
-
+async function mutate(venueId, permission, path, method, body) {
+  if (!venueIdSchema.safeParse(venueId).success) return fail(null, { message: "Invalid venue reference." });
   try {
-    const tokens = await readTokens();
-    const { payload } = await apiRequest("/api/v1/rewards/mechanisms", {
-      method: "POST",
-      body: {
-        venue_id: venueId,
-        type: parsed.data.type,
-        trigger_event: "booking_confirmed",
-        ...toMechanismBody(parsed.data),
-      },
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
-    return ok(normalizeRewardMechanism(payload.data));
-  } catch (error) {
-    if (error?.code === "bad_request") {
-      return fail(error);
-    }
-    return fail(error, { message: "We couldn't create the mechanism. Please try again." });
-  }
-}
-
-/**
- * Updates a mechanism (name, prize pool, expiry, active state). `edit_pricing`.
- * @param {string} mechanismId
- * @param {object} input - Unvalidated editor state.
- */
-export async function updateRewardMechanismAction(mechanismId, input) {
-  const denied = await requireActionPermission("edit_pricing");
-  if (denied) return denied;
-
-  if (typeof mechanismId !== "string" || !UUID_PATTERN.test(mechanismId)) {
-    return fail(null, { code: "bad_request", message: "Invalid mechanism reference." });
-  }
-  const parsed = rewardMechanismSchema.safeParse(input);
-  if (!parsed.success) {
-    return fail(null, {
-      code: "bad_request",
-      message: parsed.error.issues[0]?.message || "Please complete the mechanism form.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    });
-  }
-
-  try {
-    const tokens = await readTokens();
-    const { payload } = await apiRequest(`/api/v1/rewards/mechanisms/${mechanismId}`, {
-      method: "PATCH",
-      body: toMechanismBody(parsed.data),
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
-    return ok(normalizeRewardMechanism(payload.data));
-  } catch (error) {
-    if (error?.code === "not_found") {
-      return fail(error, { message: "This mechanism no longer exists." });
-    }
-    if (error?.code === "bad_request") {
-      return fail(error);
-    }
-    return fail(error, { message: "We couldn't save the mechanism. Please try again." });
-  }
-}
-
-/**
- * Toggles a mechanism's active state without touching its config. `edit_pricing`.
- * @param {string} mechanismId
- * @param {boolean} isActive
- */
-export async function setRewardMechanismActiveAction(mechanismId, isActive) {
-  const denied = await requireActionPermission("edit_pricing");
-  if (denied) return denied;
-
-  if (typeof mechanismId !== "string" || !UUID_PATTERN.test(mechanismId)) {
-    return fail(null, { code: "bad_request", message: "Invalid mechanism reference." });
-  }
-
-  try {
-    const tokens = await readTokens();
-    const { payload } = await apiRequest(`/api/v1/rewards/mechanisms/${mechanismId}`, {
-      method: "PATCH",
-      body: { is_active: Boolean(isActive) },
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
-    return ok(normalizeRewardMechanism(payload.data));
-  } catch (error) {
-    if (error?.code === "not_found") {
-      return fail(error, { message: "This mechanism no longer exists." });
-    }
-    return fail(error, { message: "We couldn't update the mechanism. Please try again." });
-  }
-}
-
-/**
- * Marks a revealed voucher redeemed at the stall. `manage_bookings`.
- * First redemption wins — a concurrent scan gets the backend's 409.
- * @param {string} instanceId
- * @param {string} [note]
- */
-export async function redeemVoucherAction(instanceId, note = "") {
-  const denied = await requireActionPermission("manage_bookings");
-  if (denied) return denied;
-
-  if (typeof instanceId !== "string" || !UUID_PATTERN.test(instanceId)) {
-    return fail(null, { code: "bad_request", message: "Invalid reward reference." });
-  }
-  const parsedNote = redemptionNoteSchema.parse(note);
-
-  try {
-    const tokens = await readTokens();
-    const { payload } = await apiRequest(`/api/v1/rewards/instances/${instanceId}/redeem`, {
-      method: "PATCH",
-      body: parsedNote ? { note: parsedNote } : {},
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
+    const payload = await adminVenueRequest(venueId, permission, path, { method, body });
     revalidatePath("/admin/rewards");
-    return ok({
-      instanceId: payload.data.instance_id,
-      voucherCode: payload.data.voucher_code,
-      redeemedAt: payload.data.redeemed_at,
-      redemptionNote: payload.data.redemption_note || "",
-    });
+    return ok(payload.data);
   } catch (error) {
-    if (error?.status === 410) {
-      return fail(error, { code: "gone", message: "This voucher's validity period has passed." });
-    }
-    if (error?.code === "conflict") {
-      // VOUCHER_ALREADY_REDEEMED and VOUCHER_NOT_REDEEMABLE both surface the
-      // backend message — it is specific and actionable at the counter.
-      return fail(error);
-    }
-    if (error?.code === "not_found") {
-      return fail(error, { message: "We couldn't find this reward." });
-    }
-    return fail(error, { message: "We couldn't redeem the voucher. Please try again." });
+    return fail(error, error.status >= 400 && error.status < 500 ? {} : { message: "Could not confirm the result. Refresh before retrying." });
   }
 }
 
-/**
- * Manually expires a pending (unrevealed) instance. `manage_bookings`.
- * @param {string} instanceId
- */
-export async function expireRewardInstanceAction(instanceId) {
-  const denied = await requireActionPermission("manage_bookings");
-  if (denied) return denied;
-
-  if (typeof instanceId !== "string" || !UUID_PATTERN.test(instanceId)) {
-    return fail(null, { code: "bad_request", message: "Invalid reward reference." });
-  }
-
-  try {
-    const tokens = await readTokens();
-    const { payload } = await apiRequest(`/api/v1/rewards/instances/${instanceId}/expire`, {
-      method: "PATCH",
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
-    revalidatePath("/admin/rewards");
-    return ok({ instanceId: payload.data.instance_id, status: payload.data.status });
-  } catch (error) {
-    if (error?.code === "conflict") {
-      return fail(error, { message: "Only pending rewards can be expired." });
-    }
-    if (error?.code === "not_found") {
-      return fail(error, { message: "We couldn't find this reward." });
-    }
-    return fail(error, { message: "We couldn't expire the reward. Please try again." });
-  }
+export async function saveRewardMechanism(venueId, mechanismId, input, revision) {
+  if (mechanismId && !venueIdSchema.safeParse(mechanismId).success) return fail(null, { message: "Invalid configuration." });
+  const parsed = rewardMechanismSchema.safeParse(input);
+  if (!parsed.success) return fail(null, { message: parsed.error.issues[0].message });
+  const body = {
+    ...toMechanismBody(parsed.data),
+    ...(mechanismId
+      ? { expected_updated_at: revision, valid_from: input.valid_from, valid_until: input.valid_until }
+      : { type: parsed.data.type, trigger_event: "booking_confirmed",
+        ...(input.valid_from && { valid_from: input.valid_from }),
+        ...(input.valid_until && { valid_until: input.valid_until }) }),
+  };
+  const result = await mutate(venueId, "edit_pricing", "/reward-mechanisms" + (mechanismId ? "/" + mechanismId : ""),
+    mechanismId ? "PATCH" : "POST", body);
+  return result.ok ? ok(normalizeRewardMechanism(result.data)) : result;
 }
 
-/**
- * Looks up instances by voucher code (exact) for the redemption desk.
- * `manage_bookings`. A thin action wrapper over the moderation listing so the
- * client lookup box can query without a page reload.
- * @param {string} venueId
- * @param {string} voucherCode
- */
+export async function setRewardMechanismActiveAction(venueId, id, isActive, revision) {
+  if (!venueIdSchema.safeParse(id).success || typeof isActive !== "boolean") return fail(null, { message: "Invalid configuration." });
+  const result = await mutate(venueId, "edit_pricing", "/reward-mechanisms/" + id, "PATCH", {
+    is_active: isActive, expected_updated_at: revision,
+  });
+  return result.ok ? ok(normalizeRewardMechanism(result.data)) : result;
+}
+
+export async function redeemVoucherAction(venueId, id, note = "") {
+  if (!venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid reward." });
+  const parsed = redemptionNoteSchema.safeParse(note);
+  if (!parsed.success) return fail(null, { message: "Check the redemption note." });
+  return mutate(venueId, "manage_bookings", "/reward-instances/" + id + "/redemption", "POST", { note: parsed.data });
+}
+
+export async function expireRewardInstanceAction(venueId, id) {
+  if (!venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid reward." });
+  return mutate(venueId, "manage_bookings", "/reward-instances/" + id + "/expiration", "POST");
+}
+
 export async function lookupVoucherAction(venueId, voucherCode) {
-  const denied = await requireActionPermission("manage_bookings", venueId);
-  if (denied) return denied;
-
-  if (typeof venueId !== "string" || !UUID_PATTERN.test(venueId)) {
-    return fail(null, { code: "bad_request", message: "Invalid venue reference." });
-  }
   const code = String(voucherCode || "").trim().toUpperCase();
-  if (!code || code.length > 20) {
-    return fail(null, { code: "bad_request", message: "Enter a voucher code to look up." });
-  }
-
+  if (!code || code.length > 20 || !venueIdSchema.safeParse(venueId).success) return fail(null, { message: "Enter a valid voucher code." });
   try {
-    const tokens = await readTokens();
-    const params = new URLSearchParams({ venue_id: venueId, voucher_code: code, page: "1", limit: "5" });
-    const { payload } = await apiRequest(`/api/v1/rewards/instances/moderation?${params}`, {
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
-    return ok((payload.data || []).map(normalizeModerationInstance));
+    const result = await getRewardInstancesForModeration(venueId, { voucherCode: code, limit: 5 });
+    return ok(result.instances);
   } catch (error) {
-    return fail(error, { message: "We couldn't look up that voucher. Please try again." });
+    return fail(error, { message: "Could not look up that voucher. Please retry." });
   }
 }
 
 const issuedQuery = z.object({
   search: z.string().trim().max(80),
-  state: z.enum(["", "pending", "revealed", "expired", "redeemed"]),
+  status: z.enum(["", "pending", "revealed", "expired", "redeemed"]),
   page: z.number().int().min(1).max(10000000),
   limit: z.number().int().min(1).max(100),
   sort: z.enum(["expiresAt", "userName"]),
   direction: z.enum(["asc", "desc"]),
 });
 
-export async function readIssuedRewards(input) {
-  const { state, ...query } = issuedQuery.parse(input);
-  const filter = state === "redeemed" ? { redeemed: true } :
-    { status: state, ...(state === "revealed" && { redeemed: false }) };
-  return getRewardInstancesForModeration({ ...query, ...filter });
+export async function readIssuedRewards(venueId, input) {
+  return getRewardInstancesForModeration(venueId, issuedQuery.parse(input));
 }

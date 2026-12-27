@@ -1,4 +1,7 @@
+import { nextRevision } from '../../shared/admin-management.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import {
+  BadRequestError,
   AppError,
   ConflictError,
   NotFoundError,
@@ -12,6 +15,10 @@ import {
   VOUCHER_CODE_PREFIX,
   VOUCHER_CODE_RANDOM_LENGTH,
 } from './rewards.constants.js';
+
+function checkWindow(from, until) {
+  if (from && until && until <= from) throw new BadRequestError('End date must be after the start date');
+}
 
 const addDays = (date, days) => new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
 
@@ -182,7 +189,6 @@ export const createRewardIssuanceService = ({
 
 export const createRewardsService = ({
   repository,
-  authorizationService,
   rng = Math.random,
   clock = () => new Date(),
   logger = defaultLogger,
@@ -281,50 +287,54 @@ export const createRewardsService = ({
 
     // ── Voucher redemption (manage_bookings) ────────────────────────────
 
-    async redeemVoucher({ userId, instanceId, note }) {
-      const now = clock();
-      const instance = await repository.getInstanceById({ instanceId });
-      if (!instance) {
-        throw new NotFoundError('Reward not found', { code: REWARD_ERROR_CODES.NOT_FOUND });
-      }
-      await this.assertModerationAccess({ userId, venueId: instance.mechanism.venueId });
+    async redeemVoucher(context) {
+      const { instanceId, note, venueId } = context;
+      const saved = await repository.adminWrite(context, Permissions.MANAGE_BOOKINGS, 'reward:redeemed', async tx => {
+        const instance = await repository.getInstanceById({ tx, instanceId, venueId });
+        const now = clock();
+        if (!instance) {
+          throw new NotFoundError('Reward not found', { code: REWARD_ERROR_CODES.NOT_FOUND });
+        }
 
-      if (instance.status !== 'revealed' || instance.prizeType !== 'voucher' || !instance.voucherCode) {
-        throw new ConflictError('Only revealed vouchers can be redeemed', {
-          code: REWARD_ERROR_CODES.VOUCHER_NOT_REDEEMABLE,
-        });
-      }
-      if (instance.redeemedAt) {
-        throw new ConflictError('Voucher has already been redeemed', {
-          code: REWARD_ERROR_CODES.VOUCHER_ALREADY_REDEEMED,
-        });
-      }
-      if (instance.voucherValidUntil && instance.voucherValidUntil <= now) {
-        throw new AppError('Voucher validity period has passed', 410, {
-          code: REWARD_ERROR_CODES.VOUCHER_EXPIRED,
-        });
-      }
+        if (instance.status !== 'revealed' || instance.prizeType !== 'voucher' || !instance.voucherCode) {
+          throw new ConflictError('Only revealed vouchers can be redeemed', {
+            code: REWARD_ERROR_CODES.VOUCHER_NOT_REDEEMABLE,
+          });
+        }
+        if (instance.redeemedAt) {
+          throw new ConflictError('Voucher has already been redeemed', {
+            code: REWARD_ERROR_CODES.VOUCHER_ALREADY_REDEEMED,
+          });
+        }
+        if (instance.voucherValidUntil && instance.voucherValidUntil <= now) {
+          throw new AppError('Voucher validity period has passed', 410, {
+            code: REWARD_ERROR_CODES.VOUCHER_EXPIRED,
+          });
+        }
 
-      const result = await repository.redeemVoucher({ instanceId, now, note });
-      if (result.count === 0) {
-        // A concurrent redemption won the redeemedAt-null guard.
-        throw new ConflictError('Voucher has already been redeemed', {
-          code: REWARD_ERROR_CODES.VOUCHER_ALREADY_REDEEMED,
-        });
-      }
+        const result = await repository.redeemVoucher({ tx, instanceId, now, note });
+        if (result.count === 0) {
+          // A concurrent redemption won the redeemedAt-null guard.
+          throw new ConflictError('Voucher has already been redeemed', {
+            code: REWARD_ERROR_CODES.VOUCHER_ALREADY_REDEEMED,
+          });
+        }
 
-      logger.info('Voucher redeemed', {
-        operation: 'rewards:redeem',
-        instanceId,
-        voucherCode: instance.voucherCode,
+        logger.info('Voucher redeemed', {
+          operation: 'rewards:redeem',
+          instanceId,
+          venueId, actorId: context.userId, requestId: context.requestId,
+        });
+
+        return {
+          userId: instance.userId, instance_id: instanceId,
+          voucher_code: instance.voucherCode,
+          redeemed_at: now,
+          ...(note ? { redemption_note: note } : {}),
+        };
       });
-
-      return {
-        instance_id: instanceId,
-        voucher_code: instance.voucherCode,
-        redeemed_at: now,
-        ...(note ? { redemption_note: note } : {}),
-      };
+      return { instance_id: saved.instance_id, voucher_code: saved.voucher_code, redeemed_at: saved.redeemed_at,
+        ...(note && { redemption_note: note }) };
     },
 
     // ── Expiry sweeper (scheduler job) ──────────────────────────────────
@@ -342,60 +352,33 @@ export const createRewardsService = ({
       return mechanisms.map(serializeMechanism);
     },
 
-    async createMechanism({ input }) {
-      const venueOk = await repository.venueExists({ venueId: input.venue_id });
-      if (!venueOk) {
-        throw new NotFoundError('Venue not found');
-      }
-
-      const mechanism = await repository.createMechanism({
-        data: {
-          venueId: input.venue_id,
-          name: input.name,
-          type: input.type,
-          triggerEvent: input.trigger_event,
-          config: input.config,
-          instanceExpiryDays: input.instance_expiry_days,
-          isActive: input.is_active,
-          validFrom: input.valid_from ?? null,
-          validUntil: input.valid_until ?? null,
-        },
-      });
+    async createMechanism(context) {
+      const { venueId, input } = context;
+      checkWindow(input.valid_from, input.valid_until);
+      const mechanism = await repository.adminWrite(context, Permissions.EDIT_PRICING, 'reward_mechanism:create', tx =>
+        repository.createMechanism({ tx, data: {
+          venueId, name: input.name, type: input.type, triggerEvent: input.trigger_event,
+          config: input.config, instanceExpiryDays: input.instance_expiry_days, isActive: input.is_active,
+          validFrom: input.valid_from ?? null, validUntil: input.valid_until ?? null,
+        } }));
       return serializeMechanism(mechanism);
     },
 
-    async updateMechanism({ userId, mechanismId, input }) {
-      const mechanism = await repository.getMechanismById({ mechanismId });
-      if (!mechanism) {
-        throw new NotFoundError('Reward mechanism not found');
-      }
-
-      // Authorization resolved against the mechanism's own venue (the route
-      // cannot know it) — mirrors the reviews moderation pattern. Unauthorized
-      // callers receive 404 to avoid leaking mechanism existence.
-      if (authorizationService) {
-        const hasPerm = await authorizationService.hasPermission({
-          userId,
-          venueId: mechanism.venueId,
-          permission: 'edit_pricing',
-        });
-        if (!hasPerm) {
-          throw new NotFoundError('Reward mechanism not found');
+    async updateMechanism(context) {
+      const { venueId, mechanismId, input } = context;
+      const updated = await repository.adminWrite(context, Permissions.EDIT_PRICING, 'reward_mechanism:update', async tx => {
+        const current = await repository.getMechanismById({ tx, venueId, mechanismId });
+        if (!current) throw new NotFoundError('Reward configuration not found');
+        const data = { updatedAt: nextRevision(current, input.expected_updated_at, clock()) };
+        for (const [key, field] of Object.entries({
+          name: 'name', config: 'config', instance_expiry_days: 'instanceExpiryDays',
+          is_active: 'isActive', valid_from: 'validFrom', valid_until: 'validUntil',
+        })) {
+          if (input[key] !== undefined) data[field] = input[key];
         }
-      }
-
-      const updated = await repository.updateMechanism({
-        mechanismId,
-        data: {
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.config !== undefined ? { config: input.config } : {}),
-          ...(input.instance_expiry_days !== undefined
-            ? { instanceExpiryDays: input.instance_expiry_days }
-            : {}),
-          ...(input.is_active !== undefined ? { isActive: input.is_active } : {}),
-          ...(input.valid_from !== undefined ? { validFrom: input.valid_from } : {}),
-          ...(input.valid_until !== undefined ? { validUntil: input.valid_until } : {}),
-        },
+        const merged = { ...current, ...data };
+        checkWindow(merged.validFrom, merged.validUntil);
+        return repository.updateMechanism({ tx, mechanismId, data });
       });
       return serializeMechanism(updated);
     },
@@ -403,7 +386,7 @@ export const createRewardsService = ({
     // ── Instance moderation (manage_bookings) ───────────────────────────
 
     async getModerationInstances({ venueId, search, sort, direction, status, mechanismId, voucherCode, redeemed, page = 1, limit = 20 }) {
-      const { instances, total } = await repository.getModerationInstances({
+      const { instances, pagination } = await repository.getModerationInstances({
         venueId, search, sort, direction,
         status,
         mechanismId,
@@ -414,38 +397,30 @@ export const createRewardsService = ({
       });
       return {
         data: instances.map(serializeModerationInstance),
-        pagination: { page, limit, total, total_pages: Math.ceil(total / limit) },
+        pagination: { page: pagination.page, limit: pagination.limit, total: pagination.total, total_pages: pagination.totalPages },
       };
     },
 
-    async expireInstanceManually({ userId, instanceId }) {
-      const instance = await repository.getInstanceById({ instanceId });
-      if (!instance) {
-        throw new NotFoundError('Reward not found', { code: REWARD_ERROR_CODES.NOT_FOUND });
-      }
-      await this.assertModerationAccess({ userId, venueId: instance.mechanism.venueId });
+    async expireInstanceManually(context) {
+      const { instanceId, venueId } = context;
+      await repository.adminWrite(context, Permissions.MANAGE_BOOKINGS, 'reward:expired', async tx => {
+        const instance = await repository.getInstanceById({ tx, instanceId, venueId });
+        if (!instance) {
+          throw new NotFoundError('Reward not found', { code: REWARD_ERROR_CODES.NOT_FOUND });
+        }
 
-      const result = await repository.expireInstance({ instanceId });
-      if (result.count === 0) {
-        throw new ConflictError('Only pending rewards can be expired', {
-          code: instance.status === 'revealed'
-            ? REWARD_ERROR_CODES.ALREADY_REVEALED
-            : REWARD_ERROR_CODES.EXPIRED,
-        });
-      }
+        const result = await repository.expireInstance({ tx, instanceId });
+        if (result.count === 0) {
+          throw new ConflictError('Only pending rewards can be expired', {
+            code: instance.status === 'revealed'
+              ? REWARD_ERROR_CODES.ALREADY_REVEALED
+              : REWARD_ERROR_CODES.EXPIRED,
+          });
+        }
+        return { instance_id: instanceId, userId: instance.userId };
+      });
       return { instance_id: instanceId, status: 'expired' };
     },
 
-    async assertModerationAccess({ userId, venueId }) {
-      if (!authorizationService) return;
-      const hasPerm = await authorizationService.hasPermission({
-        userId,
-        venueId,
-        permission: 'manage_bookings',
-      });
-      if (!hasPerm) {
-        throw new NotFoundError('Reward not found', { code: REWARD_ERROR_CODES.NOT_FOUND });
-      }
-    },
   };
 };

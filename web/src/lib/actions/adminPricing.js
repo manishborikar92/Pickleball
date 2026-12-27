@@ -11,7 +11,7 @@ async function save(venueId, id, input, page, path, schema) {
   if (!venueIdSchema.safeParse(venueId).success || !validPage(page) || (id !== null && !venueIdSchema.safeParse(id).success)) {
     return fail(null, { message: "Invalid pricing reference.", status: 400 });
   }
-  const parsed = schema.safeParse(input);
+  const parsed = (id ? schema.refine(value => Boolean(value.expected_updated_at)) : schema).safeParse(input);
   if (!parsed.success) return fail(null, { status: 400, message: "Check the highlighted fields.",
     fieldErrors: collectErrors(parsed.error.issues),
   });

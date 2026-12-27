@@ -1,12 +1,13 @@
 import Link from "next/link";
+import { ScrollableNav } from "./ScrollableNav";
 
-export const filterItem = "min-h-11 rounded-lg border border-line bg-surface p-2.5 text-[13px] font-medium hover:border-accent aria-[current=page]:border-accent aria-[current=page]:bg-surface-high aria-[current=page]:text-accent sm:min-h-10 sm:px-3";
+export const filterItem = "min-h-11 rounded-lg border border-line bg-surface p-2.5 text-[13px] font-medium focus-visible:outline-offset-[-2px] hover:border-accent aria-[current=page]:border-accent aria-[current=page]:bg-surface-high aria-[current=page]:text-accent sm:min-h-10 sm:px-3";
 
-export function FilterNav({ label, children }) {
+export function FilterNav({ label, activeKey, children }) {
   return (
-    <nav aria-label={label} className="my-3 flex flex-wrap items-center gap-1.5">
+    <ScrollableNav aria-label={label} activeKey={activeKey} className="my-3 items-center gap-1.5">
       {children}
-    </nav>
+    </ScrollableNav>
   );
 }
 
@@ -20,7 +21,7 @@ export function CollectionNav({ path, pagination, filter = "status", value = "",
     return path + (query.size ? "?" + query : "");
   }
   return (
-    <FilterNav label="Collection pages">
+    <FilterNav label="Collection pages" activeKey={value}>
       {Object.keys(options).length > 0 && Object.entries({ "": "All", ...options }).map(([key, label]) =>
         <Link className={filterItem} key={key} href={href(1, key)} aria-current={key === value ? "page" : undefined}>{label}</Link>
       )}

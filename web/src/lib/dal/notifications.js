@@ -1,6 +1,6 @@
 /**
  * dal/notifications.js — Admin notification settings + dispatch-log reads for
- * the settings panel.
+ * the Notifications page.
  *
  * Per-venue, permission-gated, and moderation-sensitive → uncached,
  * session-verified at the boundary (ADR-W002). The role check here is the
@@ -9,7 +9,7 @@
  */
 
 import "server-only";
-import { readVenuePanel } from "@/lib/dal/adminOperations";
+import { adminVenueRequest } from "@/lib/dal/adminOperations";
 import {
   normalizeNotificationLogRow,
   normalizeNotificationSettings,
@@ -19,8 +19,8 @@ import {
  * `manage_venues`. Returns both-off defaults when no row exists yet.
  * @returns {Promise<{ venueId: string, settings: object }>}
  */
-export async function getNotificationSettings() {
-  const { venueId, payload } = await readVenuePanel("manage_venues", "notifications/settings");
+export async function getNotificationSettings(venueId) {
+  const payload = await adminVenueRequest(venueId, "manage_venues", "/notification-settings");
   return {
     venueId,
     settings: normalizeNotificationSettings(payload.data),
@@ -30,13 +30,13 @@ export async function getNotificationSettings() {
 /**
  * Recent notification dispatch activity for the venue, plus per-status counts.
  * `manage_bookings`.
- * @param {{ limit?: number, page?: number, status?: string }} [opts]
- * @returns {Promise<{ venueId: string, rows: object[], summary: object }>}
+ * @param {{ limit?: number, page?: number, status?: string, type?: string }} [opts]
+ * @returns {Promise<{ venueId: string, rows: object[], pagination: object, summary: object }>}
  */
-export async function getNotificationLog({ status, page = 1, limit = 8 } = {}) {
-  const { venueId, payload } = await readVenuePanel("manage_bookings", "notifications/log", {
-    ...(status && { status }), page, limit,
-  });
+export async function getNotificationLog(venueId, { status, type, page = 1, limit = 8 }) {
+  const payload = await adminVenueRequest(venueId, "manage_bookings", "/notifications?" + new URLSearchParams({
+    ...(status && { status }), ...(type && { type }), page, limit,
+  }));
   return {
     venueId,
     pagination: payload.meta.pagination,

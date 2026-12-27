@@ -7,7 +7,17 @@ import { couponCode } from '../venues/coupons.js';
 
 const strict = (fields) => Joi.object(fields).required().prefs({ stripUnknown: false });
 export const adminBookingListQuery = calendarListQuery.keys({
+  group: Joi.string().valid('customer', 'booked_sessions', 'live_holds', 'active_blocks', 'released_blocks', 'past_blocks'),
+  booking_type: Joi.string().valid('online', 'walk_in', 'admin_block'),
   status: Joi.string().valid('pending_payment', 'confirmed', 'expired', 'cancelled', 'walk_in', 'admin_block', 'completed'),
+}).custom((query, helpers) => {
+  const { group, booking_type: type, status } = query;
+  if (group?.endsWith('_blocks') && (status || type)) return helpers.error('any.invalid');
+  if (group && type === 'admin_block') return helpers.error('any.invalid');
+  if (group === 'live_holds' && (status || type === 'walk_in')) return helpers.error('any.invalid');
+  if (group === 'booked_sessions' && status && !['confirmed', 'completed', 'walk_in'].includes(status)) return helpers.error('any.invalid');
+  if ((type && type !== 'admin_block' && status === 'admin_block') || (group && status === 'admin_block')) return helpers.error('any.invalid');
+  return query;
 });
 export const adminAvailabilityQuery = strict({
   date: calendarDate.required(),

@@ -93,6 +93,27 @@ select option {
   display: none;
 }
 
+@utility horizontal-nav {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  white-space: nowrap;
+
+  & > * {
+    flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    scroll-behavior: auto;
+  }
+}
+
 /* ── 6. Component-Specific Scroll Animations ─────────── */
 @media (max-width: 639px) {
   .slider-nav-animation-fadein {

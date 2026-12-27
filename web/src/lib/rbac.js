@@ -17,7 +17,7 @@ export const routeAccess = {
   "/admin/rewards": { auth: true, permission: "manage_bookings" },
   "/admin/courts": { auth: true, permission: "manage_courts" },
   "/admin/users": { auth: true, permission: "manage_bookings" },
-  "/admin/settings": { auth: true, permission: "manage_venues" },
+  "/admin/notifications": { auth: true, permission: "manage_venues" },
 };
 
 /**
@@ -41,7 +41,9 @@ export function canAccessAdminPage(pathname, permissions = []) {
   const access = getRouteAccess(pathname);
   if (!access || !pathname.startsWith("/admin")) return false;
   return permissions.includes(access.permission)
-    || (pathname === "/admin/users" && (permissions.includes("manage_courts") || permissions.includes("issue_credits")))
+    || (pathname === "/admin/users" && permissions.includes("manage_courts"))
+    || (pathname === "/admin/rewards" && permissions.includes("edit_pricing"))
+    || (pathname === "/admin/notifications" && permissions.includes("manage_bookings"))
     || (pathname === "/admin/bookings" && permissions.includes("walk_in_entry"));
 }
 

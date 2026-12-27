@@ -15,7 +15,7 @@
 - Venue-scoped operating hours, daily exceptions with date/court filtering, administrative court metadata and operational status management, cash walk-ins, administrative court blocks, and the admin bookings list.
 - Venue-scoped overview metrics, facility-initiated cancellation with transactional wallet credit, and administrative court-block release.
 - In-process scheduler (`core/scheduler.js`) driving slot hold cleanup, payment reconciliation, reward expiry, and PostgreSQL outbox notification dispatch (T-24h/T-2h reminders, post-session review requests — ADR-011).
-- Admin settings UI (`/admin/settings`) with accessible notification toggles and recent activity log.
+- Admin settings UI (`/admin/notifications`) with accessible notification toggles and recent activity log.
 - OpenAPI JSON and Swagger UI (`openapi.spec.js`).
 - Generated Postman collection (`notifications.postman_collection.json`).
 - Transactional empty-schema initialization and read-only seed validation for launch permissions, roles, venue, courts, base prices, standard schedules, and notification settings.

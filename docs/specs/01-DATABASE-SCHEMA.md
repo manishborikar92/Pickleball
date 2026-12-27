@@ -284,6 +284,7 @@ Daily overrides that paint over the standard schedule for a specific date.
 | `reason` | TEXT | | Admin note (e.g., "Tournament") |
 | `created_by` | UUID | FK → users.id | |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | Administrative edit revision |
 
 ---
 
@@ -301,6 +302,7 @@ Dynamic pricing modifiers stored as JSONB for schema-free flexibility.
 | `priority` | SMALLINT | NOT NULL, default 0 | Higher priority rules are evaluated first |
 | `is_active` | BOOLEAN | NOT NULL, default true | |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | Administrative edit revision |
 
 **Pricing Rule JSONB Schema:**
 
@@ -366,6 +368,7 @@ Default hourly rate per court.
 | `valid_until` | TIMESTAMPTZ | | |
 | `is_active` | BOOLEAN | NOT NULL, default true | |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | Administrative edit revision |
 
 > **Future Enhancement — Stackable Coupons:** An `is_stackable` boolean column can be added when pricing rules become complex enough to require coupon-modifier interaction logic. At launch, one coupon per booking applies after all time/court modifiers.
 

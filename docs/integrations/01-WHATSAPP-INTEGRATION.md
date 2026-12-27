@@ -261,7 +261,7 @@ NOTIFICATIONS_MAX_ATTEMPTS=5                 # dispatch retry/dead-letter tuning
 NOTIFICATIONS_DISPATCH_LIMIT=100             # per-cycle dispatch cap
 ```
 
-> **Meta activation checklist:** (1) configure the Meta credentials above; (2) submit + approve the four **Utility** templates; (3) set the four `WHATSAPP_*_TEMPLATE_NAME` vars + `NOTIFICATIONS_TRANSPORT_MODE=live` (production config validation enforces all of these before boot); (4) admin enables the reminder/review toggles at `/admin/settings`. Manual-credit notifications are independent of these toggles. See `docs/adrs/ADR-011-notifications-module.md` and `docs/adrs/ADR-016-admin-user-management.md`.
+> **Meta activation checklist:** (1) configure the Meta credentials above; (2) submit + approve the four **Utility** templates; (3) set the four `WHATSAPP_*_TEMPLATE_NAME` vars + `NOTIFICATIONS_TRANSPORT_MODE=live` (production config validation enforces all of these before boot); (4) admin enables the reminder/review toggles at `/admin/notifications`. Manual-credit notifications are independent of these toggles. See `docs/adrs/ADR-011-notifications-module.md` and `docs/adrs/ADR-016-admin-user-management.md`.
 
 ### 5.5 SMS Fallback — Deferred
 

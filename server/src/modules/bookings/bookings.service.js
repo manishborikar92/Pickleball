@@ -1,3 +1,5 @@
+import { auditConfiguration, requireManagementPermission } from '../../shared/admin-management.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { createHash } from 'node:crypto';
 import {
   AppError,
@@ -119,7 +121,7 @@ const serializeBooking = (booking) => ({
 
 const serializeAdminBooking = (booking, now) => {
   const cash = booking.payments.find(({ gateway }) => gateway === 'cash');
-  const actions = bookingActions(booking, now);
+  const actions = bookingActions(booking, now, { calculateCredit: Boolean(booking.creditAuthorized) });
   return {
     id: booking.id,
     booking_type: booking.bookingType,
@@ -140,7 +142,7 @@ const serializeAdminBooking = (booking, now) => {
     currency: booking.venue.currency,
     payment: cash ? { gateway: cash.gateway, amount: Number(cash.amount), currency: cash.currency, status: cash.status } : null,
     ...actions,
-    cancellation_credit: booking.creditAuthorized ? actions.cancellation_credit : null,
+    cancellation_credit: actions.cancellation_credit,
   };
 };
 
@@ -290,8 +292,8 @@ export const createBookingsService = ({
     },
 
     async listAdminBookings({ venueId, query, principal }) {
-      const { rows, pagination } = await repository.listAdminBookings({ venueId, query, principal });
       const now = clock();
+      const { rows, pagination } = await repository.listAdminBookings({ venueId, query, principal, now });
       return { rows: rows.map((booking) => serializeAdminBooking(booking, now)), pagination };
     },
 
@@ -322,7 +324,7 @@ export const createBookingsService = ({
       return { ...quote, currency: context.venue.currency };
     },
 
-    async createAdminBooking({ venueId, actorId, requestKey, requestId, kind, input }) {
+    async createAdminBooking({ venueId, principal, actorId, requestKey, requestId, kind, input }) {
       const player = kind === 'walk_in' ? { phone: normalizeIndianPhone(input.player_phone), name: input.player_name } : null;
       if (player && !player.phone) throw new BadRequestError('Enter a valid Indian mobile number', { code: 'INVALID_PHONE' });
       const normalized = {
@@ -342,6 +344,8 @@ export const createBookingsService = ({
       let result;
       try {
         result = await repository.withReservation(venueId, async (tx) => {
+          await requireManagementPermission(tx, principal, venueId,
+            kind === 'walk_in' ? Permissions.WALK_IN_ENTRY : Permissions.MANAGE_BOOKINGS, clock());
           const existing = await repository.findAdminRequest({ tx, ...identity });
           if (existing) return replayBookingRequest(existing, fingerprint);
           const now = clock();
@@ -361,6 +365,9 @@ export const createBookingsService = ({
               requestFingerprint: fingerprint, notes: normalized.notes,
             },
           });
+          if (kind === 'admin_block') {
+            await auditConfiguration(tx, { principal, venueId, requestId }, 'booking:block_created', booking.id);
+          }
           return { id: booking.id, replay: false };
         });
       } catch (error) {

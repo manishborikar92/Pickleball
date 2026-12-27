@@ -1,6 +1,10 @@
 import { ApiResponse } from '../../utils/api-response.js';
 import { asyncHandler } from '../../utils/api-error.js';
 
+const context = req => ({
+  venueId: req.validated.params.venueId, principal: req.auth, requestId: req.id, userId: req.auth.subject,
+});
+
 export const createRewardsController = ({ rewardsService }) => ({
   // ── Customer ──────────────────────────────────────────────────────────
 
@@ -35,13 +39,14 @@ export const createRewardsController = ({ rewardsService }) => ({
 
   getVenueMechanisms: asyncHandler(async (req, res) => {
     const result = await rewardsService.getVenueMechanisms({
-      venueId: req.validated.query.venue_id,
+      venueId: req.validated.params.venueId,
     });
     res.json(ApiResponse.success(result));
   }),
 
   createMechanism: asyncHandler(async (req, res) => {
     const result = await rewardsService.createMechanism({
+      ...context(req),
       input: req.validated.body,
     });
     res.status(201).json(ApiResponse.success(result, 'Reward mechanism created'));
@@ -49,8 +54,8 @@ export const createRewardsController = ({ rewardsService }) => ({
 
   updateMechanism: asyncHandler(async (req, res) => {
     const result = await rewardsService.updateMechanism({
-      userId: req.auth.subject,
-      mechanismId: req.validated.params.mechanismId,
+      ...context(req),
+      mechanismId: req.validated.params.id,
       input: req.validated.body,
     });
     res.json(ApiResponse.success(result, 'Reward mechanism updated'));
@@ -60,7 +65,7 @@ export const createRewardsController = ({ rewardsService }) => ({
 
   getModerationInstances: asyncHandler(async (req, res) => {
     const result = await rewardsService.getModerationInstances({
-      venueId: req.validated.query.venue_id,
+      venueId: req.validated.params.venueId,
       status: req.validated.query.status,
       search: req.validated.query.search,
       sort: req.validated.query.sort,
@@ -76,16 +81,16 @@ export const createRewardsController = ({ rewardsService }) => ({
 
   expireInstance: asyncHandler(async (req, res) => {
     const result = await rewardsService.expireInstanceManually({
-      userId: req.auth.subject,
-      instanceId: req.validated.params.instanceId,
+      ...context(req),
+      instanceId: req.validated.params.id,
     });
     res.json(ApiResponse.success(result, 'Reward expired'));
   }),
 
   redeemVoucher: asyncHandler(async (req, res) => {
     const result = await rewardsService.redeemVoucher({
-      userId: req.auth.subject,
-      instanceId: req.validated.params.instanceId,
+      ...context(req),
+      instanceId: req.validated.params.id,
       note: req.validated.body.note,
     });
     res.json(ApiResponse.success(result, 'Voucher redeemed'));

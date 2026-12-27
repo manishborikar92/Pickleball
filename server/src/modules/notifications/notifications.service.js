@@ -13,7 +13,8 @@ const COMPLETED = 'completed';
 /** Booking statuses that void any pending notification (no message should ever go out). */
 const VOID_STATUSES = new Set(['cancelled', 'expired', 'admin_block', 'pending_payment']);
 
-const serializeSettings = (settings) => ({
+const serializeSettings = (settings, mode) => ({
+  transport_mode: mode,
   id: settings.id,
   venue_id: settings.venueId,
   reminders_enabled: settings.remindersEnabled,
@@ -57,9 +58,8 @@ const serializeNotification = (row) => {
  * scheduling and delivery), and sends via the transport — dry-run until Meta is
  * configured. Failures retry with backoff and dead-letter at `maxAttempts`.
  *
- * Admin routes supply `venue_id` in the query/body, so permission enforcement
- * lives at the route layer via `requireVenuePermission` (mirrors the reviews and
- * rewards list endpoints). The service does not re-authorize.
+ * Admin routes resolve the venue from the path and enforce venue permissions.
+ * The repository rechecks authorization inside the settings update transaction.
  *
  * See docs/adrs/ADR-011-notifications-module.md.
  *
@@ -269,17 +269,17 @@ export const createNotificationsService = ({
         remindersEnabled: false,
         reviewRequestsEnabled: false,
         updatedAt: null,
-      });
+      }, transport.mode());
     }
-    return serializeSettings(settings);
+    return serializeSettings(settings, transport.mode());
   }
 
-  async function updateNotificationSettings({ userId, venueId, input }) {
+  async function updateNotificationSettings({ userId, venueId, input, principal, requestId }) {
     const updated = await repository.upsertSettings({
       venueId,
       remindersEnabled: input.reminders_enabled,
       reviewRequestsEnabled: input.review_requests_enabled,
-      updatedBy: userId,
+      updatedBy: userId, principal, requestId,
     });
     logger.info('Notification settings updated', {
       operation: 'notifications:settings:update',
@@ -288,17 +288,19 @@ export const createNotificationsService = ({
       remindersEnabled: updated.remindersEnabled,
       reviewRequestsEnabled: updated.reviewRequestsEnabled,
     });
-    return serializeSettings(updated);
+    return serializeSettings(updated, transport.mode());
   }
 
   // ── Admin: dispatch log (manage_bookings) ────────────────────────────────
 
   async function getNotificationLog({ venueId, status, type, page = 1, limit = 20 }) {
-    const { rows, total } = await repository.findLog({ venueId, status, type, page, limit });
+    const [{ rows, pagination }, summary] = await Promise.all([
+      repository.findLog({ venueId, status, type, page, limit }), repository.statusCounts({ venueId }),
+    ]);
     return {
       data: rows.map(serializeNotification),
-      pagination: { page, limit, total, total_pages: Math.ceil(total / limit) },
-      summary: await repository.statusCounts({ venueId }),
+      pagination: { page: pagination.page, limit: pagination.limit, total: pagination.total, total_pages: pagination.totalPages },
+      summary,
     };
   }
 

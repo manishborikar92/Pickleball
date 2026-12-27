@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { VENUE } from "@/config/venue.config";
 import { COOKIE_NAMES } from "@/config/auth.config";
 import { apiRequest, ApiError } from "@/lib/dal/httpClient";
-import { verifySession } from "@/lib/dal/session";
+import { verifySession, requireRouteAccess } from "@/lib/dal/session";
 import { getLiveVenue } from "@/lib/dal/venues";
+import { adminTabs } from "@/lib/admin-navigation";
 import { normalizeCourt } from "@/lib/normalizers";
 
 export function venuePermission(session, venueId, permission) {
@@ -33,17 +34,15 @@ export function adminVenueRequest(venueId, permission, path, options) {
   return authorizedRequest(venueId, permission, `/api/v1/admin/venues/${venueId}${path}`, options);
 }
 
-// Rewards and notifications retain their domain routes. Always resolve
-// venue_id here, independently of any caller-supplied filter values.
-export async function readVenuePanel(permission, resource, filters = {}) {
-  const { id: venueId } = await getOperationsVenue();
-  const query = new URLSearchParams(filters);
-  query.set("venue_id", venueId);
-  const payload = await authorizedRequest(venueId, permission, `/api/v1/${resource}?${query}`);
-  return { venueId, payload };
-}
-
 export const getOperationsVenue = () => getLiveVenue(VENUE.slug);
+
+export async function getAdminPage(page, searchParams) {
+  const session = await requireRouteAccess("/admin/" + page);
+  const [venue, params] = await Promise.all([getOperationsVenue(), searchParams]);
+  const assignment = session.venueRoles.find(role => role.venueId === venue.id);
+  const permissions = assignment?.permissions ?? [];
+  return { venue, params, permissions, ...adminTabs(page, permissions, params.tab) };
+}
 
 export async function getAdminCourts(venueId) {
   const { data } = await adminVenueRequest(venueId, "manage_courts", "/courts");

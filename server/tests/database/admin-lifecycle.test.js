@@ -180,7 +180,7 @@ test('a linked customer OTP session cannot exercise the identity’s venue roles
   const refreshed = await client.post(`${api}/auth/refresh`).set('Cookie', cookieOf(verified));
   assert.equal(refreshed.body.data.user.role, 'customer');
   for (const [method, path] of [
-    ['get', `${api}/notifications/settings?venue_id=${venue.id}`],
+    ['get', `${api}/admin/venues/${venue.id}/notification-settings`],
     ['post', `${api}/admin/venues/${venue.id}/payments/${randomUUID()}/refunds`],
     ['post', authPath('invitations')],
     ['post', authPath('change-password')],

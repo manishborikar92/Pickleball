@@ -45,7 +45,7 @@ export function InfoPageLayout({ eyebrow, title, description, children }) {
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3 md:gap-8 lg:grid-cols-4">
 
           {/* Sidebar Navigation */}
-          <aside className="md:col-span-1">
+          <aside className="min-w-0 md:col-span-1">
             <InfoPageSidebar />
           </aside>
 

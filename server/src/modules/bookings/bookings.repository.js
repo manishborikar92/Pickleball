@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { getPrisma } from '../../lib/prisma.js';
 import { AppError, ConflictError, NotFoundError } from '../../utils/api-error.js';
-import { formatTime, getBookingEndUtc, getBookingStartUtc, toDateValue } from './booking-time.js';
+import { formatTime, getBookingEndUtc, getBookingStartUtc, toDateValue, venueLocalDateTime, minutesToTimeDate, timeToMinutes } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { occupyingStatuses } from '../venues/venue-calendar.js';
 import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
@@ -310,8 +310,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       return created;
     },
 
-    async listAdminBookings({ venueId, query, principal }) {
-      const { skip, limit } = buildPagination(query);
+    async listAdminBookings({ venueId, query, principal, now }) {
       const dateRange = {
         ...(query.from ? { gte: toDateValue(query.from) } : {}),
         ...(query.to ? { lte: toDateValue(query.to) } : {}),
@@ -322,13 +321,35 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         ...(query.status ? { status: query.status } : {}),
         ...(query.court_id ? { slots: { some: { courtId: query.court_id } } } : {}),
       };
-      const [rows, total] = await Promise.all([
-        db().booking.findMany({
+      const { group, booking_type: type } = query;
+      if (type) where.bookingType = type;
+      else if (group) where.bookingType = group.endsWith('_blocks') ? 'admin_block' : { not: 'admin_block' };
+      if (group === 'booked_sessions' && !query.status) where.status = { in: ['confirmed', 'walk_in', 'completed'] };
+      if (group === 'live_holds') Object.assign(where, { status: 'pending_payment', expiresAt: { gt: now } });
+      if (group === 'released_blocks') where.status = 'cancelled';
+      if (group === 'active_blocks' || group === 'past_blocks') {
+        const venue = await db().venue.findFirstOrThrow({ where: { id: venueId, isActive: true, deletedAt: null } });
+        const local = venueLocalDateTime(now, venue.timezone);
+        const date = toDateValue(local.date);
+        const end = minutesToTimeDate(timeToMinutes(local.time));
+        const active = group === 'active_blocks';
+        where.status = 'admin_block';
+        where.OR = [
+          { slotDate: active ? { gt: date } : { lt: date } },
+          { slotDate: date, sessionEndTime: active ? { gt: end } : { lte: end } },
+        ];
+      }
+      const { rows, pagination } = await db().$transaction(async tx => {
+        const total = await tx.booking.count({ where });
+        const { skip, limit, pagination } = buildPagination(query, total, { clamp: true });
+        const rows = await tx.booking.findMany({
           where, skip, take: limit, include: adminBookingInclude,
-          orderBy: [{ slotDate: 'desc' }, { sessionStartTime: 'desc' }, { id: 'desc' }],
-        }),
-        db().booking.count({ where }),
-      ]);
+          orderBy: group === 'active_blocks'
+            ? [{ slotDate: 'asc' }, { sessionStartTime: 'asc' }, { id: 'asc' }]
+            : [{ slotDate: 'desc' }, { sessionStartTime: 'desc' }, { id: 'desc' }],
+        });
+        return { rows, pagination };
+      }, { isolationLevel: 'RepeatableRead' });
       const eligibleUsers = [...new Set(rows.filter(isCancellableBooking).map(({ userId }) => userId))];
       const creditVenues = eligibleUsers.length ? await db().venueUserRole.findMany({
         where: {
@@ -354,7 +375,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       }
       return {
         rows: rows.map((row) => ({ ...row, creditAuthorized: allowedVenues.has(venueId) && !deniedUsers.has(row.userId) })),
-        pagination: buildPagination(query, total).pagination,
+        pagination,
       };
     },
 

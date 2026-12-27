@@ -70,7 +70,7 @@ test('dispatch log presents the same recipient contract for booking and wallet n
   const common = { venueId: 'v1', userId: 'u1', user: recipient, status: 'sent' };
   const repository = {
     async findLog() {
-      return { total: 3, rows: [
+      return { pagination: { page: 1, limit: 20, total: 3, totalPages: 1 }, rows: [
         { ...common, id: 'n1', bookingId: 'b1', booking: { id: 'b1', venueId: 'v1', userId: 'u1' } },
         { ...common, id: 'n2', walletTransactionId: 'w1', walletTransaction: { issuanceVenueId: 'v1', userId: 'u1' } },
         { ...common, id: 'n3', bookingId: 'b2', booking: { id: 'b2', venueId: 'other', userId: 'u1' } },

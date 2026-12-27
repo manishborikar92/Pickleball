@@ -1,9 +1,27 @@
+import { auditManagement, requireManagementPermission } from '../../shared/admin-management.js';
+import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
 import { getPrisma } from '../../lib/prisma.js';
+import { buildPagination } from '../../utils/pagination.js';
 
 export const createRewardsRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
 
   return {
+    async adminWrite(context, permission, action, work) {
+      const { venueId, principal } = context;
+      const write = async tx => {
+        await requireManagementPermission(tx, principal, venueId, permission);
+        const result = await work(tx);
+        await auditManagement(tx, {
+          ...context, action, resourceId: result.id || result.instance_id,
+          userId: result.userId || principal.subject,
+        });
+        return result;
+      };
+      return context.instanceId ? db().$transaction(write)
+        : withVenueCalendarLock({ db: db(), venueId, edit: true }, write);
+    },
+
     // ── Issuance (runs inside the booking-confirmation transaction) ──────
 
     async findActiveMechanisms({ tx, venueId, triggerEvent, now }) {
@@ -41,9 +59,9 @@ export const createRewardsRepository = ({ prisma } = {}) => {
       return { total, instances };
     },
 
-    async getInstanceById({ instanceId }) {
-      return db().rewardInstance.findUnique({
-        where: { id: instanceId },
+    async getInstanceById({ instanceId, tx, venueId }) {
+      return (tx || db()).rewardInstance.findFirst({
+        where: { id: instanceId, ...(venueId && { mechanism: { venueId }, booking: { venueId } }) },
         include: {
           mechanism: { select: { name: true, venueId: true } },
           booking: { select: { id: true, slotDate: true } },
@@ -93,8 +111,8 @@ export const createRewardsRepository = ({ prisma } = {}) => {
      * redemption first-wins under concurrency: a second stall scan sees
      * count 0 and reports "already redeemed" instead of double-honoring.
      */
-    async redeemVoucher({ instanceId, now, note }) {
-      return db().rewardInstance.updateMany({
+    async redeemVoucher({ tx, instanceId, now, note }) {
+      return tx.rewardInstance.updateMany({
         where: { id: instanceId, status: 'revealed', redeemedAt: null },
         data: { redeemedAt: now, redemptionNote: note ?? null },
       });
@@ -116,8 +134,8 @@ export const createRewardsRepository = ({ prisma } = {}) => {
       });
     },
 
-    async expireInstance({ instanceId }) {
-      return db().rewardInstance.updateMany({
+    async expireInstance({ tx = db(), instanceId }) {
+      return tx.rewardInstance.updateMany({
         where: { id: instanceId, status: 'pending' },
         data: { status: 'expired' },
       });
@@ -132,37 +150,31 @@ export const createRewardsRepository = ({ prisma } = {}) => {
       });
     },
 
-    async getMechanismById({ mechanismId }) {
-      return db().rewardMechanism.findFirst({
-        where: { id: mechanismId, deletedAt: null },
+    async getMechanismById({ tx, mechanismId, venueId }) {
+      return tx.rewardMechanism.findFirst({
+        where: { id: mechanismId, venueId, deletedAt: null },
       });
     },
 
-    async createMechanism({ data }) {
-      return db().rewardMechanism.create({ data });
+    async createMechanism({ tx, data }) {
+      return tx.rewardMechanism.create({ data });
     },
 
-    async updateMechanism({ mechanismId, data }) {
-      return db().rewardMechanism.update({
+    async updateMechanism({ tx, mechanismId, data }) {
+      return tx.rewardMechanism.update({
         where: { id: mechanismId },
         data,
       });
-    },
-
-    async venueExists({ venueId }) {
-      const venue = await db().venue.findUnique({ where: { id: venueId }, select: { id: true } });
-      return Boolean(venue);
     },
 
     // ── Moderation listing ────────────────────────────────────────────────
 
     async getModerationInstances({ venueId, search, sort, direction = 'desc', status, mechanismId, voucherCode, redeemed, page, limit }) {
       const where = {
-        mechanism: { venueId },
+        mechanism: { venueId }, booking: { venueId },
         ...(search && { OR: [
           { user: { name: { contains: search, mode: 'insensitive' } } },
-          // Never match hidden prize labels, even through a result count.
-          { status: 'revealed', outcome: { path: ['label'], string_contains: search, mode: 'insensitive' } },
+          { outcome: { path: ['label'], string_contains: search, mode: 'insensitive' } },
         ] }),
         ...(status ? { status } : {}),
         ...(mechanismId ? { mechanismId } : {}),
@@ -170,11 +182,11 @@ export const createRewardsRepository = ({ prisma } = {}) => {
         ...(redeemed === true ? { redeemedAt: { not: null } } : {}),
         ...(redeemed === false ? { redeemedAt: null } : {}),
       };
-      const skip = (page - 1) * limit;
-
-      const [instances, total] = await Promise.all([
-        db().rewardInstance.findMany({
-          where,
+      return db().$transaction(async tx => {
+        const total = await tx.rewardInstance.count({ where });
+        const { skip, limit: take, pagination } = buildPagination({ page, limit }, total, { clamp: true });
+        const instances = await tx.rewardInstance.findMany({
+          where, skip, take,
           include: {
             mechanism: { select: { name: true } },
             user: { select: { id: true, name: true, phone: true } },
@@ -185,13 +197,9 @@ export const createRewardsRepository = ({ prisma } = {}) => {
               sort === 'expiresAt' ? { expiresAt: direction } : { createdAt: 'desc' },
             { id: 'asc' },
           ],
-          skip,
-          take: limit,
-        }),
-        db().rewardInstance.count({ where }),
-      ]);
-
-      return { instances, total };
+        });
+        return { instances, pagination };
+      }, { isolationLevel: 'RepeatableRead' });
     },
   };
 };

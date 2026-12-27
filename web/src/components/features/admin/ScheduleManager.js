@@ -1,114 +1,135 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { deleteScheduleException, saveOperatingHours, saveScheduleException } from "@/lib/actions/adminOperations";
+import { useRouter } from "next/navigation";
+import { AdminTabs } from "./AdminTabs";
 import { ManagerSurface } from "./ManagerSurface";
 import { OperationsField, OperationsPagination } from "./OperationsFields";
+import { useInlineEditor } from "./useInlineEditor";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const exceptionTypes = { closed: "Closed all day", modified_hours: "Modified hours", blocked: "Timed block" };
+const exceptionTypes = { closed: "Full-day closure", modified_hours: "Modified operating hours", blocked: "Timed closure" };
 
-export function ScheduleManager({ calendar, exceptions, pagination, query, filterError }) {
-  const [schedules, setSchedules] = useState(calendar.schedules);
-  const [editor, setEditor] = useState(null);
+export function ScheduleManager({ tabs, activeTab, ...props }) {
+  const { calendar, query } = props;
+  return (
+    <ManagerSurface title="Schedule" description={"Venue time " + calendar.timezone + " · Booking rollover " + calendar.rollover_time}>
+      <AdminTabs {...{ tabs, activeTab }} label="Schedule sections">
+        <SchedulePanel key={activeTab + new URLSearchParams(query).toString()} activeTab={activeTab} {...props} />
+      </AdminTabs>
+    </ManagerSurface>
+  );
+}
+
+function SchedulePanel({ calendar, exceptions, pagination, query, filterError, activeTab, canBlock }) {
+  const { schedules } = calendar;
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const { editor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending);
   const [success, setSuccess] = useState("");
-  const returnFocus = useRef(null);
-  const closeEditor = () => {
-    setEditor(null);
-    returnFocus.current?.focus();
-  };
   const openEditor = (event, kind, row = null) => {
-    returnFocus.current = event.currentTarget;
-    setSuccess("");
-    setEditor({ kind, row });
+    if (toggleEditor(event, { key: kind + ":" + (row?.id ?? "new"), kind, row })) setSuccess("");
   };
-  const onSaved = (message, savedHours) => {
-    if (savedHours) {
-      setSchedules((current) => current.some(({ id }) => id === savedHours.id)
-        ? current.map((row) => row.id === savedHours.id ? savedHours : row)
-        : [...current, savedHours].sort((a, b) => (a.court_id || "").localeCompare(b.court_id || "")));
-    }
-    closeEditor();
+  const onSaved = (message) => {
+    closeEditor({ focusSection: editor.kind === "delete" });
     setSuccess(message);
+    router.refresh();
+  };
+  const form = editor && <div id={editorId}>
+    <CalendarEditor key={editor.key} {...{ editor, calendar, onSaved, pending, startTransition }} onClose={() => closeEditor()} />
+  </div>;
+  const guardNavigation = (event) => {
+    if (!canLeaveEditor()) event.preventDefault();
+    else if (editor) closeEditor();
   };
   const courtName = (id) => id ? calendar.courts.find((court) => court.id === id)?.name || "Retired court" : "All courts";
-  const allDates = new URLSearchParams({ history: "1", ...(query.court_id && { court_id: query.court_id }), ...(query.limit && { limit: query.limit }) });
+  const allDates = new URLSearchParams({ tab: "exceptions", history: "1", ...(query.court_id && { court_id: query.court_id }), ...(query.limit && { limit: query.limit }) });
 
   return (
-    <ManagerSurface title="Schedule Manager" sections={{ hours: "Weekly schedule", exceptions: "Date exceptions" }} description={`Venue time ${calendar.timezone} · Booking rollover ${calendar.rollover_time}`}>
       <div className="min-w-0 space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
         <FormAlert type="success" message={success} />
-        {editor && <CalendarEditor key={`${editor.kind}:${editor.row?.id || "new"}`} {...{ editor, calendar, onSaved }} onClose={closeEditor} />}
-        <Card className="grid gap-4 p-5 sm:p-6">
+        {activeTab === "hours" ? <Card className="grid gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="hours" className="text-lg font-bold">Operating hours</h2>
-            <Button onClick={(event) => openEditor(event, "hours")} type="button">Add operating hours</Button>
+            <h2 id="hours" ref={fallbackFocus} tabIndex={-1} className="text-lg font-bold">Operating hours</h2>
+            <Button onClick={(event) => openEditor(event, "hours")} type="button" disabled={pending} {...disclosure("hours:new")}>Add operating hours</Button>
           </div>
           {calendar.overlapping_schedule_ids.length > 0 && (
             <FormAlert message="Some active templates cover the same weekdays. Edit or deactivate the overlapping entries." />
           )}
+          {editor?.key === "hours:new" && form}
           {!schedules.length && <p className="text-sm text-muted">No operating hours have been configured.</p>}
           <ul className="divide-y divide-line">
             {schedules.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="font-semibold [overflow-wrap:anywhere]">{courtName(row.court_id)}{!row.is_active && " · Inactive"}</p>
-                  <p className="text-sm text-muted">
-                    {row.day_of_week.map((day) => weekdays[day]).join(", ")} · {row.open_time}–{row.close_time} · {row.slot_duration_mins} min
-                  </p>
+              <li key={row.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold [overflow-wrap:anywhere]">{courtName(row.court_id)}{!row.is_active && " · Inactive"}</p>
+                    <p className="text-sm text-muted">
+                      {row.day_of_week.map((day) => weekdays[day]).join(", ")} · {row.open_time}–{row.close_time} · {row.slot_duration_mins} min
+                    </p>
+                  </div>
+                  <Button variant="secondary" onClick={(event) => openEditor(event, "hours", row)} type="button"
+                    disabled={pending} {...disclosure("hours:" + row.id)}>Edit hours</Button>
                 </div>
-                <Button variant="secondary" onClick={(event) => openEditor(event, "hours", row)} type="button">Edit hours</Button>
+                {editor?.key === "hours:" + row.id && <div className="mt-3">{form}</div>}
               </li>
             ))}
           </ul>
-        </Card>
-        <Card className="grid gap-4 p-5 sm:p-6">
+        </Card> : <Card className="grid gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="exceptions" className="text-lg font-bold">Daily exceptions</h2>
-            <Button onClick={(event) => openEditor(event, "exception")} type="button">Add exception</Button>
+            <h2 id="exceptions" ref={fallbackFocus} tabIndex={-1} className="text-lg font-bold">Date exceptions</h2>
+            <Button onClick={(event) => openEditor(event, "exception")} type="button" disabled={pending} {...disclosure("exception:new")}>Add exception</Button>
           </div>
-          <form method="get" aria-label="Daily exception filters" className="flex flex-wrap items-end gap-3">
+          <p className="text-sm text-muted">A timed closure removes every slot it overlaps. {canBlock && <Link className="text-accent underline" href="/admin/bookings?tab=blocks" onNavigate={guardNavigation}>Reserve specific slots with court blocks</Link>}</p>
+          {editor?.key === "exception:new" && form}
+          <form method="get" onSubmit={guardNavigation} aria-label="Daily exception filters" className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="tab" value="exceptions" />
             <OperationsField label="From" name="from" type="date" defaultValue={query.from || ""} />
             <OperationsField label="Through" name="to" type="date" defaultValue={query.to || ""} />
             <CourtField courts={calendar.courts} value={query.court_id} />
             {query.limit && <input type="hidden" name="limit" value={query.limit} />}
             <Button type="submit" variant="secondary">Filter exceptions</Button>
-            {(query.from || query.to) && <Button href={`/admin/schedule?${allDates}`} variant="ghost">All dates</Button>}
+            {(query.from || query.to) && <Button href={`/admin/schedule?${allDates}`} variant="ghost" onNavigate={guardNavigation}>All dates</Button>}
           </form>
           <FormAlert message={filterError} />
           {!filterError && !exceptions.length && <p className="text-sm text-muted">{query.court_id ? "No exceptions match the selected court and dates." : "No exceptions match these dates."}</p>}
           <ul className="divide-y divide-line">
             {exceptions.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="font-semibold [overflow-wrap:anywhere]">{row.exception_date} · {courtName(row.court_id)}</p>
-                  <p className="text-sm text-muted">
-                    {exceptionTypes[row.exception_type]}{row.open_time && ` · ${row.open_time}–${row.close_time}`}
-                  </p>
-                  {row.reason && <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.reason}</p>}
-                </div>
-                {row.exception_date >= calendar.today && (
-                  <div className="flex gap-2">
-                    <Button variant="secondary" type="button" onClick={(event) => openEditor(event, "exception", row)}>Edit exception</Button>
-                    <Button variant="ghost" type="button" onClick={(event) => openEditor(event, "delete", row)}>Delete exception</Button>
+              <li key={row.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold [overflow-wrap:anywhere]">{row.exception_date} · {courtName(row.court_id)}</p>
+                    <p className="text-sm text-muted">
+                      {exceptionTypes[row.exception_type]}{row.open_time && ` · ${row.open_time}–${row.close_time}`}
+                    </p>
+                    {row.reason && <p className="text-sm text-muted [overflow-wrap:anywhere]">{row.reason}</p>}
                   </div>
-                )}
+                  {row.exception_date >= calendar.today && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" type="button" disabled={pending} {...disclosure("exception:" + row.id)}
+                        onClick={(event) => openEditor(event, "exception", row)}>Edit exception</Button>
+                      <Button variant="ghost" type="button" disabled={pending} {...disclosure("delete:" + row.id)}
+                        onClick={(event) => openEditor(event, "delete", row)}>Delete exception</Button>
+                    </div>
+                  )}
+                </div>
+                {editor?.row?.id === row.id && <div className="mt-3">{form}</div>}
               </li>
             ))}
           </ul>
-          <OperationsPagination path="/admin/schedule" query={query} pagination={pagination} />
-        </Card>
+          <OperationsPagination path="/admin/schedule" query={{ ...query, tab: "exceptions" }} pagination={pagination} onNavigate={guardNavigation} />
+        </Card>}
       </div>
-    </ManagerSurface>
   );
 }
 
-function CalendarEditor({ editor, calendar, onSaved, onClose }) {
+function CalendarEditor({ editor, calendar, onSaved, onClose, pending, startTransition }) {
   const { row, kind } = editor;
   const title = useRef(null);
   const busy = useRef(false);
-  const [pending, startTransition] = useTransition();
   const [error, setError] = useState(null);
   const [exceptionType, setExceptionType] = useState(row?.exception_type || "closed");
   useEffect(() => { title.current?.focus(); }, []);
@@ -139,11 +160,12 @@ function CalendarEditor({ editor, calendar, onSaved, onClose }) {
             onClose();
             return;
           }
-          result = await saveOperatingHours(calendar.venue_id, row?.id, changes);
+          result = await saveOperatingHours(calendar.venue_id, row?.id, row ? { ...changes, expected_updated_at: row.updated_at } : changes);
         } else if (kind === "delete") {
-          result = await deleteScheduleException(calendar.venue_id, row.id);
+          result = await deleteScheduleException(calendar.venue_id, row.id, row.updated_at);
         } else {
           result = await saveScheduleException(calendar.venue_id, row?.id, {
+            ...(row && { expected_updated_at: row.updated_at }),
             court_id: fields.get("court_id") || null, exception_date: fields.get("exception_date"),
             exception_type: exceptionType, reason: fields.get("reason")?.trim() || null,
             ...(exceptionType === "closed" ? {} : { open_time: fields.get("open_time"), close_time: fields.get("close_time") }),
@@ -151,7 +173,7 @@ function CalendarEditor({ editor, calendar, onSaved, onClose }) {
         }
         if (result.ok) {
           const message = kind === "hours" ? "Operating hours saved." : kind === "delete" ? "Exception deleted." : "Exception saved.";
-          onSaved(message, kind === "hours" ? result.data : null);
+          onSaved(message);
         }
         else setError(result.error);
       } catch {
@@ -163,10 +185,13 @@ function CalendarEditor({ editor, calendar, onSaved, onClose }) {
   };
 
   return (
-    <Card className="grid gap-4 p-5 sm:p-6">
+    <Card className="grid gap-4 bg-surface-soft/30 p-4">
       <h2 ref={title} tabIndex={-1} className="text-lg font-bold focus:outline-none">{heading}</h2>
       <FormAlert message={error?.message} />
-      <form onSubmit={submit} aria-label={heading}>
+      {error?.bookingConflict && <p role="status">{calendar.courts.find(court => court.id === error.bookingConflict.courtId)?.name}
+        {" · "}{error.bookingConflict.date} · {error.bookingConflict.start}–{error.bookingConflict.end}</p>}
+      {error?.code === "STALE_ADMIN_EDIT" && <Button type="button" variant="secondary" onClick={() => window.location.reload()}>Reload latest schedule</Button>}
+      <form onChange={event => { event.currentTarget.dataset.adminDirty = "true"; }} onSubmit={submit} aria-label={heading}>
         <fieldset disabled={pending} className="grid gap-4">
           {kind === "hours" && (
             <>
@@ -202,7 +227,7 @@ function CalendarEditor({ editor, calendar, onSaved, onClose }) {
               <OperationsField as="textarea" label="Reason" name="reason" defaultValue={row?.reason || ""} maxLength={500} rows={2} error={fieldError("reason")} />
             </>
           )}
-          {kind === "delete" && <p className="text-sm text-muted">Remove the {exceptionTypes[row.exception_type].toLowerCase()} exception on {row.exception_date}?</p>}
+          {kind === "delete" && <p className="text-sm text-muted">Remove the {exceptionTypes[row.exception_type].toLowerCase()} exception on {row.exception_date} for {calendar.courts.find(c => c.id === row.court_id)?.name || "all courts"}? The remaining schedule will apply.</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant={kind === "delete" ? "danger" : "primary"}>
               {pending ? "Saving…" : kind === "delete" ? "Confirm deletion" : kind === "hours" ? "Save operating hours" : "Save exception"}

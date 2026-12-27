@@ -10,7 +10,7 @@ export function DatePicker({ dates, selectedDate, onSelect, onCalendarOpen }) {
         
         {/* Scrollable Date Track */}
         <div
-          className="hide-scrollbar flex flex-1 snap-x gap-2 overflow-x-auto pb-2"
+          className="horizontal-nav hide-scrollbar flex-1 snap-x gap-2 pb-2"
           role="group"
           aria-label="Select booking date"
         >

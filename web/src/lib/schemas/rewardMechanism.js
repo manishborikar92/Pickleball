@@ -59,6 +59,8 @@ export const rewardMechanismSchema = z
       .min(1, "Expiry must be at least 1 day.")
       .max(365, "Expiry cannot exceed 365 days."),
     is_active: z.boolean(),
+    card_theme: z.string().trim().max(50).optional(),
+    segment_count: z.number().int().min(2).max(12).optional(),
     prizes: z
       .array(prizeSchema)
       .min(1, "Add at least one prize.")

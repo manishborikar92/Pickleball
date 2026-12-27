@@ -1120,7 +1120,7 @@ Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_acti
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/venues/:venueId/bookings` | `manage_bookings` | List bookings with `from`, `to`, `status`, `court_id`, `page`, and `limit` |
+| `GET` | `/admin/venues/:venueId/bookings` | `manage_bookings` | List bookings with `from`, `to`, `status`, `court_id`, `booking_type`, `group`, `page`, and `limit` |
 | `GET` | `/admin/venues/:venueId/bookings/availability` | `walk_in_entry` or `manage_bookings` | List slots for `date` and `kind=walk_in\|admin_block` |
 | `POST` | `/admin/venues/:venueId/bookings/walk-in/price-preview` | `walk_in_entry` | Quote selected slots using venue pricing, optional `coupon_code` and `player_phone`, and tax |
 | `POST` | `/admin/venues/:venueId/bookings/walk-in` | `walk_in_entry` | Record a walk-in, its cash payment, and optional `coupon_code` redemption |
@@ -1128,6 +1128,8 @@ Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_acti
 | `POST` | `/admin/venues/:venueId/bookings/:id/cancel` | `manage_bookings` and `issue_credits` | Cancel an upcoming customer booking and issue the settlement as wallet credit |
 | `POST` | `/admin/venues/:venueId/bookings/:id/release` | `manage_bookings` | Release an active administrative court block |
 | `GET` | `/admin/venues/:venueId/overview` | `manage_bookings` | Venue-local overview analytics and today's activity |
+
+The administrative booking list accepts `booking_type` (`online`, `walk_in`, `admin_block`). Omit `group` for all records. `customer` excludes blocks, `booked_sessions` covers confirmed, walk-in and completed customer sessions, and `live_holds` selects unexpired pending payments across dates. `active_blocks` selects unreleased blocks ending after the venue-local current time, `past_blocks` selects ended unreleased blocks and `released_blocks` selects cancelled blocks. Block groups exclude additional type and status filters. Filtered counts and rows share a snapshot. The last available page is returned when the requested page exceeds the result set.
 
 **Walk-in body:**
 ```json
@@ -1197,24 +1199,27 @@ Invitation and resend use [`POST /auth/admin/invitations`](#post-authadmininvita
 
 Directory status values are `invited`, `invitation_expired`, `invitation_revoked`, `withdrawn`, `active`, `locked`, and `suspended`. The response also includes role, `locked_until`, `force_password_change`, and invitation expiry/delivery metadata. PATCH accepts any nonempty subset of `name`, `email`, and `role`; suspension requires a reason of up to 500 characters. Global mutations require authority at affected venues, role escalation and changes to Super Admin require Super Admin authority, and the last usable Super Admin is protected. Existing reset requests are replay-safe while a valid link remains. Revoked/withdrawn invitations reopen through explicit `resend: true` by the venue Super Admin. See [OpenAPI](../../server/src/modules/openapi/admin-users.spec.js) for request examples and responses.
 
+### Configuration revisions
+
+For schedules, exceptions, pricing rules, coupons and reward mechanisms, send the last observed `updated_at` as `expected_updated_at` on PATCH with at least one changed field. Use the same field in the query for exception DELETE. The timestamp uses UTC with millisecond precision. A stale write returns `409 STALE_ADMIN_EDIT`. Reload and review the current record. Reward activation dates are optional and a supplied end must follow the start, including on partial edits.
+
 ### Reward Engine Management
 
 > [!NOTE]
-> **Implementation Status: Built.** Management routes live under the `/rewards` prefix (owned by the rewards module, mirroring the reviews module's moderation surface) rather than an `/admin` namespace — see ADR-010 and the divergence note in `docs/ai/03-IMPLEMENTATION-STATUS.md`.
+> **Implementation Status: Built.** The rewards module owns the venue-scoped management routes. See ADR-017.
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/rewards/mechanisms?venue_id=<uuid>` | `edit_pricing` | List all mechanisms (active and inactive) for a venue |
-| `POST` | `/rewards/mechanisms` | `edit_pricing` | Create a new mechanism (`venue_id` in body) |
-| `PATCH` | `/rewards/mechanisms/:id` | `edit_pricing` (service-resolved venue) | Edit name, config (prize pool), active state, validity window |
-| `GET` | `/rewards/instances/moderation?venue_id=<uuid>` | `manage_bookings` | List instances with filters (`status`, `mechanism_id`, `voucher_code`, `redeemed`, `search` up to 80 characters, `sort` by `userName` or `expiresAt`, `direction` of `asc` or `desc`, paginated) |
-| `PATCH` | `/rewards/instances/:id/expire` | `manage_bookings` (service-resolved venue) | Manually expire an unrevealed instance |
-| `PATCH` | `/rewards/instances/:id/redeem` | `manage_bookings` (service-resolved venue) | Mark a revealed voucher as redeemed at the venue stall (optional `note` in body) |
+| `GET` | `/admin/venues/:venueId/reward-mechanisms` | `edit_pricing` | List all mechanisms (active and inactive) for a venue |
+| `POST` | `/admin/venues/:venueId/reward-mechanisms` | `edit_pricing` | Create a new mechanism |
+| `PATCH` | `/admin/venues/:venueId/reward-mechanisms/:id` | `edit_pricing` | Edit name, config (prize pool), active state, validity window |
+| `GET` | `/admin/venues/:venueId/reward-instances` | `manage_bookings` | List instances with filters (`status`, `mechanism_id`, `voucher_code`, `redeemed`, `search` up to 80 characters, `sort` by `userName` or `expiresAt`, `direction` of `asc` or `desc`, paginated) |
+| `POST` | `/admin/venues/:venueId/reward-instances/:id/expiration` | `manage_bookings` | Manually expire an unrevealed instance |
+| `POST` | `/admin/venues/:venueId/reward-instances/:id/redemption` | `manage_bookings` | Mark a revealed voucher as redeemed at the venue stall (optional `note` in body) |
 
 **Create mechanism body example (scratch card):**
 ```json
 {
-  "venue_id": "<uuid>",
   "name": "Post-Booking Scratch Card",
   "type": "scratch_card",
   "trigger_event": "booking_confirmed",
@@ -1233,7 +1238,7 @@ Directory status values are `invited`, `invitation_expired`, `invitation_revoked
 
 Prize `probability` values must sum to exactly 1.0 — validated server-side on save. Prize `type` is `no_prize` or `voucher` (external offers such as the venue's F&B stall — rewards never issue wallet credits). Voucher prizes may set `terms` (customer-facing smallprint, max 500 chars) and `validity_days` (redemption window after reveal, default 30).
 
-**Voucher redemption (`PATCH /rewards/instances/:id/redeem`):** staff look up the instance by voucher code in the moderation list, then redeem it. First redemption wins; a second attempt returns `409 VOUCHER_ALREADY_REDEEMED`. A voucher past `voucher_valid_until` returns `410 VOUCHER_EXPIRED`.
+**Voucher redemption (`POST /admin/venues/:venueId/reward-instances/:id/redemption`):** staff look up the instance by voucher code in the moderation list, then redeem it. First redemption wins; a second attempt returns `409 VOUCHER_ALREADY_REDEEMED`. A voucher past `voucher_valid_until` returns `410 VOUCHER_EXPIRED`.
 
 **Response `200`:**
 ```json
@@ -1373,22 +1378,22 @@ All notification endpoints require authentication. Access control is enforced pe
 
 ---
 
-### `GET /notifications/settings`
+### `GET /admin/venues/:venueId/notification-settings`
+
+The response includes `transport_mode` (`dry_run` or `live`). A sent simulation has provider `dry_run`. A sent WhatsApp message indicates provider acceptance.
 
 Returns the notification toggle configuration for a specific venue.
 
 *Requires authorization (`manage_venues`).*
 
-**Query parameters:**
-- `venue_id` (UUID, required)
-
 **Response `200`:**
 ```json
 {
   "success": true,
-  "message": "Notification settings retrieved",
+  "message": "Notification settings",
   "data": {
     "venue_id": "<uuid>",
+    "transport_mode": "dry_run",
     "reminders_enabled": false,
     "review_requests_enabled": false,
     "updated_at": "2026-07-28T10:00:00.000Z"
@@ -1398,7 +1403,7 @@ Returns the notification toggle configuration for a specific venue.
 
 ---
 
-### `PATCH /notifications/settings`
+### `PATCH /admin/venues/:venueId/notification-settings`
 
 Upserts notification toggle configuration (`reminders_enabled`, `review_requests_enabled`) for a venue.
 
@@ -1407,7 +1412,6 @@ Upserts notification toggle configuration (`reminders_enabled`, `review_requests
 **Request body:**
 ```json
 {
-  "venue_id": "<uuid>",
   "reminders_enabled": true,
   "review_requests_enabled": true
 }
@@ -1420,6 +1424,7 @@ Upserts notification toggle configuration (`reminders_enabled`, `review_requests
   "message": "Notification settings updated",
   "data": {
     "venue_id": "<uuid>",
+    "transport_mode": "dry_run",
     "reminders_enabled": true,
     "review_requests_enabled": true,
     "updated_at": "2026-07-28T10:05:00.000Z"
@@ -1429,14 +1434,13 @@ Upserts notification toggle configuration (`reminders_enabled`, `review_requests
 
 ---
 
-### `GET /notifications/log`
+### `GET /admin/venues/:venueId/notifications`
 
 Returns a paginated list of notification outbox dispatch log records and per-status activity counts for a venue.
 
 *Requires authorization (`manage_bookings`).*
 
 **Query parameters:**
-- `venue_id` (UUID, required)
 - `status` (string, optional — `scheduled`, `sending`, `sent`, `failed`, `cancelled`, `skipped`)
 - `type` (string, optional — `reminder_t24`, `reminder_t2h`, `review_request`, `wallet_credit_issued`)
 - `page` (integer, default 1)

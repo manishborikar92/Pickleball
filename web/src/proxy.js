@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { COOKIE_NAMES, CUSTOMER_ROLE } from "@/config/auth.config";
 import { exchangeRefreshToken, isTokenExpired, setRefreshedCookies } from "@/lib/auth";
 import { safeNext } from "@/lib/safeNext";
-import { PUBLIC_ADMIN_PATHS } from "@/lib/admin-navigation";
+import { PUBLIC_ADMIN_PATHS, adminDestination } from "@/lib/admin-navigation";
 
 // ── Cookie helpers (NextResponse context) ──
 
@@ -81,7 +81,7 @@ export async function proxy(request) {
   // The admin login page lives under /admin/login; it must stay reachable while unauthenticated.
   if (pathname.startsWith("/admin") && pathname !== "/admin/login" && (!hasToken || !hasAdminRole)) {
     const adminLoginUrl = new URL("/admin/login", request.url);
-    adminLoginUrl.searchParams.set("next", pathname);
+    adminLoginUrl.searchParams.set("next", adminDestination(pathname + request.nextUrl.search));
     return redirectWithCookies(adminLoginUrl);
   }
 

@@ -80,8 +80,7 @@ export const createAdminOperationsFixture = async ({ app, primaryVenue = false }
     const where = original
       ? { venueId: venue.id, slots: { some: { courtId: { in: courtIds } } } }
       : { venueId: venue.id };
-    const bookings = await prisma.booking.findMany({ where, select: { id: true } });
-    await prisma.adminAuditEvent.deleteMany({ where: { venueId: venue.id, resourceId: { in: bookings.map(({ id }) => id) } } });
+    await prisma.adminAuditEvent.deleteMany({ where: { venueId: venue.id, ...(original && { actorId: { in: userIds } }) } });
     await prisma.refund.deleteMany({ where: { payment: { booking: where } } });
     await prisma.booking.deleteMany({ where });
     await prisma.scheduleException.deleteMany({ where: original ? { courtId: { in: courtIds } } : { venueId: venue.id } });

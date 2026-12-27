@@ -4,8 +4,8 @@ const base = "http://127.0.0.1:5501/api/v1/__test";
 const viewports = [[1440,900], [1920,1080], [1366,768], [1280,720], [1024,768],
   [768,1024], [430,932], [390,844], [360,800], [320,640]];
 const titles = {
-  overview: "Admin Command Center", bookings: "Bookings", schedule: "Schedule Manager",
-  pricing: "Pricing Manager", rewards: "Rewards", courts: "Courts", users: "Users", settings: "Settings",
+  overview: "Admin Command Center", bookings: "Bookings", schedule: "Schedule",
+  pricing: "Pricing", rewards: "Rewards", courts: "Courts", users: "People", notifications: "Notifications",
 };
 async function adminLogin(page, email, secret) {
   await page.goto("/admin/login");
@@ -27,6 +27,23 @@ async function signIn(page, phone, target = "/dashboard/bookings") {
 }
 
 
+async function expectSingleRow(nav) {
+  await expect(nav).toHaveCSS("flex-wrap", "nowrap");
+  await expect(nav).toHaveCSS("overflow-x", "auto");
+  const sameRow = await nav.evaluate(element => {
+    const boxes = [...element.children].map(item => item.getBoundingClientRect());
+    return Math.max(...boxes.map(box => box.top)) < Math.min(...boxes.map(box => box.bottom));
+  });
+  expect(sameRow).toBe(true);
+}
+
+async function expectTabInView(tablist, tab) {
+  await expect.poll(async () => {
+    const [item, row] = await Promise.all([tab.boundingBox(), tablist.boundingBox()]);
+    return Math.max(row.x - item.x, item.x + item.width - row.x - row.width);
+  }).toBeLessThanOrEqual(1);
+}
+
 async function inspect(page, area, routes, info) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -41,9 +58,11 @@ async function inspect(page, area, routes, info) {
       const palette = node => tokens.map(key => getComputedStyle(node).getPropertyValue("--" + key).trim());
       return JSON.stringify(palette(shell)) === JSON.stringify(palette(document.documentElement));
     })).toBe(true);
+    const navigation = page.getByRole("tablist").or(page.getByRole("navigation", { name: /^(Quick actions|Court operations|Booking groups|Collection pages)$/ }));
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => document.fonts.ready);
+      for (const row of await navigation.all()) await expectSingleRow(row);
       if (width === 1440) {
         const current = page.locator('aside [aria-current="page"]');
         await expect(current).toHaveCSS("border-left-width", "0px");
@@ -127,12 +146,52 @@ test("customer responsive pages and reservation groups", async ({ page, request 
 
 test("administrator responsive pages", async ({ page, request }, info) => {
   test.skip(process.env.ADMIN_DESKTOP_AUDIT !== "1", "Requires synthetic administrator");
-  test.setTimeout(150000);
+  test.setTimeout(300000);
   const endpoint = base + "/responsive-admin";
   const account = await (await request.post(endpoint)).json();
   try {
     await adminLogin(page, account.email, account.password);
     await inspect(page, "admin", titles, info);
+    for (const [section, tabs] of Object.entries({
+      bookings: ["walk-in", "blocks"], schedule: ["exceptions"], pricing: ["coupons"],
+      users: ["accounts"], rewards: ["issued", "configuration"], notifications: ["delivery"],
+    })) {
+      for (const tab of tabs) {
+        await page.goto("/admin/" + section + "?tab=" + tab);
+        const tablist = page.getByRole("tablist");
+        const panel = page.getByRole("tabpanel");
+        await expect(panel).toBeVisible();
+        for (const [width, height] of viewports) {
+          await page.setViewportSize({ width, height });
+          await expectSingleRow(tablist);
+          await expectTabInView(tablist, tablist.getByRole("tab", { selected: true }));
+          expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), tab + " at " + width).toBeLessThanOrEqual(0);
+          if ([1440, 768, 390].includes(width)) {
+            await page.screenshot({ path: info.outputPath(tab + "-" + width + ".png"), fullPage: true, animations: "disabled" });
+          }
+        }
+      }
+    }
+
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto("/admin/rewards?tab=configuration");
+    const rewardTabs = page.getByRole("tablist", { name: "Reward sections" });
+    const configuration = rewardTabs.getByRole("tab", { name: "Reward configuration" });
+    const redeem = rewardTabs.getByRole("tab", { name: "Redeem voucher" });
+    await expect(configuration).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => rewardTabs.evaluate(row => row.scrollLeft)).toBeGreaterThan(0);
+    await expectTabInView(rewardTabs, configuration);
+    const rightOffset = await rewardTabs.evaluate(row => row.scrollLeft);
+    await configuration.press("Home");
+    await expect(redeem).toBeFocused();
+    await expect(redeem).toHaveAttribute("aria-selected", "true");
+    await expectTabInView(rewardTabs, redeem);
+    expect(await rewardTabs.evaluate(row => row.scrollLeft)).toBeLessThan(rightOffset);
+    await redeem.press("End");
+    await expect(configuration).toBeFocused();
+    await expect(configuration).toHaveAttribute("aria-selected", "true");
+    await expectTabInView(rewardTabs, configuration);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   } finally {
     expect((await request.delete(endpoint)).ok()).toBe(true);
   }

@@ -1,40 +1,24 @@
-import { collectionQuery } from "@/lib/schemas/collection";
 import { Suspense } from "react";
-
 import { AdminSkeleton, RewardsManager } from "@/components/features/admin";
-import { getRewardInstancesForModeration, getRewardMechanisms } from "@/lib/dal/rewardsAdmin";
-import { requireRouteAccess } from "@/lib/dal/session";
-import { getOperationsVenue, venuePermission } from "@/lib/dal/adminOperations";
+import { getRewardMechanisms, getRewardInstancesForModeration } from "@/lib/dal/rewardsAdmin";
+import { getAdminPage } from "@/lib/dal/adminOperations";
 import { FormAlert } from "@/components/shared";
+import { collectionQuery } from "@/lib/schemas/collection";
 
-async function RewardsContent({ query, canEditPricing }) {
-  // Staff hold manage_bookings but not edit_pricing — the mechanisms read
-  // would 403, so it is only issued for managers. The redemption desk and
-  // instance list are the staff surface.
-  const [moderation, mechanismsResult] = await Promise.all([
-    getRewardInstancesForModeration({ ...query, limit: 10, sort: "expiresAt", direction: "desc" }),
-    canEditPricing ? getRewardMechanisms() : Promise.resolve(null),
-  ]);
-
-  return (
-    <RewardsManager
-      venueId={moderation.venueId}
-      mechanisms={mechanismsResult?.mechanisms || []}
-      instances={moderation.instances} pagination={moderation.pagination} status={query.status}
-      canEditPricing={canEditPricing}
-    />
-  );
+async function RewardsContent({ searchParams }) {
+  const { venue, params, tabs, activeTab } = await getAdminPage("rewards", searchParams);
+  if (!activeTab) return <FormAlert message="You cannot view rewards at this venue." />;
+  const query = collectionQuery(params, ["pending", "revealed", "expired", "redeemed"]);
+  const sort = params.sort === "userName" ? "userName" : "expiresAt";
+  const direction = params.direction === "asc" ? "asc" : "desc";
+  const limit = [5, 10, 20, 50, 100].includes(Number(params.limit)) ? Number(params.limit) : 10;
+  const data = activeTab === "configuration" ? await getRewardMechanisms(venue.id)
+    : activeTab === "issued" ? await getRewardInstancesForModeration(venue.id, {
+      ...query, limit, sort, direction,
+    }) : null;
+  return <RewardsManager {...{ venue, tabs, activeTab, data, sort, direction }} status={query.status} />;
 }
 
-export default async function AdminRewardsPage({ searchParams }) {
-  const session = await requireRouteAccess("/admin/rewards");
-  const venue = await getOperationsVenue();
-  if (!venuePermission(session, venue.id, "manage_bookings")) return <FormAlert message="You cannot view rewards at this venue." />;
-  const canEditPricing = venuePermission(session, venue.id, "edit_pricing");
-
-  return (
-    <Suspense fallback={<AdminSkeleton metrics={0} />}>
-      <RewardsContent query={collectionQuery(await searchParams, ["pending", "revealed", "expired"])} canEditPricing={canEditPricing} />
-    </Suspense>
-  );
+export default function AdminRewardsPage({ searchParams }) {
+  return <Suspense fallback={<AdminSkeleton metrics={0} />}><RewardsContent searchParams={searchParams} /></Suspense>;
 }

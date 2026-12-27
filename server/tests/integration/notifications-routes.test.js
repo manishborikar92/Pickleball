@@ -25,7 +25,7 @@ const createPermissionRecorder = () => {
 
 const mountNotifications = ({ notificationsService, requireVenuePermission }) => createApp({
   configureRoutes(router) {
-    router.use('/notifications', createNotificationsRouter({
+    router.use('/admin/venues/:venueId', createNotificationsRouter({
       notificationsService,
       requireVenuePermission,
       authMiddleware,
@@ -33,9 +33,9 @@ const mountNotifications = ({ notificationsService, requireVenuePermission }) =>
   },
 });
 
-// ── GET /notifications/settings ────────────────────────────────────────────
+// ── GET /notification-settings ────────────────────────────────────────────
 
-test('GET /notifications/settings is gated by manage_venues resolved from the query venue', async () => {
+test('GET /notification-settings is gated by manage_venues resolved from the path', async () => {
   const notificationsService = {
     async getNotificationSettings(args) {
       assert.deepEqual(args, { venueId });
@@ -45,7 +45,7 @@ test('GET /notifications/settings is gated by manage_venues resolved from the qu
   const { factory, calls } = createPermissionRecorder();
   const app = mountNotifications({ notificationsService, requireVenuePermission: factory });
 
-  const response = await request(app).get(`/api/v1/notifications/settings?venue_id=${venueId}`);
+  const response = await request(app).get(`/api/v1/admin/venues/${venueId}/notification-settings`);
 
   assert.equal(response.status, 200);
   assert.equal(response.body.success, true);
@@ -53,18 +53,18 @@ test('GET /notifications/settings is gated by manage_venues resolved from the qu
   assert.deepEqual(calls, [{ permission: 'manage_venues', venueId }]);
 });
 
-test('GET /notifications/settings rejects a missing venue_id with 400', async () => {
+test('GET /notification-settings rejects an invalid venue ID with 400', async () => {
   const notificationsService = { async getNotificationSettings() { throw new Error('should not be called'); } };
   const { factory } = createPermissionRecorder();
   const app = mountNotifications({ notificationsService, requireVenuePermission: factory });
 
-  const response = await request(app).get('/api/v1/notifications/settings');
+  const response = await request(app).get('/api/v1/admin/venues/invalid/notification-settings');
   assert.equal(response.status, 400);
 });
 
-// ── PATCH /notifications/settings ──────────────────────────────────────────
+// ── PATCH /notification-settings ──────────────────────────────────────────
 
-test('PATCH /notifications/settings forwards the toggle update (authorization at route)', async () => {
+test('PATCH /notification-settings forwards the toggle update (authorization at route)', async () => {
   const calls = [];
   const notificationsService = {
     async updateNotificationSettings(args) {
@@ -76,30 +76,31 @@ test('PATCH /notifications/settings forwards the toggle update (authorization at
   const app = mountNotifications({ notificationsService, requireVenuePermission: factory });
 
   const response = await request(app)
-    .patch('/api/v1/notifications/settings')
-    .send({ venue_id: venueId, reminders_enabled: true, review_requests_enabled: true });
+    .patch(`/api/v1/admin/venues/${venueId}/notification-settings`)
+    .send({ reminders_enabled: true, review_requests_enabled: true });
 
   assert.equal(response.status, 200);
   assert.equal(response.body.data.review_requests_enabled, true);
-  assert.deepEqual(calls, [{ userId, venueId, input: { reminders_enabled: true, review_requests_enabled: true } }]);
+  assert.equal(calls[0].principal.subject, userId);
+  assert.deepEqual(calls.map(({ userId, venueId, input }) => ({ userId, venueId, input })), [{ userId, venueId, input: { reminders_enabled: true, review_requests_enabled: true } }]);
   assert.deepEqual(permissionCalls, [{ permission: 'manage_venues', venueId }]);
 });
 
-test('PATCH /notifications/settings rejects an empty toggle set with 400', async () => {
+test('PATCH /notification-settings rejects an empty toggle set with 400', async () => {
   const notificationsService = { async updateNotificationSettings() { throw new Error('should not be called'); } };
   const { factory } = createPermissionRecorder();
   const app = mountNotifications({ notificationsService, requireVenuePermission: factory });
 
   const response = await request(app)
-    .patch('/api/v1/notifications/settings')
-    .send({ venue_id: venueId });
+    .patch(`/api/v1/admin/venues/${venueId}/notification-settings`)
+    .send({});
 
   assert.equal(response.status, 400);
 });
 
-// ── GET /notifications/log ─────────────────────────────────────────────────
+// ── GET /notifications ─────────────────────────────────────────────────
 
-test('GET /notifications/log is gated by manage_bookings with a paginated envelope', async () => {
+test('GET /notifications is gated by manage_bookings with a paginated envelope', async () => {
   const notificationsService = {
     async getNotificationLog(args) {
       assert.equal(args.venueId, venueId);
@@ -115,7 +116,7 @@ test('GET /notifications/log is gated by manage_bookings with a paginated envelo
   const app = mountNotifications({ notificationsService, requireVenuePermission: factory });
 
   const response = await request(app)
-    .get(`/api/v1/notifications/log?venue_id=${venueId}&status=sent`);
+    .get(`/api/v1/admin/venues/${venueId}/notifications?status=sent`);
 
   assert.equal(response.status, 200);
   assert.deepEqual(calls, [{ permission: 'manage_bookings', venueId }]);
@@ -123,12 +124,12 @@ test('GET /notifications/log is gated by manage_bookings with a paginated envelo
   assert.deepEqual(response.body.meta.summary, { sent: 1 });
 });
 
-test('GET /notifications/log rejects an invalid status filter with 400', async () => {
+test('GET /notifications rejects an invalid status filter with 400', async () => {
   const notificationsService = { async getNotificationLog() { throw new Error('should not be called'); } };
   const { factory } = createPermissionRecorder();
   const app = mountNotifications({ notificationsService, requireVenuePermission: factory });
 
-  const response = await request(app).get(`/api/v1/notifications/log?venue_id=${venueId}&status=bogus`);
+  const response = await request(app).get(`/api/v1/admin/venues/${venueId}/notifications?status=bogus`);
   assert.equal(response.status, 400);
 });
 

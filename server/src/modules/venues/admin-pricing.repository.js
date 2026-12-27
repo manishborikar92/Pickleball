@@ -8,19 +8,19 @@ const couponOrder = [{ createdAt: 'desc' }, { id: 'asc' }];
 
 export const createAdminPricingRepository = ({ prisma } = {}) => {
   const db = () => prisma || getPrisma();
-  const list = async (model, where, orderBy, query) => {
-    const { skip, limit } = buildPagination(query);
-    const [rows, total] = await Promise.all([
-      model.findMany({ where, orderBy, skip, take: limit }), model.count({ where }),
-    ]);
-    return { rows, pagination: buildPagination(query, total).pagination };
-  };
+  const list = (modelName, where, orderBy, query) => db().$transaction(async tx => {
+    const model = tx[modelName];
+    const total = await model.count({ where });
+    const { skip, limit, pagination } = buildPagination(query, total, { clamp: true });
+    const rows = await model.findMany({ where, orderBy, skip, take: limit });
+    return { rows, pagination };
+  }, { isolationLevel: 'RepeatableRead' });
 
   return {
     withVenue: (venueId, work) => withVenueCalendarLock({ db: db(), venueId, edit: true }, work),
     findVenue: (venueId, tx) => (tx || db()).venue.findFirst({ where: { id: venueId, deletedAt: null }, select: { id: true, isActive: true } }),
-    listCoupons: (venueId, query) => list(db().coupon, couponsAt(venueId), couponOrder, query),
-    listRules: (venueId, query) => list(db().pricingRule, { venueId }, pricingRuleOrder, query),
+    listCoupons: (venueId, query) => list('coupon', couponsAt(venueId), couponOrder, query),
+    listRules: (venueId, query) => list('pricingRule', { venueId }, pricingRuleOrder, query),
     findCoupon: (tx, venueId, id) => tx.coupon.findFirst({ where: { ...couponsAt(venueId), id } }),
     findRule: (tx, venueId, id) => tx.pricingRule.findFirst({ where: { id, venueId } }),
     findCourt: (tx, venueId, id) => tx.court.findFirst({ where: { id, venueId, deletedAt: null }, select: { id: true } }),

@@ -1,3 +1,5 @@
+import { auditConfiguration, nextRevision, requireManagementPermission } from '../../shared/admin-management.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 import { couponDefinitionSchema } from './coupons.js';
 
@@ -9,13 +11,13 @@ const couponFields = (coupon) => ({
   is_active: coupon.isActive,
 });
 const couponView = (coupon) => ({
-  id: coupon.id, venue_id: coupon.venueId, ...couponFields(coupon), created_at: coupon.createdAt,
+  id: coupon.id, venue_id: coupon.venueId, ...couponFields(coupon), created_at: coupon.createdAt, updated_at: coupon.updatedAt,
 });
 
 const ruleView = (row) => ({
   id: row.id, venue_id: row.venueId, court_id: row.courtId,
   name: row.name, rule: row.rule, priority: row.priority,
-  is_active: row.isActive, created_at: row.createdAt,
+  is_active: row.isActive, created_at: row.createdAt, updated_at: row.updatedAt,
 });
 
 const couponData = (input) => {
@@ -37,18 +39,21 @@ export const createAdminPricingService = ({ repository }) => {
   };
 
   const saveCoupon = async ({ tx, venueId, id, input }) => {
-    let definition = input;
+    const { expected_updated_at: expected, ...fields } = input;
+    let definition = fields;
+    let updatedAt;
     if (id) {
       const existing = await repository.findCoupon(tx, venueId, id);
       if (!existing) throw new NotFoundError('Coupon not found');
-      if (input.is_active === false && Object.keys(input).length === 1) {
-        return couponView(await repository.updateCoupon(tx, id, { isActive: false }));
+      updatedAt = nextRevision(existing, expected);
+      if (fields.is_active === false && Object.keys(fields).length === 1) {
+        return couponView(await repository.updateCoupon(tx, id, { isActive: false, updatedAt }));
       }
-      definition = { ...couponFields(existing), ...input };
+      definition = { ...couponFields(existing), ...fields };
     }
     const data = couponData(definition);
     try {
-      const coupon = id ? await repository.updateCoupon(tx, id, data)
+      const coupon = id ? await repository.updateCoupon(tx, id, { ...data, updatedAt })
         : await repository.createCoupon(tx, { ...data, venueId });
       return couponView(coupon);
     } catch (error) {
@@ -67,24 +72,35 @@ export const createAdminPricingService = ({ repository }) => {
       const result = await repository.listCoupons(venueId, query);
       return { ...result, rows: result.rows.map(couponView) };
     },
-    saveCoupon({ venueId, id, input }) {
-      return repository.withVenue(venueId, (tx) => saveCoupon({ tx, venueId, id, input }));
+    saveCoupon(context) {
+      return repository.withVenue(context.venueId, async (tx) => {
+        await requireManagementPermission(tx, context.principal, context.venueId, Permissions.EDIT_PRICING);
+        const saved = await saveCoupon({ ...context, tx });
+        await auditConfiguration(tx, context, context.id ? 'coupon:update' : 'coupon:create', saved.id);
+        return saved;
+      });
     },
     async listRules({ venueId, query }) {
       await assertVenue(venueId);
       const result = await repository.listRules(venueId, query);
       return { ...result, rows: result.rows.map(ruleView) };
     },
-    saveRule({ venueId, id, input }) {
+    saveRule(context) {
+      const { venueId, id, input } = context;
       return repository.withVenue(venueId, async (tx) => {
-        if (id && !await repository.findRule(tx, venueId, id)) throw new NotFoundError('Pricing rule not found');
+        await requireManagementPermission(tx, context.principal, venueId, Permissions.EDIT_PRICING);
+        const current = id && await repository.findRule(tx, venueId, id);
+        if (id && !current) throw new NotFoundError('Pricing rule not found');
         if (input.court_id && !await repository.findCourt(tx, venueId, input.court_id)) {
           throw new BadRequestError('Choose a court at this venue', {
             errors: [{ path: 'court_id', message: 'Choose a court at this venue', type: 'court.venue' }],
           });
         }
         const row = { name: input.name, courtId: input.court_id, rule: input.rule, priority: input.priority, isActive: input.is_active };
-        return ruleView(id ? await repository.updateRule(tx, id, row) : await repository.createRule(tx, { ...row, venueId }));
+        if (current) row.updatedAt = nextRevision(current, input.expected_updated_at);
+        const saved = id ? await repository.updateRule(tx, id, row) : await repository.createRule(tx, { ...row, venueId });
+        await auditConfiguration(tx, context, id ? 'pricing_rule:update' : 'pricing_rule:create', saved.id);
+        return ruleView(saved);
       });
     },
   };

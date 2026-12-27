@@ -5,8 +5,10 @@ import { Button, Card, FormAlert } from "@/components/shared";
 import { reloadPricingList, saveCoupon, savePricingRule } from "@/lib/actions/adminPricing";
 import { pricingRuleTypes, pricingWeekdays } from "@/lib/schemas/admin-pricing";
 import { pricingDateTimeToIso, pricingLocalDateTime } from "@/lib/pricingDates";
+import { AdminTabs } from "./AdminTabs";
 import { ManagerSurface } from "./ManagerSurface";
 import { OperationsField } from "./OperationsFields";
+import { useInlineEditor } from "./useInlineEditor";
 
 const ruleTypes = { time_modifier: "Time modifier", court_modifier: "Court modifier", flash_sale: "Flash sale" };
 const panels = {
@@ -14,41 +16,30 @@ const panels = {
   rules: { heading: "Pricing rules", noun: "pricing rule", action: savePricingRule },
 };
 
-export function PricingManager({ venue, coupons, rules, pages }) {
+export function PricingManager({ venue, tabs, activeTab, data, page }) {
   return (
-    <ManagerSurface title="Pricing Manager" sections={{ "pricing-rules": "Dynamic pricing", "pricing-coupons": "Discount codes" }} description={venue.name + " · " + venue.timezone}>
-      <div className="space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
-        <PricingPanel key={`rules:${venue.id}:${pages.rules}`} kind="rules" initialData={rules} venue={venue} pages={pages} />
-        <PricingPanel key={`coupons:${venue.id}:${pages.coupons}`} kind="coupons" initialData={coupons} venue={venue} pages={pages} />
-      </div>
+    <ManagerSurface title="Pricing" description={venue.name + " · " + venue.timezone}>
+      <AdminTabs {...{ tabs, activeTab }} label="Pricing sections">
+        <PricingPanel key={activeTab + page} kind={activeTab} initialData={data} venue={venue} page={page} />
+      </AdminTabs>
     </ManagerSurface>
   );
 }
 
-function PricingPanel({ kind, initialData, venue, pages }) {
+function PricingPanel({ kind, initialData, venue, page }) {
   const { heading, noun, action } = panels[kind];
   const [updated, setUpdated] = useState(null);
-  const data = updated || initialData;
-  const [editor, setEditor] = useState(null);
+  const [now] = useState(() => Date.now());
+  const data = updated?.source === initialData ? updated.data : initialData;
   const [notice, setNotice] = useState(null);
   const [pending, run] = useTransition();
-  const trigger = useRef(null);
-  const shouldRestoreFocus = useRef(false);
+  const { editor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending);
   const busy = useRef(false);
-  useEffect(() => {
-    if (!editor && !pending && shouldRestoreFocus.current) {
-      trigger.current?.focus();
-      shouldRestoreFocus.current = false;
-    }
-  }, [editor, pending]);
   const open = (event, row) => {
-    trigger.current = event.currentTarget;
-    setNotice(null);
-    setEditor({ row });
+    if (toggleEditor(event, { key: row?.id ?? "new", row })) setNotice(null);
   };
-  const close = () => {
-    shouldRestoreFocus.current = true;
-    setEditor(null);
+  const guardNavigation = (event) => {
+    if (!canLeaveEditor()) event.preventDefault();
   };
   const save = (row, input, editing) => {
     if (busy.current) return;
@@ -56,11 +47,11 @@ function PricingPanel({ kind, initialData, venue, pages }) {
     setNotice(null);
     run(async () => {
       try {
-        const result = await action(venue.id, row?.id ?? null, input, pages[kind]);
+        const result = await action(venue.id, row?.id ?? null, row ? { ...input, expected_updated_at: row.updated_at } : input, page);
         if (result.ok) {
-          setUpdated(result.data);
+          setUpdated({ source: initialData, data: result.data });
           setNotice({ type: "success", message: row ? "Changes saved." : `${heading === "Coupons" ? "Coupon" : "Pricing rule"} created.` });
-          if (editing) close();
+          if (editing) closeEditor();
         } else {
           setNotice({ ...result.error, editing });
         }
@@ -74,51 +65,60 @@ function PricingPanel({ kind, initialData, venue, pages }) {
 
   const retry = () => run(async () => {
     try {
-      setUpdated(await reloadPricingList(venue.id, kind, pages[kind]));
+      setUpdated({ source: initialData, data: await reloadPricingList(venue.id, kind, page) });
     } catch {
-      setUpdated({ error: "Could not load this list. Please retry." });
+      setUpdated({ source: initialData, data: { error: "Could not load this list. Please retry." } });
     }
   });
 
   const pageHref = (step) => {
-    const query = new URLSearchParams({ ...pages, [kind]: pages[kind] + step });
+    const query = new URLSearchParams({ tab: kind, page: page + step });
     return `/admin/pricing?${query}`;
   };
+  const form = editor && <div id={editorId}>
+    <PricingEditor key={editor.key} {...{ kind, noun, venue, pending }} row={editor.row}
+      error={notice?.editing ? notice : null} onSave={(input) => save(editor.row, input, true)} onClose={() => closeEditor()} />
+  </div>;
   return (
     <Card className="grid gap-4 p-5 sm:p-6">
       <section aria-labelledby={`pricing-${kind}`} className="grid gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id={`pricing-${kind}`} className="text-lg font-bold">{heading}</h2>
-          <Button type="button" disabled={pending || Boolean(data.error)} onClick={(event) => open(event, null)}>Add {noun}</Button>
+          <h2 id={`pricing-${kind}`} ref={fallbackFocus} tabIndex={-1} className="text-lg font-bold">{heading}</h2>
+          <Button type="button" disabled={pending || Boolean(data.error)} {...disclosure("new")} onClick={(event) => open(event, null)}>Add {noun}</Button>
         </div>
+        <p className="text-sm text-muted">{kind === "rules" ? "Higher priority runs first. Positive values increase the price and negative values reduce it." : "Coupon limits and validity are checked again at confirmation."} Changes apply to new quotes.</p>
         {!notice?.editing && <FormAlert type={notice?.type} message={notice?.message} />}
+        {!notice?.editing && notice?.code === "STALE_ADMIN_EDIT" && <Button type="button" variant="secondary"
+          onClick={() => window.location.reload()}>Reload latest pricing</Button>}
         {data.error && <div className="flex flex-wrap items-center gap-3">
           <FormAlert message={data.error} />
           <Button type="button" variant="secondary" disabled={pending} onClick={retry}>Retry {heading.toLowerCase()}</Button>
         </div>}
-        {editor && <PricingEditor key={editor.row?.id || "create"} {...{ kind, noun, venue, pending }} row={editor.row}
-          error={notice?.editing ? notice : null} onSave={(input) => save(editor.row, input, true)} onClose={close} />}
+        {editor?.key === "new" && form}
         {!data.error && !data.rows?.length && <p className="text-sm text-muted">No {heading.toLowerCase()} on this page.</p>}
         <ul className="divide-y divide-line">
           {data.rows?.map((row) => {
             const label = row.code ?? row.name;
             const toggle = row.is_active ? "Deactivate" : "Activate";
-            return <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div className="min-w-0 break-words">
-                <p className="font-semibold">{label} <span className="text-sm font-normal text-muted">· {row.is_active ? "Active" : "Inactive"}</span></p>
-                <PricingItemDetail kind={kind} row={row} venue={venue} />
+            return <li key={row.id} className="py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 break-words">
+                  <p className="font-semibold">{label} <span className="text-sm font-normal text-muted">· {!row.is_active ? "Inactive" : row.valid_from && Date.parse(row.valid_from) > now ? "Scheduled" : row.valid_until && Date.parse(row.valid_until) < now ? "Expired" : "Active"}</span></p>
+                  <PricingItemDetail kind={kind} row={row} venue={venue} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" type="button" disabled={pending} {...disclosure(row.id)} aria-label={`Edit ${label}`} onClick={(event) => open(event, row)}>Edit</Button>
+                  <Button variant="ghost" type="button" disabled={pending || Boolean(editor)} aria-label={`${toggle} ${label}`} onClick={() => save(row, { is_active: !row.is_active }, false)}>{toggle}</Button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" type="button" disabled={pending} aria-label={`Edit ${label}`} onClick={(event) => open(event, row)}>Edit</Button>
-                <Button variant="ghost" type="button" disabled={pending || Boolean(editor)} aria-label={`${toggle} ${label}`} onClick={() => save(row, { is_active: !row.is_active }, false)}>{toggle}</Button>
-              </div>
+              {editor?.key === row.id && <div className="mt-3">{form}</div>}
             </li>;
           })}
         </ul>
-        {data.pagination?.totalPages > 1 && <nav aria-label={`${heading} pages`} className="flex flex-wrap items-center gap-3">
-          {data.pagination.hasPreviousPage && <Button variant="secondary" href={pageHref(-1)}>Previous</Button>}
-          <span className="text-sm text-muted">Page {pages[kind]} of {data.pagination.totalPages}</span>
-          {data.pagination.hasNextPage && <Button variant="secondary" href={pageHref(1)}>Next</Button>}
+        {data.pagination?.totalPages > 1 && <nav aria-label={`${heading} pages`} className="horizontal-nav items-center gap-3">
+          {data.pagination.hasPreviousPage && <Button variant="secondary" href={pageHref(-1)} onNavigate={guardNavigation}>Previous</Button>}
+          <span className="text-sm text-muted">Page {page} of {data.pagination.totalPages}</span>
+          {data.pagination.hasNextPage && <Button variant="secondary" href={pageHref(1)} onNavigate={guardNavigation}>Next</Button>}
         </nav>}
       </section>
     </Card>
@@ -198,10 +198,12 @@ function PricingEditor({ kind, noun, venue, row, pending, error, onSave, onClose
     }
   };
 
-  return <form onSubmit={submit} aria-labelledby={`edit-${kind}`} className="rounded-xl border border-line bg-background p-4">
+  return <form onChange={event => { event.currentTarget.dataset.adminDirty = "true"; }} onSubmit={submit} aria-labelledby={`edit-${kind}`} className="rounded-xl border border-line bg-background p-4">
     <fieldset disabled={pending} className="grid gap-4">
       <h3 ref={heading} tabIndex={-1} id={`edit-${kind}`} className="font-semibold">{row ? "Edit" : "Add"} {noun}</h3>
       <FormAlert message={fieldError("rule") || error?.message} />
+      {error?.code === "STALE_ADMIN_EDIT" && <Button type="button" variant="secondary" className="justify-self-start"
+        onClick={() => window.location.reload()}>Reload latest pricing</Button>}
       {isCoupon ? <CouponFields {...{ row, venue, fieldError }} /> : <RuleFields {...{ row, venue, type, setType, fieldError }} />}
       <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="is_active" defaultChecked={row?.is_active ?? true} /> Active</label>
       <div className="flex flex-wrap gap-2">

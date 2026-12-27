@@ -9,14 +9,14 @@ export const playerLinks = [
 ];
 
 const adminLinks = [
-  ["Workspace", "overview", "Overview"],
-  ["Workspace", "bookings", "Bookings"],
-  ["Workspace", "schedule", "Schedule"],
-  ["Workspace", "courts", "Courts"],
-  ["Business", "pricing", "Pricing"],
-  ["Business", "rewards", "Rewards"],
-  ["Business", "users", "Users"],
-  ["Configuration", "settings", "Settings"],
+  ["Operations", "overview", "Overview"],
+  ["Operations", "bookings", "Bookings"],
+  ["Operations", "users", "People"],
+  ["Operations", "rewards", "Rewards"],
+  ["Venue management", "schedule", "Schedule"],
+  ["Venue management", "courts", "Courts"],
+  ["Venue management", "pricing", "Pricing"],
+  ["Administration", "notifications", "Notifications"],
 ];
 
 export function operationsLinks(assignments, launch) {

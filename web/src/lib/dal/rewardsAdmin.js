@@ -8,7 +8,7 @@
  */
 
 import "server-only";
-import { readVenuePanel } from "@/lib/dal/adminOperations";
+import { adminVenueRequest } from "@/lib/dal/adminOperations";
 import {
   normalizeModerationInstance,
   normalizeRewardMechanism,
@@ -17,8 +17,8 @@ import {
  * The venue's reward mechanisms (active and inactive). `edit_pricing`.
  * @returns {Promise<{ venueId: string, mechanisms: object[] }>}
  */
-export async function getRewardMechanisms() {
-  const { venueId, payload } = await readVenuePanel("edit_pricing", "rewards/mechanisms");
+export async function getRewardMechanisms(venueId) {
+  const payload = await adminVenueRequest(venueId, "edit_pricing", "/reward-mechanisms");
   return {
     venueId,
     mechanisms: payload.data.map(normalizeRewardMechanism),
@@ -29,21 +29,26 @@ export async function getRewardMechanisms() {
  * Paginated moderation listing of the venue's reward instances.
  * `manage_bookings`.
  *
- * @param {{ search?: string, sort?: string, direction?: string, status?: string, voucherCode?: string, redeemed?: boolean, page?: number, limit?: number }} [filters]
+ * @param {{ search?: string, sort?: string, direction?: string, status?: string, voucherCode?: string, page?: number, limit?: number }} [filters]
  * @returns {Promise<{ venueId: string, instances: object[], pagination: object }>}
  */
-export async function getRewardInstancesForModeration(filters = {}) {
+export async function getRewardInstancesForModeration(venueId, filters = {}) {
   const params = new URLSearchParams();
   for (const key of ["search", "sort", "direction"]) {
     if (filters[key]) params.set(key, filters[key]);
   }
-  if (filters.status) params.set("status", filters.status);
+  if (filters.status === "redeemed") {
+    params.set("status", "revealed");
+    params.set("redeemed", "true");
+  } else if (filters.status) {
+    params.set("status", filters.status);
+    if (filters.status === "revealed") params.set("redeemed", "false");
+  }
   if (filters.voucherCode) params.set("voucher_code", filters.voucherCode.trim().toUpperCase());
-  if (filters.redeemed !== undefined) params.set("redeemed", String(filters.redeemed));
   params.set("page", String(filters.page || 1));
   params.set("limit", String(filters.limit || 20));
 
-  const { venueId, payload } = await readVenuePanel("manage_bookings", "rewards/instances/moderation", params);
+  const payload = await adminVenueRequest(venueId, "manage_bookings", "/reward-instances?" + params);
   return {
     venueId,
     instances: payload.data.map(normalizeModerationInstance),

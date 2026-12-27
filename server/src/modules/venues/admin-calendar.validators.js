@@ -1,5 +1,5 @@
 import Joi from 'joi';
-import { calendarDate, localTime, paginationQuerySchema, uuid } from '../../validators/common.validator.js';
+import { expectedRevision, calendarDate, localTime, paginationQuerySchema, uuid } from '../../validators/common.validator.js';
 
 const strict = (fields) => Joi.object(fields).required().prefs({ stripUnknown: false });
 export const venueAdminParams = Joi.object({ venueId: uuid.required() });
@@ -19,7 +19,7 @@ export const createScheduleSchema = strict({
   day_of_week: weekdays.required(), open_time: localTime.required(), close_time: localTime.required(),
   slot_duration_mins: duration.required(),
 });
-export const updateScheduleSchema = strict(scheduleFields).min(1);
+export const updateScheduleSchema = strict({ ...scheduleFields, expected_updated_at: expectedRevision }).min(2);
 
 const exceptionType = Joi.string().valid('closed', 'modified_hours', 'blocked');
 const exceptionFields = {
@@ -34,7 +34,7 @@ const exceptionFields = {
 export const createExceptionSchema = strict({
   ...exceptionFields, exception_date: calendarDate.required(), exception_type: exceptionType.required(),
 });
-export const updateExceptionSchema = strict(exceptionFields).min(1);
+export const updateExceptionSchema = strict({ ...exceptionFields, expected_updated_at: expectedRevision }).min(2);
 
 export const calendarListQuery = paginationQuerySchema.keys({
   from: calendarDate,

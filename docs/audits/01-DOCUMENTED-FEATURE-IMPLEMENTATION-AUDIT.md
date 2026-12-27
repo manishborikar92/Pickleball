@@ -16,6 +16,8 @@
 
 ## 2. Scope and Tracking
 
+**Completed admin workflows**. Court blocks have a dedicated creation and release tab. Overview links use matching booking groups. Schedule and pricing editors check revisions. Rewards supports configuration windows. Notifications shows the transport mode and filters dispatch activity by type and status. See [ADR-017](../adrs/ADR-017-admin-workflows.md).
+
 Section 3 retains the original gap identifiers for cross-references. Each entry records the remaining work, relevant dependencies and priority.
 
 Before public launch, verify live provider delivery and payments (items 1–3), production readiness (item 17) and static testimonials (item 20).
@@ -29,12 +31,12 @@ Eight feature gaps remain open. Item 19 covers the remaining checkout presentati
 ### 3.3 Venue, Courts, and Scheduling
 
 #### Gap 3.3: Admin Venue Settings API and UI (`PATCH /venues/:id` — Rollover, Advance Window, Tax Rate, Contact Info) — Deferred
-* **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§3.3, §4.2), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#7-admin-dashboard--operational-screens) (§7 *Settings*), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) (Domain A `venues`).
-* **Documented requirement:** Authorized admins (`manage_venues` — `super_admin`) can update venue-level operational settings including `rollover_time`, `advance_booking_days`, `tax_rate`, and facility contact information via REST API (`PATCH /venues/:id`) and `/admin/settings`.
-* **Current implementation status:** **Partially implemented**. The venue configuration fields in `/admin/settings` and the venue update endpoint are missing.
+* **Source documentation references:** [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md) (§3.3, §4.2), [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md#7-admin-dashboard--operational-screens) (§7), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md) (Domain A `venues`).
+* **Documented requirement:** Authorized admins (`manage_venues` — `super_admin`) can update venue-level operational settings including `rollover_time`, `advance_booking_days`, `tax_rate`, and facility contact information via REST API (`PATCH /venues/:id`) and a venue configuration screen.
+* **Current implementation status:** **Partially implemented**. The venue configuration form and venue update endpoint are missing.
 * **Existing implementation:** [`venues.routes.js`](../../server/src/modules/venues/venues.routes.js) lacks a `PATCH` route. The tax rate comes from `BOOKING_TAX_RATE` in [`env.js`](../../server/src/config/env.js), so per-venue tax changes require a persistence decision.
-* **Remaining gap:** Add `PATCH /venues/:id` and a venue configuration form on `/admin/settings`. Invalidate the `venue:<slug>` cache tag after edits. Decide whether to store tax rates per venue.
-* **Dependencies / relevant areas:** `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma), [`SettingsView.js`](../../web/src/components/features/admin/SettingsView.js).
+* **Remaining gap:** Add `PATCH /venues/:id` and a venue configuration form. Invalidate the `venue:<slug>` cache tag after edits. Decide whether to store tax rates per venue.
+* **Dependencies / relevant areas:** `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma).
 * **Priority / severity:** **Medium** — Operators need database edits for venue fields and an environment change for tax configuration.
 
 ---

@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import Joi from 'joi';
+import { expectedRevision } from '../../validators/common.validator.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { authenticate } from '../../middleware/authenticate.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { asyncHandler } from '../../utils/api-error.js';
@@ -15,18 +18,18 @@ export const createAdminCalendarRouter = ({
   const authorize = (schema = venueAdminParams) => [
     authMiddleware,
     validate(schema, 'params'),
-    requireVenuePermission({ permission: 'edit_schedule', venueResolver: (req) => req.validated.params.venueId }),
+    requireVenuePermission({ permission: Permissions.EDIT_SCHEDULE, venueResolver: (req) => req.validated.params.venueId }),
   ];
   const input = (req) => ({
     ...req.validated.params, input: req.validated.body, query: req.validated.query,
-    actorId: req.auth.subject, requestId: req.id,
+    principal: req.auth, actorId: req.auth.subject, requestId: req.id,
   });
   const schedule = (status) => asyncHandler(async (req, res) => {
     const result = await service.saveSchedule(input(req));
     res.status(status).json(ApiResponse.success(result));
   });
   const exception = (status) => asyncHandler(async (req, res) => {
-    const result = await service.changeException({ ...input(req), remove: status === 204 });
+    const result = await service.changeException({ ...input(req), remove: status === 204, expected: req.validated.query?.expected_updated_at });
     if (status === 204) return res.status(status).end();
     return res.status(status).json(ApiResponse.success(result));
   });
@@ -42,6 +45,6 @@ export const createAdminCalendarRouter = ({
   }));
   router.post('/exceptions', ...authorize(), validate(createExceptionSchema), exception(201));
   router.patch('/exceptions/:id', ...authorize(calendarItemParams), validate(updateExceptionSchema), exception(200));
-  router.delete('/exceptions/:id', ...authorize(calendarItemParams), exception(204));
+  router.delete('/exceptions/:id', ...authorize(calendarItemParams), validate(Joi.object({ expected_updated_at: expectedRevision }).prefs({ stripUnknown: false }), 'query'), exception(204));
   return router;
 };

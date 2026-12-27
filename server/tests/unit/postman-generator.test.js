@@ -87,8 +87,8 @@ test('generated customer booking history request exposes opt-in pagination and s
   const wallet = users.item.find(({ request }) => request.url.raw.endsWith('/wallet/transactions')).request;
   assert.deepEqual(wallet.url.query.map(({ key }) => key), ['page', 'limit', 'type']);
   const rewards = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Rewards');
-  const moderation = rewards.item.find(({ request }) => request.url.raw.includes('/instances/moderation')).request;
-  assert.ok(moderation.url.raw.endsWith('?venue_id={{venueId}}'));
+  const moderation = rewards.item.find(({ request }) => request.url.raw.endsWith('/reward-instances')).request;
+  assert.ok(moderation.url.raw.endsWith('/admin/venues/:venueId/reward-instances'));
   assert.ok(moderation.url.query.some(({ key, disabled }) => key === 'search' && disabled));
   assert.deepEqual(history.url.query, [
     { key: 'group', value: 'past', disabled: true },

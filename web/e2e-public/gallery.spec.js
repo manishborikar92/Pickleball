@@ -224,3 +224,47 @@ test.describe("touch viewport", () => {
     await expect.poll(() => videoDialog.evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0);
   });
 });
+
+test.describe("touch navigation", () => {
+  test.use({ isMobile: true, hasTouch: true, viewport: { width: 320, height: 740 }, reducedMotion: "reduce" });
+
+  test("information navigation scrolls, supports touch selection and keeps the active page in view", async ({ page }) => {
+    await page.goto("/about");
+    const nav = page.getByRole("navigation", { name: "Information pages" });
+    const links = nav.getByRole("link");
+    await expect(links).toHaveCount(4);
+    await expect(nav).toHaveCSS("scroll-behavior", "auto");
+    await expect(nav).toHaveCSS("overflow-x", "auto");
+    const distance = await nav.evaluate(element => element.scrollWidth - element.clientWidth);
+    expect(distance).toBeGreaterThan(0);
+    const tops = await links.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1);
+    const privacy = nav.getByRole("link", { name: "Privacy Policy" });
+    await nav.evaluate(element => element.scrollTo({ left: element.scrollWidth }));
+    await expect.poll(() => nav.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+    await nav.evaluate(element => element.scrollTo({ left: 0 }));
+    await expect.poll(() => nav.evaluate(element => element.scrollLeft)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await nav.evaluate(element => element.scrollTo({ left: element.scrollWidth }));
+    await privacy.tap();
+    await expect(page).toHaveURL("/privacy");
+    await page.reload();
+    await expect(privacy).toHaveAttribute("aria-current", "page");
+    await expect.poll(async () => {
+      const [item, row] = await Promise.all([privacy.boundingBox(), nav.boundingBox()]);
+      return item.x + item.width - row.x - row.width;
+    }).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 768, height: 900 });
+    await expect(nav).toHaveCSS("flex-direction", "column");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
+
+    await page.goto("/gallery");
+    await page.setViewportSize({ width: 320, height: 740 });
+    const filters = page.getByRole("group", { name: "Filter gallery media" });
+    await expect(filters).toHaveCSS("flex-wrap", "nowrap");
+    await expect(filters).toHaveCSS("overflow-x", "auto");
+    await filters.getByRole("button", { name: "Videos" }).tap();
+    await expect(filters.getByRole("button", { name: "Videos" })).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+});

@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { Button, Card, EmptyState, Loader } from "@/components/shared";
 import { TableToolbar } from "./TableToolbar";
@@ -57,6 +58,7 @@ export function DataTable({
 
   // Custom mobile card renderer
   mobileCardRenderer,
+  renderRowDetails,
 
   className,
 }) {
@@ -167,40 +169,45 @@ export function DataTable({
                 {data.map((row, rowIndex) => {
                   const key = getRowKey(row, rowIndex);
                   const isSelected = selectedRowIds.has(key);
+                  const details = renderRowDetails?.(row);
 
                   return (
-                    <tr
-                      key={key}
-                      onClick={() => enableRowClick && enableRowClick(row)}
-                      className={cn(
-                        "transition-colors hover:bg-surface-high/20",
-                        enableRowClick && "cursor-pointer",
-                        isSelected && "bg-accent/[0.03]"
-                      )}
-                    >
-                      {enableSelection && (
-                        <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleRowSelection(key)}
-                            className="h-4 w-4 cursor-pointer rounded border-line accent-accent focus:ring-accent focus:ring-offset-background"
-                            aria-label={`Select row ${row.name || key}`}
-                          />
-                        </td>
-                      )}
-                      {columns.map((col) => {
-                        const cellVal = row[col.key];
-                        return (
-                          <td
-                            key={col.key}
-                            className={cn("px-6 py-4 font-medium text-foreground/90 align-middle", col.className)}
-                          >
-                            {col.render ? col.render(cellVal, row) : cellVal}
+                    <Fragment key={key}>
+                      <tr
+                        onClick={() => enableRowClick && enableRowClick(row)}
+                        className={cn(
+                          "transition-colors hover:bg-surface-high/20",
+                          enableRowClick && "cursor-pointer",
+                          isSelected && "bg-accent/[0.03]"
+                        )}
+                      >
+                        {enableSelection && (
+                          <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleRowSelection(key)}
+                              className="h-4 w-4 cursor-pointer rounded border-line accent-accent focus:ring-accent focus:ring-offset-background"
+                              aria-label={`Select row ${row.name || key}`}
+                            />
                           </td>
-                        );
-                      })}
-                    </tr>
+                        )}
+                        {columns.map((col) => {
+                          const cellVal = row[col.key];
+                          return (
+                            <td
+                              key={col.key}
+                              className={cn("px-6 py-4 font-medium text-foreground/90 align-middle", col.className)}
+                            >
+                              {col.render ? col.render(cellVal, row) : cellVal}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                      {details && <tr>
+                        <td colSpan={columns.length + Number(enableSelection)} className="px-6 py-4">{details}</td>
+                      </tr>}
+                    </Fragment>
                   );
                 })}
               </tbody>

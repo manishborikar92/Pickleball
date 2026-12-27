@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adminDestination, PUBLIC_ADMIN_PATHS } from "../src/lib/admin-navigation.js";
+import { adminTabs, adminDestination, PUBLIC_ADMIN_PATHS } from "../src/lib/admin-navigation.js";
 import { adminChangePasswordSchema, adminNewPasswordSchema, adminTokenSchema } from "../src/lib/schemas/admin-auth.js";
 import { adminLockoutMessage } from "../src/lib/admin-lockout.js";
 import { creditSchema, phoneUpdateSchema } from "../src/lib/schemas/admin-users.js";
@@ -30,4 +30,15 @@ test("admin password forms enforce confirmation and bcrypt UTF-8 length limits",
   assert.equal(adminChangePasswordSchema.safeParse({ currentPassword: "password", password: "new-password", confirmation: "wrong" }).success, false);
   assert.ok(adminTokenSchema.safeParse("a".repeat(43)).success);
   assert.equal(adminTokenSchema.safeParse("a".repeat(42)).success, false);
+});
+
+test("admin sign-in preserves supported navigation and rejects sensitive or ambiguous parameters", () => {
+  const path = "/admin/bookings?tab=blocks&group=active_blocks&from=2027-01-01&page=2";
+  assert.equal(adminDestination(path), path);
+  for (const query of ["tab=blocks&tab=list", "tab=accounts", "phone=9876543210", "token=bad", "from=2027-02-30", "page=-1"]) {
+    assert.equal(adminDestination("/admin/bookings?" + query), "/admin");
+  }
+  assert.equal(adminTabs("notifications", ["manage_bookings"], "delivery").activeTab, "activity");
+  assert.equal(adminTabs("bookings", ["walk_in_entry"], "blocks").activeTab, "walk-in");
+  assert.equal(adminTabs("users", ["manage_bookings", "manage_courts"]).activeTab, "customers");
 });

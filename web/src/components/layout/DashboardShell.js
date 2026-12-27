@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 const icons = {
   overview: LayoutDashboard, bookings: CalendarDays, schedule: CalendarRange,
-  courts: Grid2X2, pricing: Tags, rewards: Gift, users: Users, settings: Settings,
+  courts: Grid2X2, pricing: Tags, rewards: Gift, users: Users, notifications: Settings,
   wallet: Wallet, profile: UserRound,
 };
 

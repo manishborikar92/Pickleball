@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getOperationalRange, getOperationalSlots } from "../src/lib/adminSlotSelection.js";
 import { buildDateWindow, getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
-import { cancelAdminBookingSchema, courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
+import { bookingFilters, cancelAdminBookingSchema, courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
 import { normalizeCourt } from "../src/lib/normalizers.js";
 
 test("admin range requires contiguous available slots of the same interval on all courts", () => {
@@ -66,4 +66,12 @@ test("court patches validate nullable surfaces, revisions and partial updates", 
   ]) assert.equal(courtPatchSchema.safeParse(invalid).success, false);
   assert.equal(normalizeCourt({ id: "court", surface_type: null, updated_at: expected_updated_at }).updatedAt, expected_updated_at);
   assert.equal(normalizeCourt({ id: "court", surface_type: null }).updatedAt, undefined);
+});
+
+test("booking tabs select their own groups and reject contradictory filters", () => {
+  assert.deepEqual(bookingFilters({}, "blocks").query, { group: "active_blocks" });
+  assert.deepEqual(bookingFilters({ group: "all" }, "blocks").query, { booking_type: "admin_block" });
+  assert.deepEqual(bookingFilters({}, "list").query, { group: "customer" });
+  assert.ok(bookingFilters({ group: "live_holds", status: "confirmed" }, "list").filterError);
+  assert.ok(bookingFilters({ page: ["1", "2"] }, "list").filterError);
 });

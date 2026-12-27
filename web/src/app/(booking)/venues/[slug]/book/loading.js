@@ -42,7 +42,7 @@ export default function BookPageLoading() {
             <div>
               <div className="h-7 w-48 rounded-lg animate-pulse bg-surface-panel sm:h-8 sm:w-56" />
               <div className="mt-4 flex items-stretch gap-2 sm:mt-5 sm:gap-3 overflow-hidden">
-                <div className="hide-scrollbar flex flex-1 snap-x gap-2 overflow-x-auto pb-2">
+                <div className="horizontal-nav hide-scrollbar flex-1 snap-x gap-2 pb-2">
                   {Array.from({ length: 7 }).map((_, i) => (
                     <div
                       key={i}

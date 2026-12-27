@@ -41,12 +41,12 @@ export function cancellationCredit(booking) {
   return (total - refunded) / 100;
 }
 
-export function bookingActions(booking, now) {
+export function bookingActions(booking, now, { calculateCredit = true } = {}) {
   const timezone = booking.venue.timezone;
   const start = getBookingStartUtc(booking, timezone);
   const end = getBookingEndUtc(booking, timezone);
   let credit = null;
-  if (isCancellableBooking(booking) && now < start) {
+  if (calculateCredit && isCancellableBooking(booking) && now < start) {
     try {
       credit = cancellationCredit(booking);
     } catch (error) {

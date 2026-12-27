@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 const api = "http://127.0.0.1:5501/api/v1";
 
 test("court details, closure conflicts, stale edits and daily exception filters", async ({ page, request, browser }) => {
+  test.setTimeout(120000);
   const setup = await request.get(`${api}/__test/courts`);
   expect(setup.ok()).toBeTruthy();
   const fixture = await setup.json();
@@ -31,7 +32,10 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page, fixture.admin, "/admin/courts");
     await expect(page).toHaveURL(/\/admin\/courts$/);
-    await page.getByRole("button", { name: `Edit ${fixture.first.name}`, exact: true }).click();
+    const firstEdit = page.getByRole("button", { name: `Edit ${fixture.first.name}`, exact: true });
+    await firstEdit.click();
+    await expect(firstEdit).toHaveAttribute("aria-expanded", "true");
+    await expect(firstEdit.locator("xpath=..").getByRole("form", { name: "Edit court details" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Edit court" })).toBeFocused();
     await editor.getByLabel("Court name").fill("  ");
     await editor.getByRole("button", { name: "Save changes" }).click();
@@ -41,6 +45,16 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await editor.getByLabel("Court name").fill(renamed);
     await editor.getByLabel("Surface type").fill(surface);
     await editor.getByLabel("Operational status").selectOption("maintenance");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(firstEdit.locator("xpath=ancestor::tr/following-sibling::tr[1]").getByRole("form", { name: "Edit court details" })).toBeVisible();
+    await expect(editor.getByLabel("Surface type")).toHaveValue(surface);
+    await expect(editor.getByLabel("Operational status")).toHaveValue("maintenance");
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Court", exact: true }).click();
+    await expect(editor.getByLabel("Surface type")).toHaveValue(surface);
+    await page.screenshot({ path: test.info().outputPath("inline-court-desktop.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(editor.getByLabel("Court name")).toHaveValue(renamed);
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status")).toContainText("Court details saved.");
     await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeVisible();
@@ -90,9 +104,9 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     } finally { await customerContext.close(); }
 
     await page.goto("/admin/bookings");
-    await page.getByRole("tab", { name: "Booking actions" }).click();
+    await page.getByRole("tab", { name: "Walk-in booking" }).click();
     const walkIn = page.getByRole("form", { name: "Record walk-in" });
-    await walkIn.getByRole("button", { name: "Load slots" }).click();
+    await walkIn.getByRole("button", { name: "Refresh slots" }).click();
     await walkIn.getByRole("checkbox", { name: fixture.second.name }).check();
     await walkIn.getByLabel("Start time").selectOption("15:00");
     await walkIn.getByLabel("Player name").fill("Court review customer");
@@ -106,7 +120,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(walkIn.getByRole("button", { name: "Review cash total" })).toBeDisabled();
     await expect(walkIn.getByLabel("Start time")).toHaveCount(0);
     await expect(walkIn.getByLabel("Player name")).toHaveValue("Court review customer");
-    await walkIn.getByRole("button", { name: "Load slots" }).click();
+    await walkIn.getByRole("button", { name: "Refresh slots" }).click();
     await expect(walkIn.getByRole("checkbox", { name: renamed })).toBeVisible();
     await expect(walkIn.getByRole("checkbox", { name: fixture.second.name })).toHaveCount(0);
     const secondClosed = await getCourt(fixture.second.id);
@@ -127,7 +141,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     expect((await getCourt()).status).toBe("active");
     await editor.getByRole("button", { name: "Cancel" }).click();
 
-    await page.goto("/admin/schedule?limit=1");
+    await page.goto("/admin/schedule?tab=exceptions&limit=1");
     const filters = page.getByRole("form", { name: "Daily exception filters" });
     await filters.getByRole("combobox", { name: "Court" }).selectOption(fixture.first.id);
     await filters.getByRole("button", { name: "Filter exceptions" }).click();
@@ -150,7 +164,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(filters.getByRole("combobox", { name: "Court" })).toHaveValue(fixture.first.id);
     await expect(filters.getByLabel("From", { exact: true })).toHaveValue("");
 
-    await page.goto(`/admin/schedule?from=0000-01-01&court_id=${fixture.first.id}`);
+    await page.goto(`/admin/schedule?tab=exceptions&from=0000-01-01&court_id=${fixture.first.id}`);
     await expect(page.getByRole("alert").filter({ hasText: "Enter a valid start date" })).toBeVisible();
     await expect(filters.getByRole("combobox", { name: "Court" })).toHaveValue(fixture.first.id);
     await filters.getByLabel("From", { exact: true }).fill(fixture.tomorrow);

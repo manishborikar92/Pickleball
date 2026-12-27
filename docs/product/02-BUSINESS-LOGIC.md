@@ -222,7 +222,7 @@ Admin sets admin_credentials.status = 'suspended'
 → Outstanding recovery links are revoked; reactivation requires a new sign-in
 ```
 
-The administrator directory in `/admin/users` is venue-scoped. Operators with `manage_courts` or Super Admin rights can edit names, email addresses and venue roles, suspend/reactivate accounts, clear lockouts and queue a forced password reset. The latter sets `force_password_change`, revokes admin-password sessions and queues a reset email in the same transaction. Global credential changes require authority at every affected admin venue. Super Admin role changes require Super Admin authority, self-suspension/demotion is rejected, and a usable Super Admin must remain at the venue. Linked customer OTP sessions remain independent during suspension.
+The Administrator accounts tab in People (`/admin/users`) is venue-scoped. Operators with `manage_courts` or Super Admin rights can edit names, email addresses and venue roles, suspend/reactivate accounts, clear lockouts and queue a forced password reset. The latter sets `force_password_change`, revokes admin-password sessions and queues a reset email in the same transaction. Global credential changes require authority at every affected admin venue. Super Admin role changes require Super Admin authority, self-suspension/demotion is rejected, and a usable Super Admin must remain at the venue. Linked customer OTP sessions remain independent during suspension.
 
 Revoking an invitation link retains the pending account for explicit resend. Withdrawing the invitation closes it; a venue Super Admin can explicitly reinvite the same identity. Old links cannot activate either state. These operations and account management writes are audited transactionally.
 
@@ -665,7 +665,7 @@ Admins can:
 - Create, update, and delete date-specific exceptions for today or a future date. Past exceptions remain available for review.
 - Change slot duration — takes effect immediately for all future uncreated slots.
 
-Calendar changes that would newly displace an in-progress or future customer session or an active hold return a conflict with the affected booking.
+Weekly hours and date exceptions lock relevant pending bookings before rechecking commitments. Calendar changes that would newly displace an in-progress or future customer session or an active hold return a conflict with the affected booking.
 
 Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions.
 

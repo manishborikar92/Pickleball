@@ -3,50 +3,25 @@
 import { useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 
-import { Badge, Card, FormAlert, Switch } from "@/components/shared";
-import { CollectionNav } from "@/components/shared/CollectionNav";
+import { Badge, Button, Card, FormAlert, Switch } from "@/components/shared";
 import { StatusBadge } from "@/components/shared/Table";
 import { updateNotificationSettingsAction } from "@/lib/actions/notificationsAdmin";
 import { formatDateTime } from "@/lib/formatters";
 import { ManagerSurface } from "./ManagerSurface";
 
-/* ── Settings ───────────────────────────────────── */
+import { AdminTabs } from "./AdminTabs";
+import { OperationsField, OperationsPagination } from "./OperationsFields";
 
-/**
- * /admin/settings — venue-level notification governance (super_admin /
- * manage_venues).
- *
- * Two toggles control the scheduled WhatsApp notification workflows documented
- * in docs/product/02-BUSINESS-LOGIC.md §8:
- *   1. Booking reminders (T-24h + T-2h before a session).
- *   2. Post-session review requests (links /review/{bookingId}).
- *
- * Both are dry-run until Meta WhatsApp is configured (NOTIFICATIONS_TRANSPORT_MODE
- * =live). The controls display the settings returned by the server action.
- * Recent dispatch activity is visible with manage_bookings.
- *
- * @param {Object} props
- * @param {string} props.venueId
- * @param {object|null} props.settings - Normalized notification settings.
- * @param {object[]} props.activity - Normalized recent notification log rows.
- * @param {object|null} props.summary - Per-status dispatch counts.
- * @param {boolean} props.canViewLog - manage_bookings gate for the activity panel.
- */
-export function SettingsView({ status, pagination, venueId, settings, activity = [], summary = null, canViewLog = false }) {
+export function NotificationsManager({ tabs, activeTab, venue, data, type, status }) {
   return (
-    <ManagerSurface
-      title="Settings"
-      description="Venue-level configuration for scheduled WhatsApp notifications. Toggles take effect on the next booking confirmation."
-    >
-      <div className="space-y-5 sm:space-y-6 md:h-full md:min-h-0 md:overflow-y-auto">
-        <NotificationsCard venueId={venueId} settings={settings} />
-        {canViewLog && <ActivityCard status={status} pagination={pagination} activity={activity} summary={summary} />}
-      </div>
+    <ManagerSurface title="Notifications" description={venue.name + " · " + venue.timezone}>
+      <AdminTabs {...{ tabs, activeTab }} label="Notification sections">
+        {activeTab === "delivery" ? <NotificationsCard venueId={venue.id} settings={data.settings} />
+          : <ActivityCard {...{ type, status, venue }} activity={data.rows} pagination={data.pagination} summary={data.summary} />}
+      </AdminTabs>
     </ManagerSurface>
   );
 }
-
-/* ── 1. Notification toggles ────────────────────── */
 
 const TOGGLES = [
   {
@@ -67,14 +42,14 @@ function NotificationsCard({ venueId, settings }) {
   const [error, setError] = useState("");
   const [savedSettings, setSavedSettings] = useState(null);
   const [pendingKey, setPendingKey] = useState(null);
-  const state = savedSettings ?? settings;
+  const state = savedSettings?.source === settings ? savedSettings.data : settings;
 
   async function handleToggle(field, next) {
     setError("");
     setPendingKey(field);
     try {
       const result = await updateNotificationSettingsAction(venueId, { [field]: next });
-      if (result.ok) setSavedSettings(result.data);
+      if (result.ok) setSavedSettings({ source: settings, data: result.data });
       else setError(result.error.message);
     } catch {
       setError("We couldn't save the notification settings. Please try again.");
@@ -90,8 +65,9 @@ function NotificationsCard({ venueId, settings }) {
         <h3 className="text-lg font-black tracking-tight sm:text-xl">WhatsApp Notifications</h3>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Delivery runs in dry-run mode until Meta WhatsApp is connected — enable these now so
-        reminders and review requests go live the moment the integration is switched on.
+        {state.mode === "live" ? "Live WhatsApp delivery is enabled." : "Simulation mode. Messages are recorded without contacting WhatsApp."}
+        {" "}Changes apply to new booking confirmations. Wallet credit notices are independent of these switches.
+        {state.updatedAt && <> Last saved {formatDateTime(state.updatedAt)}.</>}
       </p>
 
       {error && <FormAlert type="error" message={error} className="mt-4" />}
@@ -109,6 +85,7 @@ function NotificationsCard({ venueId, settings }) {
                 <p className="mt-1 text-xs text-muted sm:text-sm">{toggle.description}</p>
               </div>
               <Switch
+                className="after:absolute after:-inset-y-2.5 after:inset-x-0"
                 checked={enabled}
                 disabled={Boolean(pendingKey)}
                 loading={pendingKey === toggle.field}
@@ -126,7 +103,8 @@ function NotificationsCard({ venueId, settings }) {
 
 /* ── 2. Recent dispatch activity ────────────────── */
 
-function ActivityCard({ status, pagination, activity, summary }) {
+function ActivityCard({ status, type, pagination, activity, summary, venue }) {
+  const local = value => new Date(value).toLocaleString("en-IN", { timeZone: venue.timezone });
   const counts = summary || {};
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
 
@@ -137,8 +115,7 @@ function ActivityCard({ status, pagination, activity, summary }) {
         <h3 className="text-lg font-black tracking-tight sm:text-xl">Recent Notification Activity</h3>
       </div>
       <p className="mt-1 text-sm text-muted">
-        The latest scheduled notification deliveries. Statuses show scheduled, sent, failed,
-        cancelled, and skipped rows.
+        Counts cover all notifications at this venue. Sent means the provider accepted the message or the simulation completed.
       </p>
 
       {total > 0 && (
@@ -151,11 +128,24 @@ function ActivityCard({ status, pagination, activity, summary }) {
         </div>
       )}
 
-      <CollectionNav path="/admin/settings" pagination={pagination} value={status}
-        options={{ scheduled: "Scheduled", sending: "Sending", sent: "Sent", failed: "Failed", cancelled: "Cancelled", skipped: "Skipped" }} />
+      <form key={status + ":" + type} method="get" className="my-4 flex flex-wrap items-end gap-3">
+        <input type="hidden" name="tab" value="activity" />
+        <OperationsField as="select" label="Status" name="status" defaultValue={status || ""}>
+          <option value="">All statuses</option>
+          {["scheduled", "sending", "sent", "failed", "cancelled", "skipped"].map(key => <option key={key} value={key}>{key}</option>)}
+        </OperationsField>
+        <OperationsField as="select" label="Type" name="type" defaultValue={type || ""}>
+          <option value="">All types</option>
+          {["reminder_t24", "reminder_t2h", "review_request", "wallet_credit_issued"].map(key => <option key={key} value={key}>{formatType(key)}</option>)}
+        </OperationsField>
+        <Button type="submit" variant="secondary">Filter activity</Button>
+        <Button href="/admin/notifications" variant="ghost">Clear filters</Button>
+      </form>
+      <OperationsPagination path="/admin/notifications" query={{ tab: "activity", ...(status && { status }), ...(type && { type }) }}
+        pagination={{ ...pagination, totalPages: pagination.total_pages, hasNextPage: pagination.page < pagination.total_pages, hasPreviousPage: pagination.page > 1 }} />
       {activity.length === 0 ? (
         <p className="mt-4 rounded-lg border border-line bg-surface-soft/40 p-4 text-sm font-medium text-muted">
-          No notification activity yet. Scheduled booking reminders, review requests and manual wallet-credit notifications appear here.
+          {status || type ? "No notifications match these filters." : "No notification activity yet."}
         </p>
       ) : (
         <ul className="mt-4 space-y-3" aria-live="polite">
@@ -164,12 +154,15 @@ function ActivityCard({ status, pagination, activity, summary }) {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold text-foreground">{formatType(row.type)}</p>
-                  <StatusBadge value={row.status} />
+                  <StatusBadge value={row.provider === "dry_run" ? "Simulated" : row.status === "sent" ? "Accepted" : row.status} />
                 </div>
-                <p className="mt-1 truncate text-xs text-muted" title={row.customerName || row.customerPhone}>
+                <p className="mt-1 text-xs text-muted" title={row.customerName || row.customerPhone}>
                   {row.customerName || "Customer"}
                   {row.customerPhone ? ` · ${row.customerPhone}` : ""}
-                  {row.scheduledFor ? ` · ${formatDateTime(row.scheduledFor)}` : ""}
+                  {row.scheduledFor && " · Scheduled " + local(row.scheduledFor)}
+                  {row.sentAt && " · " + (row.provider === "dry_run" ? "Simulated " : "Accepted ") + local(row.sentAt)}
+                  {" · "}{row.attempts} attempts
+                  {row.bookingId && " · Booking #" + row.bookingId.slice(0, 8)}
                 </p>
                 {row.lastError && <p className="mt-1 text-xs text-muted break-words">{row.lastError}</p>}
               </div>

@@ -46,31 +46,32 @@ test("manage locked accounts and customer credits and verify a replacement phone
   await expect(page.getByRole("alert").filter({ hasText: "Account locked due to too many failed attempts" })).toContainText(/Account locked due to too many failed attempts\. Try again at .*IST/);
   await signIn(page, root.email, root.password);
   await expect(page).toHaveURL(/\/admin\/users$/);
+  await page.getByRole("tab", { name: "Administrator accounts" }).click();
   const account = page.locator('article').filter({ hasText: lockedEmail });
   await expect(account).toContainText("locked");
-  page.once("dialog", (dialog) => dialog.accept());
   await account.getByRole("button", { name: "Unlock", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(account).toContainText("active");
-  await page.getByRole("button", { name: "Customers", exact: true }).click();
+  await page.getByRole("tab", { name: "Customers", exact: true }).click();
   await page.getByLabel("Customer phone").fill(phone);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Browser Customer" })).toBeVisible();
-  await page.getByRole("button", { name: /^wallet$/i }).click({ timeout: 10000 });
+  await page.getByRole("tab", { name: /^wallet$/i }).click({ timeout: 10000 });
   await page.getByText("Issue manual credit", { exact: true }).click();
   await page.getByLabel("Credit amount (INR)").fill("250.25");
   await page.getByLabel("Reason (visible to customer)").fill("Browser service credit");
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Issue credit", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText("Browser service credit", { exact: true })).toBeVisible();
   await page.getByText("Change customer phone", { exact: true }).click();
   await page.getByLabel("New phone number").fill(newPhone);
   await page.getByRole("button", { name: "Send verification code" }).click();
   await page.getByLabel("Code sent to the new number").fill("123456");
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Verify and update phone" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText(`${newPhone} · Verified`)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: /^bookings$/i }).click({ timeout: 10000 });
+  await page.getByRole("tab", { name: /^bookings$/i }).click({ timeout: 10000 });
   await expect(page.getByRole("table")).toBeVisible();
 });
 
@@ -81,13 +82,14 @@ test("invite, activate, recover account and clear a forced password change", asy
   await page.goto("/admin/login?next=/admin/users");
   await signIn(page, root.email, root.password);
   await expect(page).toHaveURL(/\/admin\/users$/);
+  await page.getByRole("tab", { name: "Administrator accounts" }).click();
   await expect(page.getByText("Invite an administrator", { exact: true })).toBeVisible();
   const roles = process.env.ADMIN_DESKTOP_AUDIT === "1" ? Object.keys(browserEmails) : ["staff"];
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
-    await page.goto("/admin/settings");
-    await expect(page.getByText("You cannot manage settings at this venue.", { exact: true })).toBeVisible();
+    await page.goto("/admin/notifications");
+    await expect(page.getByText("You cannot view notifications at this venue.", { exact: true })).toBeVisible();
     await expect(page.getByRole("switch")).toHaveCount(0);
-    await page.goto("/admin/users");
+    await page.goto("/admin/users?tab=accounts");
   }
   for (const role of roles) {
     await test.step(`Verify ${role} account lifecycle`, async () => {
@@ -109,15 +111,13 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   await expect(invitation.getByLabel(/^Full name/)).toHaveValue("Browser Test Admin");
   await expect(invitation.getByLabel(/^Admin email/)).toHaveValue(browserEmail);
   await expect(invitation.getByRole("combobox", { name: "Role" })).toHaveValue(role);
-  await invitation.getByRole("button", { name: "Resend invitation", exact: true }).click();
-  await expect(invitation.getByRole("status")).toContainText(/existing invitation/i);
+  const resend = page.getByRole("article").filter({ hasText: browserEmail }).getByRole("button", { name: "Resend link" });
+  await resend.click();
+  await expect(page.getByText("Invitation request completed.", { exact: true }).first()).toBeVisible();
   expect((await getLink(request, role, "activate")) === firstActivation).toBe(true);
-  expect((await request.post(`${fixtureApi}/invitation-cooldown`)).ok()).toBe(true);
-  await Promise.all([
-    page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/admin/users")),
-    invitation.getByRole("button", { name: "Resend invitation", exact: true }).click(),
-  ]);
-  await expect(invitation.getByRole("status")).toContainText("Invitation email is queued");
+  expect((await request.post(fixtureApi + "/invitation-cooldown")).ok()).toBe(true);
+  await resend.click();
+  await expect.poll(() => getLink(request, role, "activate")).not.toBe(firstActivation);
   const activation = await getLink(request, role, "activate");
   expect(activation !== firstActivation).toBe(true);
 
@@ -170,7 +170,7 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   await expect(admin).toHaveURL(/\/admin\/overview$/);
   await expect(admin.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
   await expect(admin.getByText("Active Courts", { exact: true }).locator("..")).toContainText("0");
-  await admin.goto("/admin/users");
+  await admin.goto("/admin/users?tab=accounts");
   await expect(admin.getByText("Invite an administrator", { exact: true })).toHaveCount(role === "super_admin" ? 1 : 0);
   await context.close();
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { NotFoundError } from "../../src/utils/api-error.js";
 import test from 'node:test';
 
 import {
@@ -91,8 +92,8 @@ const stubRepository = (overrides = {}) => ({
   getMechanismById: async () => null,
   createMechanism: async ({ data }) => ({ id: mechanismId, ...data }),
   updateMechanism: async () => ({}),
-  venueExists: async () => true,
-  getModerationInstances: async () => ({ instances: [], total: 0 }),
+  adminWrite: async (_context, _permission, _action, work) => work({}),
+  getModerationInstances: async () => ({ instances: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } }),
   ...overrides,
 });
 
@@ -110,8 +111,17 @@ const revealHarness = (instance) => async ({ now, voucher }) => ({
   },
 });
 
-const makeService = (repository, extra = {}) =>
-  createRewardsService({ repository, clock: () => NOW, logger: silentLogger, ...extra });
+const makeService = (repository, { authorizationService } = {}) => {
+  if (authorizationService) {
+    repository.adminWrite = async (context, permission, _action, work) => {
+      if (!await authorizationService.hasPermission({ permission, venueId: context.venueId })) {
+        throw new NotFoundError('Venue not found');
+      }
+      return work({});
+    };
+  }
+  return createRewardsService({ repository, clock: () => NOW, logger: silentLogger });
+};
 
 // ── Weighted draw ─────────────────────────────────────────────────────────
 
@@ -457,7 +467,7 @@ test('redeemVoucher marks a revealed voucher redeemed for authorized staff', asy
   };
   const service = makeService(repository, { authorizationService });
 
-  const result = await service.redeemVoucher({ userId, instanceId, note: 'Café counter' });
+  const result = await service.redeemVoucher({ venueId, userId, instanceId, note: 'Café counter' });
 
   assert.deepEqual(redeemed, [{ id: instanceId, now: NOW, note: 'Café counter' }]);
   assert.equal(result.voucher_code, 'RWD-ABCD2345');
@@ -472,7 +482,7 @@ test('redeemVoucher denies staff without manage_bookings on the venue via 404', 
   const authorizationService = { hasPermission: async () => false };
   const service = makeService(repository, { authorizationService });
 
-  await assert.rejects(service.redeemVoucher({ userId, instanceId }), (error) => {
+  await assert.rejects(service.redeemVoucher({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 404);
     return true;
   });
@@ -484,7 +494,7 @@ test('redeemVoucher rejects a pending (unrevealed) instance with 409', async () 
   });
   const service = makeService(repository, { authorizationService: { hasPermission: async () => true } });
 
-  await assert.rejects(service.redeemVoucher({ userId, instanceId }), (error) => {
+  await assert.rejects(service.redeemVoucher({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 409);
     assert.equal(error.details.code, 'VOUCHER_NOT_REDEEMABLE');
     return true;
@@ -502,7 +512,7 @@ test('redeemVoucher rejects a no_prize instance with 409 (nothing to redeem)', a
   });
   const service = makeService(repository, { authorizationService: { hasPermission: async () => true } });
 
-  await assert.rejects(service.redeemVoucher({ userId, instanceId }), (error) => {
+  await assert.rejects(service.redeemVoucher({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 409);
     assert.equal(error.details.code, 'VOUCHER_NOT_REDEEMABLE');
     return true;
@@ -515,7 +525,7 @@ test('redeemVoucher rejects an already-redeemed voucher with 409', async () => {
   });
   const service = makeService(repository, { authorizationService: { hasPermission: async () => true } });
 
-  await assert.rejects(service.redeemVoucher({ userId, instanceId }), (error) => {
+  await assert.rejects(service.redeemVoucher({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 409);
     assert.equal(error.details.code, 'VOUCHER_ALREADY_REDEEMED');
     return true;
@@ -528,7 +538,7 @@ test('redeemVoucher rejects a voucher past its validity window with 410', async 
   });
   const service = makeService(repository, { authorizationService: { hasPermission: async () => true } });
 
-  await assert.rejects(service.redeemVoucher({ userId, instanceId }), (error) => {
+  await assert.rejects(service.redeemVoucher({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 410);
     assert.equal(error.details.code, 'VOUCHER_EXPIRED');
     return true;
@@ -542,7 +552,7 @@ test('redeemVoucher reports 409 when a concurrent redemption wins the guard race
   });
   const service = makeService(repository, { authorizationService: { hasPermission: async () => true } });
 
-  await assert.rejects(service.redeemVoucher({ userId, instanceId }), (error) => {
+  await assert.rejects(service.redeemVoucher({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 409);
     assert.equal(error.details.code, 'VOUCHER_ALREADY_REDEEMED');
     return true;
@@ -571,11 +581,11 @@ test('sweepExpiredInstances reports the number of expired instances', async () =
 // ── Mechanism management ──────────────────────────────────────────────────
 
 test('createMechanism rejects an unknown venue with 404', async () => {
-  const repository = stubRepository({ venueExists: async () => false });
+  const repository = stubRepository({ adminWrite: async () => { throw new NotFoundError('Venue not found'); } });
   const service = makeService(repository);
 
   await assert.rejects(
-    service.createMechanism({ input: { venue_id: venueId, name: 'X', type: 'scratch_card', trigger_event: 'booking_confirmed', instance_expiry_days: 7, is_active: false, config: scratchConfig } }),
+    service.createMechanism({ venueId, input: { venue_id: venueId, name: 'X', type: 'scratch_card', trigger_event: 'booking_confirmed', instance_expiry_days: 7, is_active: false, config: scratchConfig } }),
     (error) => {
       assert.equal(error.statusCode, 404);
       return true;
@@ -594,7 +604,7 @@ test('createMechanism persists and serializes a valid mechanism', async () => {
   });
   const service = makeService(repository);
 
-  const result = await service.createMechanism({
+  const result = await service.createMechanism({ venueId,
     input: {
       venue_id: venueId,
       name: 'Post-Booking Scratch Card',
@@ -615,13 +625,13 @@ test('createMechanism persists and serializes a valid mechanism', async () => {
 
 test('updateMechanism denies a caller without edit_pricing on the mechanism\'s venue via 404', async () => {
   const repository = stubRepository({
-    getMechanismById: async () => ({ ...mechanism, venueId }),
+    getMechanismById: async () => ({ ...mechanism, venueId, updatedAt: NOW }),
   });
   const authorizationService = { hasPermission: async () => false };
   const service = makeService(repository, { authorizationService });
 
   await assert.rejects(
-    service.updateMechanism({ userId, mechanismId, input: { is_active: false } }),
+    service.updateMechanism({ venueId, userId, mechanismId, input: { is_active: false, expected_updated_at: NOW.toISOString() } }),
     (error) => {
       assert.equal(error.statusCode, 404);
       return true;
@@ -632,7 +642,7 @@ test('updateMechanism denies a caller without edit_pricing on the mechanism\'s v
 test('updateMechanism applies partial edits for an authorized caller', async () => {
   const updates = [];
   const repository = stubRepository({
-    getMechanismById: async () => ({ ...mechanism, venueId }),
+    getMechanismById: async () => ({ ...mechanism, venueId, updatedAt: NOW }),
     updateMechanism: async ({ data }) => {
       updates.push(data);
       return { ...mechanism, ...data, createdAt: NOW, updatedAt: NOW };
@@ -647,9 +657,9 @@ test('updateMechanism applies partial edits for an authorized caller', async () 
   };
   const service = makeService(repository, { authorizationService });
 
-  const result = await service.updateMechanism({ userId, mechanismId, input: { is_active: false } });
+  const result = await service.updateMechanism({ venueId, userId, mechanismId, input: { is_active: false, expected_updated_at: NOW.toISOString() } });
 
-  assert.deepEqual(updates, [{ isActive: false }]);
+  assert.deepEqual(updates, [{ isActive: false, updatedAt: new Date(NOW.getTime() + 1) }]);
   assert.equal(result.is_active, false);
 });
 
@@ -659,7 +669,7 @@ test('getModerationInstances exposes outcome, voucher, and user detail with pagi
   const repository = stubRepository({
     getModerationInstances: async () => ({
       instances: [revealedVoucher({ user: { id: userId, name: 'Asha', phone: '+919876543210' } })],
-      total: 1,
+      pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
     }),
   });
   const service = makeService(repository);
@@ -679,7 +689,7 @@ test('expireInstanceManually rejects a revealed instance with 409', async () => 
   });
   const service = makeService(repository, { authorizationService: { hasPermission: async () => true } });
 
-  await assert.rejects(service.expireInstanceManually({ userId, instanceId }), (error) => {
+  await assert.rejects(service.expireInstanceManually({ venueId, userId, instanceId }), (error) => {
     assert.equal(error.statusCode, 409);
     return true;
   });
@@ -698,6 +708,6 @@ test('expireInstanceManually expires a pending instance for an authorized manage
   };
   const service = makeService(repository, { authorizationService });
 
-  const result = await service.expireInstanceManually({ userId, instanceId });
+  const result = await service.expireInstanceManually({ venueId, userId, instanceId });
   assert.deepEqual(result, { instance_id: instanceId, status: 'expired' });
 });

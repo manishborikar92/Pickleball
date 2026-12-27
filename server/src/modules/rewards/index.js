@@ -1,9 +1,9 @@
 import { createRewardsRepository } from './rewards.repository.js';
 import { createRewardIssuanceService, createRewardsService } from './rewards.service.js';
 
-export const createDefaultRewardsService = ({ authorizationService } = {}) => {
+export const createDefaultRewardsService = () => {
   const repository = createRewardsRepository();
-  return createRewardsService({ repository, authorizationService });
+  return createRewardsService({ repository });
 };
 
 export const createDefaultRewardIssuanceService = () => {

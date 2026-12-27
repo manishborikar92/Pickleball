@@ -1,7 +1,7 @@
 import { ConflictError, NotFoundError } from '../../utils/api-error.js';
 import logger from '../../utils/logger.js';
 import { Permissions } from '../../shared/auth-constants.js';
-import { requireManagementPermission } from '../../shared/admin-management.js';
+import { auditConfiguration, requireManagementPermission } from '../../shared/admin-management.js';
 import { formatTime, localDateTimeToUtc, toDateOnly, toDateValue, venueLocalDateTime } from '../bookings/booking-time.js';
 import { serializeCourt } from './venues.repository.js';
 
@@ -31,7 +31,7 @@ export const createAdminCourtsService = ({ repository, clock = () => new Date(),
 
       if (changes.status && changes.status !== 'active') {
         const startDate = toDateValue(venueLocalDateTime(clock(), timezone).date);
-        await repository.lockPendingCourtBookings(tx, venueId, courtId, startDate);
+        await repository.lockPendingBookings(tx, venueId, { courtIds: [courtId], startDate });
         await authorize(tx, principal, venueId, Permissions.MANAGE_COURTS, clock());
         const now = clock();
         const commitments = await repository.findCommitments(tx, venueId, {
@@ -51,6 +51,9 @@ export const createAdminCourtsService = ({ repository, clock = () => new Date(),
       // even when two serialized writes occur within the same millisecond.
       const updatedAt = new Date(Math.max(clock().getTime(), current.updatedAt.getTime() + 1));
       const court = await repository.updateCourt(tx, courtId, { ...changes, updatedAt });
+      await auditConfiguration(tx, { principal, venueId, requestId }, 'court:update', courtId, {
+        fields: Object.keys(changes), ...(changes.status && { from: current.status, to: changes.status }),
+      });
       return { court, changes, previousStatus: current.status };
     });
 

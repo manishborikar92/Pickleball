@@ -57,72 +57,6 @@
       }
     },
     {
-      "name": "List reward instances for a managed venue",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/instances/moderation?venue_id={{venueId}}",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "rewards",
-            "instances",
-            "moderation"
-          ],
-          "query": [
-            {
-              "key": "search",
-              "value": "Coffee",
-              "disabled": true
-            },
-            {
-              "key": "sort",
-              "value": "expiresAt",
-              "disabled": true
-            },
-            {
-              "key": "direction",
-              "value": "asc",
-              "disabled": true
-            },
-            {
-              "key": "venue_id",
-              "value": "{{venueId}}"
-            },
-            {
-              "key": "status",
-              "value": "revealed",
-              "disabled": true
-            },
-            {
-              "key": "page",
-              "value": "1",
-              "disabled": true
-            },
-            {
-              "key": "limit",
-              "value": "20",
-              "disabled": true
-            }
-          ]
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessToken}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
       "name": "Get a single owned reward instance",
       "request": {
         "method": "GET",
@@ -196,27 +130,102 @@
       }
     },
     {
-      "name": "Manually expire a pending reward instance",
+      "name": "List reward instances for a managed venue",
       "request": {
-        "method": "PATCH",
+        "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/instances/:instanceId/expire",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/reward-instances",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "rewards",
-            "instances",
-            ":instanceId",
-            "expire"
+            "admin",
+            "venues",
+            ":venueId",
+            "reward-instances"
           ],
           "variable": [
             {
-              "key": "instanceId",
-              "value": ""
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "Coffee",
+              "disabled": true
+            },
+            {
+              "key": "sort",
+              "value": "expiresAt",
+              "disabled": true
+            },
+            {
+              "key": "direction",
+              "value": "asc",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "revealed",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1",
+              "disabled": true
+            },
+            {
+              "key": "limit",
+              "value": "20",
+              "disabled": true
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Manually expire a pending reward instance",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/reward-instances/:id/expiration",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "reward-instances",
+            ":id",
+            "expiration"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{instanceId}}"
             }
           ]
         },
@@ -235,7 +244,7 @@
     {
       "name": "Mark a revealed voucher as redeemed at the venue stall",
       "request": {
-        "method": "PATCH",
+        "method": "POST",
         "header": [
           {
             "key": "Content-Type",
@@ -244,22 +253,28 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/instances/:instanceId/redeem",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/reward-instances/:id/redemption",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "rewards",
-            "instances",
-            ":instanceId",
-            "redeem"
+            "admin",
+            "venues",
+            ":venueId",
+            "reward-instances",
+            ":id",
+            "redemption"
           ],
           "variable": [
             {
-              "key": "instanceId",
-              "value": ""
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{instanceId}}"
             }
           ]
         },
@@ -290,15 +305,23 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/mechanisms",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/reward-mechanisms",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "rewards",
-            "mechanisms"
+            "admin",
+            "venues",
+            ":venueId",
+            "reward-mechanisms"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
           ]
         },
         "auth": {
@@ -325,20 +348,28 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/mechanisms",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/reward-mechanisms",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "rewards",
-            "mechanisms"
+            "admin",
+            "venues",
+            ":venueId",
+            "reward-mechanisms"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
           ]
         },
         "body": {
           "mode": "raw",
-          "raw": "{}",
+          "raw": "{\n  \"name\": \"Scratch card\",\n  \"type\": \"scratch_card\",\n  \"config\": {\n    \"prizes\": [\n      {\n        \"id\": \"p1\",\n        \"type\": \"no_prize\",\n        \"label\": \"Try again\",\n        \"probability\": 1\n      }\n    ]\n  }\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -369,27 +400,33 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/rewards/mechanisms/:mechanismId",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/reward-mechanisms/:id",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "api",
             "v1",
-            "rewards",
-            "mechanisms",
-            ":mechanismId"
+            "admin",
+            "venues",
+            ":venueId",
+            "reward-mechanisms",
+            ":id"
           ],
           "variable": [
             {
-              "key": "mechanismId",
-              "value": ""
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{mechanismId}}"
             }
           ]
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"\",\n  \"instance_expiry_days\": \"\",\n  \"is_active\": \"\",\n  \"valid_from\": \"\",\n  \"valid_until\": \"\",\n  \"config\": \"\"\n}",
+          "raw": "{\n  \"expected_updated_at\": \"{{mechanismUpdatedAt}}\",\n  \"is_active\": false\n}",
           "options": {
             "raw": {
               "language": "json"

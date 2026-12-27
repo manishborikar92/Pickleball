@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Info, HelpCircle, FileText, Shield } from "lucide-react";
+import { ScrollableNav } from "@/components/shared/ScrollableNav";
 
 const NAV_ITEMS = [
   { href: "/about", label: "About Us", Icon: Info },
@@ -23,7 +24,8 @@ export function InfoPageSidebar() {
   const pathname = usePathname();
 
   return (
-    <nav className="flex gap-2 overflow-x-auto pb-2 hide-scrollbar md:flex-col md:gap-2 md:overflow-visible md:pb-0">
+    <ScrollableNav aria-label="Information pages" activeKey={pathname}
+      className="gap-2 pb-2 md:flex-col md:overflow-visible md:pb-0 md:whitespace-normal">
       {NAV_ITEMS.map(({ href, label, Icon }) => {
         const isActive = pathname === href;
         return (
@@ -31,7 +33,7 @@ export function InfoPageSidebar() {
             key={href}
             href={href}
             aria-current={isActive ? "page" : undefined}
-            className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-accent
+            className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-xs font-bold uppercase tracking-wider transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset
               ${
                 isActive
                   ? "border-accent bg-accent/10 text-accent"
@@ -43,6 +45,6 @@ export function InfoPageSidebar() {
           </Link>
         );
       })}
-    </nav>
+    </ScrollableNav>
   );
 }

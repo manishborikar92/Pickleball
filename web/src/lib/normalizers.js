@@ -308,7 +308,7 @@ export function normalizeMyRewardsResponse(payload) {
 }
 
 /**
- * Normalizes a reward mechanism (`GET/POST/PATCH /rewards/mechanisms`) into
+ * Normalizes a reward mechanism (`GET/POST/PATCH /admin/venues/:venueId/reward-mechanisms`) into
  * camelCase (ME-2). The prize pool keeps its backend snake_case field names
  * (`validity_days`) — it is a JSONB config passed back verbatim on save.
  * @param {object} mechanism
@@ -332,7 +332,7 @@ export function normalizeRewardMechanism(mechanism) {
 }
 
 /**
- * Normalizes a moderation-view instance (`GET /rewards/instances/moderation`).
+ * Normalizes a moderation-view instance (`GET /admin/venues/:venueId/reward-instances`).
  * Staff surface: outcome/voucher are present regardless of status, plus the
  * owning user and any redemption note for lookup at the stall.
  * @param {object} instance
@@ -367,7 +367,7 @@ export function normalizeRevealResponse(payload = {}) {
 }
 
 /**
- * Normalizes venue notification settings (`GET/PATCH /notifications/settings`)
+ * Normalizes venue notification settings (`GET/PATCH /admin/venues/:venueId/notification-settings`)
  * into camelCase (ME-2). Both toggles default to false when absent.
  * @param {object} settings
  */
@@ -379,11 +379,12 @@ export function normalizeNotificationSettings(settings) {
     remindersEnabled: Boolean(settings.reminders_enabled),
     reviewRequestsEnabled: Boolean(settings.review_requests_enabled),
     updatedAt: settings.updated_at || null,
+    ...(settings.transport_mode && { mode: settings.transport_mode }),
   };
 }
 
 /**
- * Normalizes a notification dispatch-log row (`GET /notifications/log`) into
+ * Normalizes a notification dispatch-log row (`GET /admin/venues/:venueId/notifications`) into
  * camelCase (ME-2). The embedded booking/user give the row human context.
  * @param {object} row
  */

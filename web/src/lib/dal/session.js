@@ -142,8 +142,8 @@ export async function requireRouteAccess(pathname) {
 
   if (isAdminRoute) {
     if (!canAccessAdminPage(pathname, session.permissions)) {
-      if (pathname === "/admin/overview" || !canAccessAdminPage("/admin/overview", session.permissions)) notFound();
-      redirect("/admin/overview");
+      if (pathname === "/admin/overview") notFound();
+      redirect("/admin");
     }
   } else if (!canAccessRoute(pathname, session.permissions)) {
     if (pathname === "/dashboard/overview" || !canAccessRoute("/dashboard/overview", session.permissions)) notFound();

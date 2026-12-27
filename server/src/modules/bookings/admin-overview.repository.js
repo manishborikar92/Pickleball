@@ -25,7 +25,10 @@ export async function readOverview({ db, venueId, now, bookingInclude }) {
       where: { venueId, status: 'pending_payment', expiresAt: { gt: now } },
     });
     const bookings = await tx.booking.findMany({
-      where: { venueId, slotDate: toDateValue(date) }, include: bookingInclude,
+      where: { venueId, slotDate: toDateValue(date) },
+      include: { ...bookingInclude, payments: {
+        where: { gateway: 'cash' }, select: { gateway: true, amount: true, currency: true, status: true },
+      } },
       orderBy: [{ sessionStartTime: 'asc' }, { id: 'asc' }],
     });
     const context = await createVenuesRepository().getAvailabilityContext({

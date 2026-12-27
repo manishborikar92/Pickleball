@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useAdminConfirmation } from "./AdminConfirmDialog";
 import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/shared";
 import { DataTable, StatusBadge } from "@/components/shared/Table";
-import { readIssuedRewards } from "@/lib/actions/rewardsAdmin";
-
-import { expireRewardInstanceAction, redeemVoucherAction } from "@/lib/actions/rewardsAdmin";
+import { expireRewardInstanceAction, readIssuedRewards, redeemVoucherAction } from "@/lib/actions/rewardsAdmin";
 import { formatRewardDateShort } from "@/lib/rewardDates";
 
 
@@ -33,7 +33,8 @@ const INSTANCE_COLUMNS = [
     render: (val, row) => (
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-foreground">{val}</p>
-        {row.voucherCode && (
+        {row.validUntil && <p className="text-xs text-muted">Valid until {formatRewardDateShort(row.validUntil)}</p>}
+      {row.voucherCode && (
           <p className="truncate font-mono text-xs text-accent">{row.voucherCode}</p>
         )}
       </div>
@@ -48,7 +49,7 @@ const INSTANCE_COLUMNS = [
   },
   {
     key: "expiresAt",
-    label: "Expires",
+    label: "Card expiry",
     sortable: true,
     render: (val) => <span className="text-xs text-muted">{formatRewardDateShort(val)}</span>,
   },
@@ -60,38 +61,49 @@ const INSTANCE_COLUMNS = [
   },
 ];
 
-export function InstancesPanel({ instances: initial, pagination: initialPage, status }) {
+export function InstancesPanel({ instances: initial, pagination: initialPage, status, venueId, sort, direction }) {
+  const router = useRouter();
   const [query, setQuery] = useState({
     page: initialPage.page, limit: initialPage.limit, state: status || "",
-    search: "", sort: "expiresAt", direction: "desc",
+    search: "", sort, direction,
   });
+  const [navigating, startNavigation] = useTransition();
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const isInitial = query.page === initialPage.page && query.limit === initialPage.limit &&
-    query.state === (status || "") && !query.search && query.sort === "expiresAt" && query.direction === "desc";
+    query.state === (status || "") && !query.search && query.sort === sort && query.direction === direction;
   const change = patch => {
     setError("");
-    setQuery(current => ({ ...current, page: 1, ...patch }));
+    const next = { ...query, page: 1, ...patch };
+    if (next.search.trim()) {
+      setQuery(next);
+      return;
+    }
+    setQuery({ page: initialPage.page, limit: initialPage.limit, state: status || "", search: "", sort, direction });
+    const params = new URLSearchParams({ tab: "issued", page: next.page, limit: next.limit, sort: next.sort, direction: next.direction });
+    if (next.state) params.set("status", next.state);
+    startNavigation(() => router.push("/admin/rewards?" + params, { scroll: false }));
   };
   useEffect(() => {
     if (isInitial) return;
     let current = true;
     const timer = setTimeout(async () => {
       try {
-        const data = await readIssuedRewards(query);
+        const { state, ...filters } = query;
+        const data = await readIssuedRewards(venueId, { ...filters, status: state });
         if (current) setResult({ ...data, query, initial });
       } catch {
         if (current) setError("Could not load issued rewards. Please retry.");
       }
-    }, query.search ? 250 : 0);
+    }, 250);
     return () => { current = false; clearTimeout(timer); };
-  }, [query, initial, isInitial]);
+  }, [query, initial, isInitial, venueId]);
   const fresh = result?.query === query && result.initial === initial;
   const instances = isInitial ? initial : fresh ? result.instances : null;
   const pagination = isInitial ? initialPage : fresh ? result.pagination : null;
   const rows = useMemo(
     () => (instances || []).map((instance) => ({
-      id: instance.id,
+      id: instance.id, venueId,
       userName: instance.user?.name || "",
       userPhone: instance.user?.phone || "",
       prizeLabel: instance.outcome?.label || "—",
@@ -103,38 +115,42 @@ export function InstancesPanel({ instances: initial, pagination: initialPage, st
       validUntil: instance.voucher?.validUntil || "",
       expiresAt: instance.expiresAt,
     })),
-    [instances],
+    [instances, venueId],
   );
 
   return (
     <div className="flex flex-col">
       <h3 id="issued" className="mb-3 text-lg font-black tracking-tight sm:text-xl">Issued Rewards</h3>
-      <DataTable
-        data={rows} rawCount={pagination?.total ?? 0} page={query.page} pageSize={query.limit}
-        searchPlaceholder="Search by player or prize…" searchQuery={query.search}
-        setSearchQuery={search => change({ search })} filters={query.state ? { state: query.state } : {}}
-        setFilter={(_, state) => change({ state })} resetFilters={() => change({ state: "", search: "" })}
-        sortBy={query.sort} sortOrder={query.direction}
-        toggleSort={sort => change({ sort, direction: query.sort === sort && query.direction === "desc" ? "asc" : "desc" })}
-        setPage={page => change({ page })} setPageSize={limit => change({ limit })}
-        error={error} onRetry={() => change({ page: query.page })}
-        emptyTitle={!pagination ? "Loading issued rewards…" : "No matching rewards"}
-        columns={INSTANCE_COLUMNS}
-        emptyDescription="Instances appear here as soon as bookings are confirmed with an active mechanism."
-        mobileCardRenderer={MobileInstanceCard}
-      />
+      {navigating && <span role="status" className="mb-2 text-xs text-muted">Updating issued rewards…</span>}
+      <fieldset disabled={navigating} className="min-w-0">
+        <DataTable
+          data={rows} rawCount={pagination?.total ?? 0} page={pagination?.page ?? query.page} pageSize={query.limit}
+          searchPlaceholder="Search by player or prize…" searchQuery={query.search}
+          setSearchQuery={search => change({ search })} filters={query.state ? { state: query.state } : {}}
+          setFilter={(_, state) => change({ state })} resetFilters={() => change({ state: "", search: "" })}
+          sortBy={query.sort} sortOrder={query.direction}
+          toggleSort={sort => change({ sort, direction: query.sort === sort && query.direction === "desc" ? "asc" : "desc" })}
+          setPage={page => change({ page })} setPageSize={limit => change({ limit })}
+          error={error} onRetry={() => change({ page: query.page })}
+          emptyTitle={!pagination ? "Loading issued rewards…" : "No matching rewards"}
+          columns={INSTANCE_COLUMNS}
+          emptyDescription="Instances appear here as soon as bookings are confirmed with an active mechanism."
+          mobileCardRenderer={MobileInstanceCard}
+        />
+      </fieldset>
     </div>
   );
 }
 
 function InstanceActions({ row }) {
+  const { confirm, dialog } = useAdminConfirmation();
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
   function run(action) {
     setError("");
     startTransition(async () => {
-      const result = await action();
+      const result = await action().catch(() => ({ ok: false, error: { message: "Refresh to check the result." } }));
       if (!result.ok) {
         setError(result.error.message);
       }
@@ -153,7 +169,7 @@ function InstanceActions({ row }) {
             type="button"
             variant="secondary"
             disabled={isPending}
-            onClick={() => run(() => redeemVoucherAction(row.id))}
+            onClick={() => confirm("Redeem voucher", row.voucherCode + " · " + row.prizeLabel, () => run(() => redeemVoucherAction(row.venueId, row.id)))}
             className="min-h-0 px-3 py-1.5 text-xs"
           >
             {isPending ? "…" : "Redeem"}
@@ -164,13 +180,14 @@ function InstanceActions({ row }) {
             type="button"
             variant="ghost"
             disabled={isPending}
-            onClick={() => run(() => expireRewardInstanceAction(row.id))}
+            onClick={() => confirm("Expire reward", row.userName + " will lose the ability to reveal this card.", () => run(() => expireRewardInstanceAction(row.venueId, row.id)))}
             className="min-h-0 px-3 py-1.5 text-xs"
           >
             {isPending ? "…" : "Expire"}
           </Button>
         )}
       </div>
+      {dialog}
       {error && <p className="text-right text-[10px] font-semibold text-danger" role="alert">{error}</p>}
     </div>
   );
@@ -189,7 +206,7 @@ function MobileInstanceCard(row) {
       <p className="text-sm font-medium text-foreground">{row.prizeLabel}</p>
       <div className="flex items-center justify-between text-xs text-muted">
         {row.voucherCode ? <VoucherCodeChip code={row.voucherCode} /> : <span />}
-        <span>Expires {formatRewardDateShort(row.expiresAt)}</span>
+        <span>{row.validUntil ? "Voucher valid until " + formatRewardDateShort(row.validUntil) : "Card expires " + formatRewardDateShort(row.expiresAt)}</span>
       </div>
       <InstanceActions row={row} />
     </div>

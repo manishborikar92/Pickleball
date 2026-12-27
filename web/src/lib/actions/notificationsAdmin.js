@@ -11,56 +11,14 @@
  * affect is an uncached DAL read.
  */
 
-import { cookies } from "next/headers";
-
-import { apiRequest } from "@/lib/dal/httpClient";
-import { verifySession } from "@/lib/dal/session";
-import { venuePermission } from "@/lib/dal/adminOperations";
+import { adminVenueRequest } from "@/lib/dal/adminOperations";
+import { venueIdSchema } from "@/lib/schemas/admin-operations";
 import { normalizeNotificationSettings } from "@/lib/normalizers";
 import { notificationSettingsSchema } from "@/lib/schemas";
 import { ok, fail } from "@/lib/actions/result";
-import { COOKIE_NAMES } from "@/config/auth.config";
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-async function readTokens() {
-  const cookieStore = await cookies();
-  return {
-    accessToken: cookieStore.get(COOKIE_NAMES.ACCESS_TOKEN)?.value || "",
-    refreshToken: cookieStore.get(COOKIE_NAMES.REFRESH_TOKEN)?.value || "",
-  };
-}
-
-async function requireActionPermission(venueId, permission) {
-  const session = await verifySession();
-  if (!session?.user) {
-    return fail(null, {
-      code: "unauthorized",
-      status: 401,
-      message: "Your session has expired. Please sign in again.",
-    });
-  }
-  if (!venuePermission(session, venueId, permission)) {
-    return fail(null, {
-      code: "forbidden",
-      status: 403,
-      message: "You do not have permission to perform this action.",
-    });
-  }
-  return null;
-}
-
-/**
- * Upserts a venue's notification toggles (reminders and/or review requests).
- * `manage_venues`. Delivery stays dry-run until Meta WhatsApp is configured.
- * @param {string} venueId
- * @param {object} input - Unvalidated toggles ({ reminders_enabled?, review_requests_enabled? }).
- */
 export async function updateNotificationSettingsAction(venueId, input) {
-  const denied = await requireActionPermission(venueId, "manage_venues");
-  if (denied) return denied;
-
-  if (typeof venueId !== "string" || !UUID_PATTERN.test(venueId)) {
+  if (!venueIdSchema.safeParse(venueId).success) {
     return fail(null, { code: "bad_request", message: "Invalid venue reference." });
   }
   const parsed = notificationSettingsSchema.safeParse(input);
@@ -73,13 +31,7 @@ export async function updateNotificationSettingsAction(venueId, input) {
   }
 
   try {
-    const tokens = await readTokens();
-    const { payload } = await apiRequest("/api/v1/notifications/settings", {
-      method: "PATCH",
-      body: { venue_id: venueId, ...parsed.data },
-      ...tokens,
-      retryOnUnauthorized: true,
-    });
+    const payload = await adminVenueRequest(venueId, "manage_venues", "/notification-settings", { method: "PATCH", body: parsed.data });
     return ok(normalizeNotificationSettings(payload.data));
   } catch (error) {
     if (error?.code === "bad_request") {

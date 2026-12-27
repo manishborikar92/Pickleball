@@ -1,3 +1,5 @@
+import { auditConfiguration, nextRevision, requireManagementPermission } from '../../shared/admin-management.js';
+import { Permissions } from '../../shared/auth-constants.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 import logger from '../../utils/logger.js';
 import {
@@ -12,7 +14,7 @@ const overlapsWeekday = (a, b) => a.isActive && b.isActive && (a.dayOfWeek || []
 const isTimedBlock = (row) => row.exceptionType === 'blocked';
 
 const serializeSchedule = (row) => ({
-  id: row.id,
+  id: row.id, updated_at: row.updatedAt,
   court_id: row.courtId,
   day_of_week: row.dayOfWeek || [],
   open_time: formatTime(row.openTime),
@@ -22,7 +24,7 @@ const serializeSchedule = (row) => ({
 });
 
 const serializeException = (row) => ({
-  id: row.id,
+  id: row.id, updated_at: row.updatedAt,
   court_id: row.courtId,
   exception_date: toDateOnly(row.exceptionDate),
   exception_type: row.exceptionType,
@@ -88,10 +90,9 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
       return { rows: rows.map(serializeException), pagination };
     },
 
-    async saveSchedule({ venueId, actorId, requestId, id, input }) {
+    async saveSchedule({ venueId, principal, actorId, requestId, id, input }) {
       const saved = await repository.edit(venueId, async (tx, { timezone }) => {
-        const now = clock();
-        const startDate = toDateValue(venueLocalDateTime(now, timezone).date);
+        const startDate = toDateValue(venueLocalDateTime(clock(), timezone).date);
         const all = await repository.findSchedules(tx, venueId, input.court_id);
         const current = id && all.find((row) => row.id === id);
         if (id && !current) throw new NotFoundError('Schedule not found');
@@ -112,7 +113,12 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         if (schedules.some((row) => row.id !== id && overlapsWeekday(row, data))) {
           throw new ConflictError('This court already has active hours for one or more selected weekdays', { code: 'SCHEDULE_OVERLAP' });
         }
-        const rows = await repository.findCommitments(tx, venueId, { startDate, courtIds: [data.courtId], now });
+        const scope = { startDate, courtIds: [data.courtId] };
+        await repository.lockPendingBookings(tx, venueId, scope);
+        const now = clock();
+        await requireManagementPermission(tx, principal, venueId, Permissions.EDIT_SCHEDULE, now);
+        if (current) data.updatedAt = nextRevision(current, input.expected_updated_at, now);
+        const rows = await repository.findCommitments(tx, venueId, { ...scope, now });
         if (rows.length) {
           const dates = [...new Set(rows.map((row) => toDateOnly(row.slotDate)))].map(toDateValue);
           const exceptions = await repository.findExceptions(tx, venueId, startDate, dates);
@@ -121,13 +127,15 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
             nextSchedules: replace(schedules, id, { ...data, id }), nextExceptions: exceptions,
           });
         }
-        return repository.saveSchedule(tx, id, data);
+        const result = await repository.saveSchedule(tx, id, data);
+        await auditConfiguration(tx, { principal, venueId, requestId }, id ? 'schedule:update' : 'schedule:create', result.id);
+        return result;
       });
       audit({ operation: id ? 'schedule:update' : 'schedule:create', venueId, actorId, requestId, resourceId: saved.id });
       return serializeSchedule(saved);
     },
 
-    async changeException({ venueId, actorId, requestId, id, input, remove = false }) {
+    async changeException({ venueId, principal, actorId, requestId, id, input, remove = false, expected }) {
       const saved = await repository.edit(venueId, async (tx, { timezone }) => {
         const now = clock();
         const today = venueLocalDateTime(now, timezone).date;
@@ -166,16 +174,27 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
           && (!isTimedBlock(data) || intervalsOverlap(row.openTime, row.closeTime, data.openTime, data.closeTime)))) {
           throw new ConflictError('An overlapping exception already exists for this date and scope', { code: 'EXCEPTION_OVERLAP' });
         }
-        const rows = await repository.findCommitments(tx, venueId, { dates, courtIds, now });
+        await repository.lockPendingBookings(tx, venueId, { dates, courtIds });
+        const checkedAt = clock();
+        await requireManagementPermission(tx, principal, venueId, Permissions.EDIT_SCHEDULE, checkedAt);
+        for (const row of scopes) assertFutureDate(toDateOnly(row.exceptionDate), venueLocalDateTime(checkedAt, timezone).date);
+        if (current) {
+          const revision = nextRevision(current, remove ? expected : input.expected_updated_at, checkedAt);
+          if (data) data.updatedAt = revision;
+        }
+        const rows = await repository.findCommitments(tx, venueId, { dates, courtIds, now: checkedAt });
         if (rows.length) {
           const schedules = await repository.findSchedules(tx, venueId, courtIds?.length === 1 ? courtIds[0] : undefined);
           assertCommitments({
-            rows, schedules, exceptions, timezone, now, nextSchedules: schedules,
-            nextExceptions: replace(exceptions, id, data && { ...data, id }),
+            rows, schedules, exceptions, timezone, nextSchedules: schedules,
+            nextExceptions: replace(exceptions, id, data && { ...data, id }), now: checkedAt,
           });
         }
-        if (remove) return repository.deleteException(tx, id);
-        return repository.saveException(tx, id, id ? data : { ...data, createdBy: actorId });
+        const result = remove ? await repository.deleteException(tx, id)
+          : await repository.saveException(tx, id, id ? data : { ...data, createdBy: actorId });
+        const action = remove ? 'exception:delete' : id ? 'exception:update' : 'exception:create';
+        await auditConfiguration(tx, { principal, venueId, requestId }, action, result.id);
+        return result;
       });
       audit({
         operation: remove ? 'exception:delete' : id ? 'exception:update' : 'exception:create',

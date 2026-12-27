@@ -1,5 +1,5 @@
 import { Roles, ADMIN_ROLES } from './auth-constants.js';
-import { ForbiddenError, UnauthorizedError } from '../utils/api-error.js';
+import { ConflictError, ForbiddenError, UnauthorizedError } from '../utils/api-error.js';
 import { canUseAdminCredential, isActiveSession, lockAuthUser } from '../modules/auth/session.repository.js';
 
 export async function lockManagedUsers(tx, ...userIds) {
@@ -43,4 +43,19 @@ export async function requireCustomerGlobalPermission(tx, { principal, venueId, 
 
 export async function auditManagement(tx, { principal, venueId, userId, action, resourceId, requestId, metadata = {} }) {
   return tx.adminAuditEvent.create({ data: { actorId: principal.subject, subjectUserId: userId, venueId, action, resourceId, requestId, metadata } });
+}
+
+export function nextRevision(current, expected, now = new Date()) {
+  if (current.updatedAt.toISOString() !== expected) {
+    throw new ConflictError('Another administrator changed this record. Reload and review the latest values.', {
+      code: 'STALE_ADMIN_EDIT',
+    });
+  }
+  return new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1));
+}
+
+export async function auditConfiguration(tx, context, action, resourceId, metadata = {}) {
+  return auditManagement(tx, {
+    ...context, action, resourceId, metadata, userId: context.principal.subject,
+  });
 }

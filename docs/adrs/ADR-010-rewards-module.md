@@ -1,4 +1,4 @@
-# ADR-010: Rewards as an Independent Domain Under `/rewards` with Voucher-Only Prizes
+# ADR-010: Rewards as an Independent Domain with Voucher-Only Prizes
 
 ## Status
 
@@ -10,27 +10,27 @@ The platform needed the Reward Engine: each confirmed booking triggers the venue
 
 Key facts established during analysis:
 
-- At the time of this decision the backend had no `/admin` route namespace. ADR-009 kept reviews moderation under `/reviews`. Later venue-owned admin operations adopted `/admin/venues/:venueId`, while rewards retained the routes below. See [ADR-014](ADR-014-admin-calendar-consistency.md) and [ADR-015](ADR-015-venue-pricing-and-coupon-redemption.md).
+- At the time of this decision the backend had no `/admin` route namespace. ADR-009 kept reviews moderation under `/reviews`. Later venue-owned admin operations adopted `/admin/venues/:venueId`, and ADR-017 extended this convention to reward management. See [ADR-014](ADR-014-admin-calendar-consistency.md) and [ADR-015](ADR-015-venue-pricing-and-coupon-redemption.md).
 - The booking repository issues rewards within the transactional online capture, wallet settlement, and admin walk-in paths.
 - Product direction (July 2026) narrowed prize fulfillment: **rewards must not touch wallet credits**. Wallet credits remain exclusively for business-initiated cancellations and payment rollbacks. Reward prizes are **external offer vouchers** (e.g., the venue's food & beverage stall) redeemed outside the booking flow.
 
 ## Decision
 
-Model rewards as a **first-class, self-contained module** (`server/src/modules/rewards/`) owning every reward route under a single `/rewards` prefix, with a **voucher-only prize model** and **staff-tracked redemption**.
+Model rewards as a **first-class, self-contained module** (`server/src/modules/rewards/`) owning customer and venue-scoped administrative routes, with a **voucher-only prize model** and **staff-tracked redemption**.
 
-RESTful surface (all under `/rewards`):
+Customer and venue management endpoints
 
 | Method & path | Purpose | Auth |
 |---|---|---|
 | `GET /rewards/instances` | Caller's instances (outcome hidden while pending) | user + onboarding |
 | `GET /rewards/instances/{instanceId}` | Single owned instance | user + onboarding |
 | `POST /rewards/instances/{instanceId}/reveal` | Reveal + voucher issuance, atomic | user + onboarding |
-| `GET /rewards/mechanisms?venue_id=` | List a venue's mechanisms | `edit_pricing` |
-| `POST /rewards/mechanisms` | Create a mechanism | `edit_pricing` |
-| `PATCH /rewards/mechanisms/{mechanismId}` | Edit config/state/validity | `edit_pricing` (service-resolved) |
-| `GET /rewards/instances/moderation?venue_id=` | Staff listing with voucher filters | `manage_bookings` |
-| `PATCH /rewards/instances/{instanceId}/expire` | Manually expire a pending instance | `manage_bookings` (service-resolved) |
-| `PATCH /rewards/instances/{instanceId}/redeem` | Mark a voucher redeemed at the stall | `manage_bookings` (service-resolved) |
+| `GET /admin/venues/:venueId/reward-mechanisms` | List a venue's mechanisms | `edit_pricing` |
+| `POST /admin/venues/:venueId/reward-mechanisms` | Create a mechanism | `edit_pricing` |
+| `PATCH /admin/venues/:venueId/reward-mechanisms/:id` | Edit config/state/validity | `edit_pricing` |
+| `GET /admin/venues/:venueId/reward-instances` | Staff listing with voucher filters | `manage_bookings` |
+| `POST /admin/venues/:venueId/reward-instances/:id/expiration` | Manually expire a pending instance | `manage_bookings` |
+| `POST /admin/venues/:venueId/reward-instances/:id/redemption` | Mark a voucher redeemed at the stall | `manage_bookings` |
 
 Supporting decisions:
 
@@ -45,7 +45,6 @@ Supporting decisions:
 
 | Alternative | Tradeoff |
 |---|---|
-| `/admin/reward-*` namespace per the original spec | Would introduce the first `/admin` namespace in the codebase for no gain; contradicts ADR-009's precedent |
 | Wallet-credit prizes per the original spec | Entangles marketing rewards with the monetary refund ledger; rejected by product direction — vouchers keep reward liability outside the payments domain |
 | Untracked ("show-and-go") voucher redemption | Simpler, but a voucher could be reused until expiry and yields no redemption analytics |
 | Issue voucher codes at issuance rather than reveal | Codes for never-revealed instances would clutter the unique namespace and imply redeemability before reveal |

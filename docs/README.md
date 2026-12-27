@@ -73,13 +73,14 @@ We document major technology selections and designs through ADRs.
 | **ADR-007** | Centralized Permission Catalog | Approved | 2026-06-19 | [ADR-007 Permission Catalog](adrs/ADR-007-permission-catalog.md) |
 | **ADR-008** | Standardized Domain Error Hierarchy | Approved | 2026-06-19 | [ADR-008 Error Hierarchy](adrs/ADR-008-error-hierarchy.md) |
 | **ADR-009** | Reviews as an Independent Domain Under `/reviews` | Approved | 2026-06-28 | [ADR-009 Reviews Module](adrs/ADR-009-reviews-module.md) |
-| **ADR-010** | Rewards as an Independent Domain Under `/rewards` with Voucher-Only Prizes | Approved | 2026-07-16 | [ADR-010 Rewards Module](adrs/ADR-010-rewards-module.md) |
+| **ADR-010** | Rewards as an Independent Domain with Voucher-Only Prizes | Approved | 2026-07-16 | [ADR-010 Rewards Module](adrs/ADR-010-rewards-module.md) |
 | **ADR-011** | Scheduled Notifications as an Independent Module with a PostgreSQL Outbox Scheduler | Approved | 2026-07-28 | [ADR-011 Notifications Module](adrs/ADR-011-notifications-module.md) |
 | **ADR-012** | Booking State Persistence and Refresh Recovery Architecture | Approved | 2026-07-31 | [ADR-012 Booking State Persistence](adrs/ADR-012-booking-state-persistence.md) |
 | **ADR-013** | Admin account lifecycle and password-scoped admin sessions | Approved | 2026-12-12 | [ADR-013 Admin Account Lifecycle](adrs/ADR-013-admin-account-lifecycle.md) |
 | **ADR-014** | Calendar and reservation consistency | Approved | 2026-12-13 | [ADR-014 Calendar Consistency](adrs/ADR-014-admin-calendar-consistency.md) |
 | **ADR-015** | Venue pricing and coupon redemption | Approved | 2026-12-17 | [ADR-015 Pricing and Redemption](adrs/ADR-015-venue-pricing-and-coupon-redemption.md) |
 | **ADR-016** | Venue-scoped administrative identity management | Approved | 2026-12-18 | [ADR-016 Admin User Management](adrs/ADR-016-admin-user-management.md) |
+| **ADR-017** | Venue administration and concurrent edits | Approved | 2026-12-27 | [ADR-017 Admin Workflows](adrs/ADR-017-admin-workflows.md) |
 
 ---
 *For quick startup, see the root [README.md](../README.md).*

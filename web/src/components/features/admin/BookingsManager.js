@@ -1,27 +1,31 @@
 "use client";
 
-import { useCallback, useId, useRef, useState, useTransition } from "react";
+import { useCallback, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, FormAlert, Portal } from "@/components/shared";
+import Link from "next/link";
+import { Button, Card, FormAlert } from "@/components/shared";
 import { DataTable, StatusBadge } from "@/components/shared/Table";
 import { bookingStatuses } from "@/lib/schemas/admin-operations";
-import { cn } from "@/lib/utils";
 import { cancelAdminBooking, releaseAdminBlock } from "@/lib/actions/adminOperations";
-import { useOverlay } from "@/hooks/useOverlay";
+import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { AdminReservationForm } from "./AdminReservationForm";
-import { BookingTabs } from "./BookingTabs";
+import { AdminTabs } from "./AdminTabs";
 import { ManagerSurface } from "./ManagerSurface";
 import { OperationsField, OperationsPagination } from "./OperationsFields";
+import { useInlineEditor } from "./useInlineEditor";
 
 const columns = [
   { key: "player_name", label: "Booking", render: (name, row) => (
     <div><p className="font-bold text-foreground [overflow-wrap:anywhere]">{name || (row.booking_type === "admin_block" ? "Court block" : "Player")}</p>
       <span className="text-xs font-mono text-muted" title={row.id}>#{row.id.slice(0, 8)}</span>
+      {row.booking_type !== "admin_block" && <p className="text-xs text-muted">{row.booking_type === "walk_in" ? "Walk-in" : "Online"}</p>}
       {row.notes && <p className="max-w-52 [overflow-wrap:anywhere]">{row.notes}</p>}</div>
   ) },
   { key: "courts", label: "Courts", render: (courts) => courts.map(({ name }) => name).join(", ") },
   { key: "slot_date", label: "Date and time", render: (date, row) => `${date} · ${row.session_start_time}–${row.session_end_time}` },
-  { key: "status", label: "Status", render: (value) => <StatusBadge value={value} /> },
+  { key: "status", label: "Status", render: (value, row) => <StatusBadge value={row.booking_type === "admin_block"
+    ? value === "cancelled" ? "Released" : row.can_release ? "Active" : "Past"
+    : value === "pending_payment" ? "Payment hold" : value} /> },
   { key: "total_amount", label: "Booking total", render: (amount, row) => row.booking_type === "admin_block" ? "—"
     : new Intl.NumberFormat("en-IN", { style: "currency", currency: row.currency }).format(amount) },
 ];
@@ -39,25 +43,32 @@ const renderBooking = (row, actionColumns) => (
   </dl>
 );
 
-export function BookingsManager({ showActions, venue, today, rows, pagination, query, canWalkIn, canManage, canCancel, filterError }) {
-  const tabs = [
-    { id: "actions", label: "Booking actions" },
-    ...(canManage ? [{ id: "list", label: "Booking list" }] : []),
-  ];
-  const defaultTab = canManage ? "list" : "actions";
-  const [activeTab, setActiveTab] = useState(showActions ? "actions" : defaultTab);
-  const [formVersions, setFormVersions] = useState({ walk_in: 0, admin_block: 0 });
+export function BookingsManager({ tabs, activeTab, venue, ...props }) {
+  return (
+    <ManagerSurface title="Bookings" description={venue.name + " · " + venue.timezone}>
+      <AdminTabs {...{ tabs, activeTab }} label="Booking operations">
+        <BookingPanel key={activeTab} {...{ tabs, activeTab, venue, ...props }} />
+      </AdminTabs>
+    </ManagerSurface>
+  );
+}
+
+function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, canCancel, canSchedule, filterError }) {
+  const blocks = activeTab === "blocks";
+  const walkIn = activeTab === "walk-in";
+  const [reservationPending, runReservation] = useTransition();
+  const { editor, setEditor, editorId, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(reservationPending);
+  const [formVersion, setFormVersion] = useState(0);
+  const [created, setCreated] = useState(null);
+  const content = useRef(null);
   const [success, setSuccess] = useState("");
   const [operation, setOperation] = useState(null);
   const router = useRouter();
   const closeOperation = useCallback(() => setOperation(null), []);
-  const id = useId();
-  const tabButtons = useRef({});
-  const currentTab = useRef(showActions ? "actions" : defaultTab);
-  const content = useRef(null);
   const actionColumns = [...columns, {
     key: "action", label: "Actions", render: (_, row) => {
-      if (row.can_release) return <Button variant="secondary" onClick={() => setOperation({ row, kind: "release" })}>Release block</Button>;
+      if (!blocks && row.booking_type === "admin_block") return <Button variant="secondary" href={"/admin/bookings?tab=blocks&group=all&from=" + row.slot_date + "&to=" + row.slot_date}>Court blocks</Button>;
+      if (row.can_release) return <Button variant="secondary" disabled={reservationPending} onClick={() => setOperation({ row, kind: "release" })}>Release block</Button>;
       if (canCancel && row.cancellation_credit !== null && row.cancellation_credit !== undefined) {
         return <Button variant="secondary" onClick={() => setOperation({ row, kind: "cancel" })}>Cancel booking</Button>;
       }
@@ -65,22 +76,24 @@ export function BookingsManager({ showActions, venue, today, rows, pagination, q
     },
   }];
 
-  function selectTab(tab, focus = false) {
-    currentTab.current = tab;
-    setActiveTab(tab);
-    setSuccess("");
-    content.current?.scrollTo({ top: 0 });
-    if (focus) tabButtons.current[tab]?.focus();
+  function closeForm() {
+    if (walkIn) {
+      setFormVersion(value => value + 1);
+      if (tabs.some(tab => tab.id === "list")) router.push("/admin/bookings");
+    } else closeEditor();
   }
 
-  function closeForm(kind) {
-    setFormVersions((previous) => ({ ...previous, [kind]: previous[kind] + 1 }));
-    if (currentTab.current === "actions") selectTab(defaultTab, true);
-  }
-
-  function onSuccess(kind, message) {
-    closeForm(kind);
+  function onSuccess(message, row) {
     setSuccess(message);
+    if (blocks) {
+      setCreated(row);
+      closeForm();
+      router.replace("/admin/bookings?tab=blocks");
+      router.refresh();
+    } else {
+      setFormVersion(value => value + 1);
+      content.current?.focus();
+    }
   }
 
   function onOperationSuccess(result) {
@@ -88,99 +101,91 @@ export function BookingsManager({ showActions, venue, today, rows, pagination, q
       result.credit_issued === 0 ? "Booking cancelled. No wallet credit was due. Contact the customer through support." :
         `Booking cancelled. Wallet credit issued: ${new Intl.NumberFormat("en-IN", { style: "currency", currency: result.currency }).format(result.credit_issued)}. Contact the customer through support.`;
     setOperation(null);
-    setFormVersions((previous) => ({ walk_in: previous.walk_in + 1, admin_block: previous.admin_block + 1 }));
+    setCreated(null);
     setSuccess(message);
     content.current?.scrollTo({ top: 0 });
-    requestAnimationFrame(() => tabButtons.current.list?.focus());
+    requestAnimationFrame(() => content.current?.focus());
     router.refresh();
   }
 
-  function panelProps(tab) {
-    return {
-      id: `${id}-panel-${tab}`,
-      role: "tabpanel",
-      "aria-labelledby": `${id}-tab-${tab}`,
-      hidden: activeTab !== tab,
-      tabIndex: 0,
-    };
-  }
-
+  const groups = blocks
+    ? { active_blocks: "Active and upcoming", released_blocks: "Released", past_blocks: "Past", all: "All blocks" }
+    : { customer: "Customer bookings", booked_sessions: "Booked sessions", live_holds: "Live holds", all: "All records" };
+  const visible = blocks ? actionColumns.filter(column => column.key !== "total_amount") : actionColumns;
+  const guardNavigation = (event) => {
+    if (!canLeaveEditor()) event.preventDefault();
+    else if (editor) setEditor(null);
+  };
+  const reservation = (walkIn || editor) && <AdminReservationForm key={formVersion} venueId={venue.id} timezone={venue.timezone}
+    today={today} kind={walkIn ? "walk_in" : "admin_block"} onSuccess={onSuccess} onClose={closeForm}
+    pending={reservationPending} run={runReservation} />;
   return (
-    <ManagerSurface title="Bookings" description={`Session times are shown in ${venue.timezone}.`}>
-      <div className="mb-4 shrink-0">
-        <BookingTabs {...{ tabs, activeTab, id, tabButtons, selectTab }} />
-      </div>
-      <div ref={content} className="min-w-0 space-y-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:pr-2">
-        <FormAlert type="success" message={success} />
-        {canManage && (
-          <section {...panelProps("list")} className="space-y-4">
+    <>
+        <div ref={content} tabIndex={-1} className="min-w-0 space-y-4">
+          <FormAlert type="success" message={success} />
+          {blocks && <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted">Reserve available slots for an event or maintenance. {canSchedule &&
+                <Link className="text-accent underline" href="/admin/schedule?tab=exceptions" onNavigate={guardNavigation}>Change operating hours or close a date</Link>}</p>
+              <Button type="button" disabled={reservationPending} {...disclosure("block")} onClick={(event) => {
+                if (toggleEditor(event, { key: "block" })) setSuccess("");
+              }}>Block court slots</Button>
+            </div>
+            {editor && <div id={editorId}>{reservation}</div>}
+          </div>}
+          {walkIn ? reservation : <>
+            {created && !rows.some(row => row.id === created.id) && <Card className="p-3">{renderBooking(created, visible)}</Card>}
             <Card className="p-4">
-              <form key={new URLSearchParams(query).toString()} method="get" className="flex flex-wrap items-end gap-3">
+              <form key={new URLSearchParams(query).toString()} method="get" className="flex flex-wrap items-end gap-3" onSubmit={guardNavigation}
+                onChange={() => setCreated(null)}>
+                <input type="hidden" name="tab" value={activeTab} />
+                <OperationsField label="Show" as="select" name="group" defaultValue={query.group || "all"}>
+                  {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </OperationsField>
                 <OperationsField label="From" name="from" type="date" defaultValue={query.from || ""} />
                 <OperationsField label="Through" name="to" type="date" defaultValue={query.to || ""} />
                 <OperationsField label="Court" as="select" name="court_id" defaultValue={query.court_id || ""}>
                   <option value="">All courts</option>
-                  {venue.courts.map((court) => <option key={court.id} value={court.id}>{court.name}</option>)}
+                  {venue.courts.map(court => <option key={court.id} value={court.id}>{court.name}</option>)}
                 </OperationsField>
-                <OperationsField label="Status" as="select" name="status" defaultValue={query.status || ""}>
-                  <option value="">All statuses</option>
-                  {bookingStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
-                </OperationsField>
-                <Button type="submit" variant="secondary">Filter bookings</Button>
-                {Object.keys(query).some((key) => key !== "page") && <Button href="/admin/bookings" variant="ghost">Clear filters</Button>}
+                {!blocks && <>
+                  <OperationsField label="Type" as="select" name="booking_type" defaultValue={query.booking_type || ""}>
+                    <option value="">All types</option><option value="online">Online</option><option value="walk_in">Walk-in</option>
+                    <option value="admin_block">Court block</option>
+                  </OperationsField>
+                  <OperationsField label="Status" as="select" name="status" defaultValue={query.status || ""}>
+                    <option value="">All statuses</option>
+                    {bookingStatuses.filter(status => status !== "admin_block").map(status => <option key={status} value={status}>
+                      {status === "pending_payment" ? "Payment hold" : status === "walk_in" ? "Walk-in" : status}
+                    </option>)}
+                  </OperationsField>
+                </>}
+                <Button type="submit" variant="secondary">{blocks ? "Filter blocks" : "Filter bookings"}</Button>
+                <Button href={"/admin/bookings?tab=" + activeTab} variant="ghost" onNavigate={guardNavigation}>Clear filters</Button>
               </form>
               <FormAlert className="mt-3" message={filterError} />
             </Card>
-            {!filterError && <DataTable data={rows} columns={actionColumns} mobileCardRenderer={(row) => renderBooking(row, actionColumns)} enablePagination={false}
-              enableSearch={false} enableSorting={false} enableFiltering={false}
-              emptyTitle="No matching bookings" emptyDescription="Adjust the filters or record a new booking." />}
-            <OperationsPagination path="/admin/bookings" {...{ query, pagination }} />
-          </section>
-        )}
-        <section {...panelProps("actions")}>
-          <div className={cn("grid items-start gap-4", canWalkIn && canManage && "xl:grid-cols-2")}>
-            {canWalkIn && (
-              <AdminReservationForm
-                key={`walk-in-${formVersions.walk_in}`}
-                venueId={venue.id}
-                timezone={venue.timezone}
-                today={today}
-                kind="walk_in"
-                onSuccess={(message) => onSuccess("walk_in", message)}
-                onClose={() => closeForm("walk_in")}
-              />
-            )}
-            {canManage && (
-              <AdminReservationForm
-                key={`court-block-${formVersions.admin_block}`}
-                venueId={venue.id}
-                timezone={venue.timezone}
-                today={today}
-                kind="admin_block"
-                onSuccess={(message) => onSuccess("admin_block", message)}
-                onClose={() => closeForm("admin_block")}
-              />
-            )}
-          </div>
-        </section>
-      </div>
-      {operation && <Portal><BookingOperationDialog
-        venue={venue} operation={operation} onClose={closeOperation} onSuccess={onOperationSuccess}
-        onConflict={() => router.refresh()} /></Portal>}
-    </ManagerSurface>
+            {!filterError && <DataTable data={rows} columns={visible} mobileCardRenderer={row => renderBooking(row, visible)}
+              enablePagination={false} enableSearch={false} enableSorting={false} enableFiltering={false}
+              emptyTitle={blocks ? "No matching court blocks" : "No matching bookings"}
+              emptyDescription="Try a different date, court or filter." />}
+            <OperationsPagination path="/admin/bookings" query={{ ...query, tab: activeTab, group: query.group || "all" }} pagination={pagination} onNavigate={guardNavigation} />
+          </>}
+        </div>
+      {operation && <BookingOperationDialog venue={venue} operation={operation} onClose={closeOperation}
+        onSuccess={onOperationSuccess} onConflict={() => router.refresh()} />}
+    </>
   );
 }
 
 function BookingOperationDialog({ venue, operation, onClose, onSuccess, onConflict }) {
   const { row, kind } = operation;
   const cancelling = kind === "cancel";
-  const title = useId();
   const busy = useRef(false);
   const submission = useRef(null);
   const [pending, run] = useTransition();
   const [error, setError] = useState(null);
   const dismiss = useCallback(() => { if (!busy.current) onClose(); }, [onClose]);
-  const { containerRef, contentRef, handleBackdropClick } = useOverlay({ onClose: dismiss });
 
   function submit(event) {
     event.preventDefault();
@@ -210,10 +215,7 @@ function BookingOperationDialog({ venue, operation, onClose, onSuccess, onConfli
   }
 
   return (
-    <div ref={containerRef} onClick={handleBackdropClick} className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center">
-      <div ref={contentRef} role="dialog" aria-modal="true" aria-labelledby={title} tabIndex={-1}
-        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-xl bg-surface-panel p-5 shadow-xl sm:p-6">
-        <h2 id={title} className="text-xl font-bold">{cancelling ? "Cancel booking" : "Release court block"}</h2>
+    <AdminConfirmDialog title={cancelling ? "Cancel booking" : "Release court block"} onClose={dismiss}>
         <div className="my-4 space-y-1 text-sm">
           {row.player_name && <p className="font-bold">{row.player_name}</p>}
           <p>{row.courts.map(({ name }) => name).join(", ")}</p>
@@ -232,7 +234,6 @@ function BookingOperationDialog({ venue, operation, onClose, onSuccess, onConfli
             <Button type="submit" disabled={pending}>{pending ? "Processing…" : cancelling ? "Confirm cancellation" : "Confirm release"}</Button>
           </div>
         </form>
-      </div>
-    </div>
+    </AdminConfirmDialog>
   );
 }

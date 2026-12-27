@@ -29,7 +29,7 @@ export const createAdminBookingsRouter = ({
   };
   const create = (kind) => asyncHandler(async (req, res) => {
     const result = await bookingsService.createAdminBooking({
-      ...req.validated.params, input: req.validated.body, actorId: req.auth.subject,
+      ...req.validated.params, input: req.validated.body, actorId: req.auth.subject, principal: req.auth,
       requestId: req.id, requestKey: requestKey(req), kind,
     });
     res.status(result.replay ? 200 : 201).json(ApiResponse.success(result.booking));

@@ -31,9 +31,12 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await page.getByLabel(/^Password/).fill(fixture.password);
   await page.getByRole("button", { name: "Sign In as Admin" }).click();
   await expect(page).toHaveURL(/\/admin\/schedule$/);
-  await expect(page.getByRole("heading", { name: "Schedule Manager" })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByRole("heading", { name: "Schedule" })).toBeVisible({ timeout: 10000 });
 
-  await page.getByRole("button", { name: "Add operating hours" }).click();
+  const addHours = page.getByRole("button", { name: "Add operating hours" });
+  await addHours.click();
+  await expect(addHours).toHaveAttribute("aria-expanded", "true");
+  await expect(addHours.locator("xpath=ancestor::section[1]").getByRole("form", { name: "Add operating hours" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Add operating hours" })).toBeFocused();
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
     for (const viewport of [{ width: 360, height: 740 }, { width: 820, height: 700 }, { width: 1440, height: 731 }]) {
@@ -48,13 +51,23 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await page.getByLabel("Closes at", { exact: false }).fill("23:59");
   await page.getByRole("button", { name: "Save operating hours" }).click();
   await expect(page.getByRole("status")).toContainText("Operating hours saved.");
+  await expect(addHours).toBeFocused();
   const template = page.getByRole("listitem").filter({ hasText: fixture.courtName });
-  await template.getByRole("button", { name: "Edit hours" }).click();
+  const editHours = template.getByRole("button", { name: "Edit hours" });
+  const summary = template.getByText(/· \d+ min$/);
+  await editHours.click();
+  await expect(editHours).toHaveAttribute("aria-expanded", "true");
+  await expect(template.getByRole("form", { name: "Edit operating hours" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectReachable(page, "Save operating hours");
+  await page.screenshot({ path: test.info().outputPath("weekly-hours-mobile.png"), animations: "disabled" });
+  if (process.env.ADMIN_DESKTOP_AUDIT === "1") await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByLabel("Slot duration").selectOption("30");
   await page.getByRole("button", { name: "Save operating hours" }).click();
-  await expect(template).toContainText("30 min");
+  await expect(summary).toContainText("30 min");
+  await expect(editHours).toBeFocused();
   await page.reload();
-  await expect(template).toContainText("30 min");
+  await expect(summary).toContainText("30 min");
   await template.getByRole("button", { name: "Edit hours" }).click();
   await page.getByRole("checkbox", { name: "Active template" }).uncheck();
   await page.getByRole("button", { name: "Save operating hours" }).click();
@@ -63,9 +76,15 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await page.getByRole("checkbox", { name: "Active template" }).check();
   await page.getByRole("button", { name: "Save operating hours" }).click();
   await expect(template).not.toContainText("Inactive");
+  await expect(editHours).toHaveAttribute("aria-expanded", "false");
 
-  await page.getByRole("button", { name: "Add exception" }).click();
-  await page.getByLabel("Date", { exact: false }).first().fill(fixture.tomorrow);
+  await page.getByRole("tab", { name: "Date exceptions" }).click();
+  const addException = page.getByRole("button", { name: "Add exception" });
+  await addException.click();
+  await expect(addException).toHaveAttribute("aria-expanded", "true");
+  await expect(addException.locator("xpath=ancestor::section[1]").getByRole("form", { name: "Add daily exception" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Daily exception filters" })).toBeVisible();
+  await page.getByRole("form", { name: "Add daily exception" }).getByLabel("Date").fill(fixture.tomorrow);
   await page.getByRole("form", { name: "Add daily exception" }).getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
   await page.getByLabel("Exception type").selectOption("blocked");
   await page.getByLabel("Start time").fill("10:15");
@@ -79,30 +98,40 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
     return (await result.json()).data.courts.find((court) => court.court_id === fixture.courtId).slots;
   };
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("blocked");
-  await page.getByRole("button", { name: "Edit exception" }).click();
-  await page.getByLabel("Exception type").selectOption("modified_hours");
+  const exception = page.getByRole("listitem").filter({ hasText: "Court surface inspection" });
+  await exception.getByRole("button", { name: "Edit exception" }).click();
+  const editException = exception.getByRole("form", { name: "Edit daily exception" });
+  await expect(editException).toBeVisible();
+  await editException.getByLabel("Exception type").selectOption("modified_hours");
   await page.getByLabel("Opens at", { exact: false }).fill("10:00");
   await page.getByLabel("Closes at", { exact: false }).fill("14:00");
   await page.getByRole("button", { name: "Save exception" }).click();
-  await expect(page.getByText(/Modified hours · 10:00–14:00/)).toBeVisible();
+  await expect(page.getByText(/Modified operating hours · 10:00–14:00/)).toBeVisible();
   const modifiedSlots = await publicSlots(fixture.tomorrow);
   expect(modifiedSlots[0].start_time).toBe("10:00");
   expect(modifiedSlots.at(-1).end_time).toBe("14:00");
-  await page.getByRole("button", { name: "Edit exception" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Court surface inspection" }).getByRole("button", { name: "Edit exception" }).click();
   await page.getByLabel("Exception type").selectOption("closed");
   await page.getByRole("button", { name: "Save exception" }).click();
-  await expect(page.getByText("Closed all day", { exact: true })).toBeVisible();
+  await expect(page.getByText("Full-day closure", { exact: true })).toBeVisible();
   expect(await publicSlots(fixture.tomorrow)).toEqual([]);
-  await page.getByRole("button", { name: "Delete exception" }).click();
-  await page.getByRole("button", { name: "Confirm deletion" }).click();
+  const deleteException = exception.getByRole("button", { name: "Delete exception" });
+  await deleteException.click();
+  const confirmation = exception.getByRole("form", { name: "Delete exception" });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(deleteException).toBeFocused();
+  await deleteException.click();
+  await confirmation.getByRole("button", { name: "Confirm deletion" }).click();
   await expect(page.getByRole("status")).toContainText("Exception deleted.");
+  await expect(page.getByRole("heading", { name: "Date exceptions", exact: true })).toBeFocused();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("available");
 
   await page.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
   await page.getByLabel("Through", { exact: true }).fill(fixture.today);
   await page.getByRole("button", { name: "Filter exceptions" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Choose an end date on or after the start date." })).toBeVisible();
-  await expect(template.getByRole("button", { name: "Edit hours" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Date exceptions" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
   await page.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
   await page.getByRole("button", { name: "Filter exceptions" }).click();
@@ -110,11 +139,11 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
 
   await page.goto("/admin/bookings");
   const listTab = page.getByRole("tab", { name: "Booking list" });
-  const actionsTab = page.getByRole("tab", { name: "Booking actions" });
+  const actionsTab = page.getByRole("tab", { name: "Walk-in booking" });
   const walkIn = page.getByRole("form", { name: "Record walk-in" });
   const courtBlock = page.getByRole("form", { name: "Block court slots" });
   await expect(page.getByRole("tablist", { name: "Booking operations" }).getByRole("tab"))
-    .toHaveText(["Booking actions", "Booking list"]);
+    .toHaveText(["Booking list", "Walk-in booking", "Court blocks"]);
   await expect(listTab).toHaveAttribute("aria-selected", "true");
   await expect(walkIn).toBeHidden();
   await expect(courtBlock).toBeHidden();
@@ -122,20 +151,20 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await expect(actionsTab).toBeFocused();
   await expect(actionsTab).toHaveAttribute("aria-selected", "true");
   await expect(walkIn).toBeVisible();
-  await expect(courtBlock).toBeVisible();
+  await expect(courtBlock).toBeHidden();
   await expect(page.getByRole("button", { name: "Filter bookings" })).toBeHidden();
-  await walkIn.getByLabel("Player name").fill("Browser Walk-In");
-  await actionsTab.press("End");
+  await actionsTab.press("Home");
   await expect(listTab).toBeFocused();
   await expect(page.getByRole("button", { name: "Filter bookings" })).toBeVisible();
-  await actionsTab.click();
-  await expect(walkIn.getByLabel("Player name")).toHaveValue("Browser Walk-In");
-  await walkIn.getByRole("button", { name: "Load slots" }).click();
+  await page.goBack();
+  await expect(walkIn).toBeVisible();
+  await walkIn.getByLabel("Player name").fill("Browser Walk-In");
+  await expect(walkIn.getByRole("checkbox", { name: fixture.courtName })).toBeVisible();
   await walkIn.getByRole("checkbox", { name: fixture.courtName }).check();
   await walkIn.getByLabel("Start time").selectOption("11:00");
   await walkIn.getByLabel("Player mobile number").fill(fixture.playerPhone);
   await page.getByRole("button", { name: "Review cash total" }).click();
-  await expect(page.getByRole("status")).toContainText("Cash due");
+  await expect(page.getByRole("status").filter({ hasText: "Cash due" })).toBeVisible();
   await page.getByLabel("Cash received").fill("500");
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
     for (const viewport of [{ width: 360, height: 740 }, { width: 820, height: 700 }, { width: 1440, height: 731 }]) {
@@ -146,16 +175,17 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   await page.getByRole("button", { name: "Record walk-in and cash" }).click();
-  await expect(page.getByRole("status")).toContainText("Walk-in and cash payment recorded.");
-  await expect(listTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("status").filter({ hasText: "Walk-in and cash payment recorded." })).toBeVisible();
+  await listTab.click();
   await expect(page.getByText("Browser Walk-In", { exact: true }).filter({ visible: true })).toBeVisible();
   expect((await publicSlots(fixture.today)).find((slot) => slot.start_time === "11:00").status).toBe("booked");
 
   const openBlock = async (tab, reason) => {
-    await tab.getByRole("tab", { name: "Booking actions" }).click();
+    await tab.getByRole("tab", { name: "Court blocks" }).click();
+    await tab.getByRole("button", { name: "Block court slots" }).click();
     const panel = tab.getByRole("form", { name: "Block court slots" });
     await panel.getByLabel(/^Date ·/).fill(fixture.tomorrow);
-    await panel.getByRole("button", { name: "Load slots" }).click();
+    await expect(panel.getByRole("checkbox", { name: fixture.courtName })).toBeVisible();
     await panel.getByRole("checkbox", { name: fixture.courtName }).check();
     await panel.getByLabel("Start time").selectOption("12:00");
     await panel.getByLabel("Reason").fill(reason);
@@ -165,8 +195,8 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await stale.goto("/admin/bookings");
   const staleBlock = await openBlock(stale, "A second operator's block");
   await openBlock(page, "Maintenance window");
-  await page.getByRole("button", { name: "Apply block" }).click();
-  await expect(page.getByRole("status")).toContainText("Court slots blocked.");
+  await page.getByRole("button", { name: "Confirm block" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Court slots blocked." })).toBeVisible();
   await expect(page.getByText("Maintenance window", { exact: true }).filter({ visible: true })).toBeVisible();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "12:00").status).toBe("blocked");
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
@@ -175,23 +205,36 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.getByRole("table")).toBeVisible();
   }
-  await stale.getByRole("button", { name: "Apply block" }).click();
+  const blockTrigger = page.getByRole("button", { name: "Block court slots" });
+  await blockTrigger.click();
+  await expect(blockTrigger).toHaveAttribute("aria-expanded", "true");
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await expect(courtBlock).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filter blocks" })).toBeVisible();
+    await expect(page.getByText("Maintenance window", { exact: true }).filter({ visible: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.screenshot({ path: test.info().outputPath("court-blocks-desktop.png"), fullPage: true, animations: "disabled" });
+  await courtBlock.getByRole("button", { name: "Cancel" }).click();
+  await expect(blockTrigger).toBeFocused();
+  await stale.getByRole("button", { name: "Confirm block" }).click();
   await expect(stale.getByRole("alert").filter({ hasText: /slots?.*(?:unavailable|not available)/i })).toBeVisible();
   await expect(stale.getByLabel("Reason")).toHaveValue("A second operator's block");
   await expect(staleBlock.getByLabel("Start time").locator('option[value="12:00"]')).toBeDisabled();
   await staleBlock.getByRole("button", { name: "Cancel" }).click();
-  await expect(stale.getByRole("tab", { name: "Booking list" })).toBeFocused();
-  await stale.getByRole("tab", { name: "Booking actions" }).click();
+  await expect(stale.getByRole("button", { name: "Block court slots" })).toBeFocused();
+  await stale.getByRole("button", { name: "Block court slots" }).click();
   await expect(stale.getByRole("form", { name: "Block court slots" }).getByLabel("Reason")).toHaveValue("");
   await stale.close();
   await page.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
   await page.getByLabel("Through", { exact: true }).fill(fixture.today);
-  await page.getByRole("button", { name: "Filter bookings" }).click();
+  await page.getByRole("button", { name: "Filter blocks" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Choose an end date on or after the start date." })).toBeVisible();
   await expect(actionsTab).toBeVisible();
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
   await page.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
-  await page.getByRole("button", { name: "Filter bookings" }).click();
+  await page.getByRole("button", { name: "Filter blocks" }).click();
   await expect(page.getByText("Maintenance window", { exact: true }).filter({ visible: true })).toBeVisible();
   await page.getByRole("link", { name: "Clear filters" }).click();
   await expect(page.getByLabel("From", { exact: true })).toHaveValue("");
@@ -241,6 +284,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await expect(customer.getByRole("row").filter({ hasText: fixture.courtName })).toContainText("cancelled");
   await customer.goto("/dashboard/wallet");
   await expect(customer.getByText("Facility maintenance", { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Court blocks" }).click();
   await page.getByRole("button", { name: "Release block" }).click();
   await page.getByRole("dialog", { name: "Release court block" }).getByRole("button", { name: "Confirm release" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Court block released." })).toBeVisible();

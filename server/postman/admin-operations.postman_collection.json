@@ -263,7 +263,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"code\": \"FIRST10\",\n  \"discount_type\": \"percentage\",\n  \"discount_value\": 10,\n  \"max_uses_total\": 100,\n  \"max_uses_per_phone\": 1,\n  \"valid_from\": \"2027-01-01T00:00:00Z\",\n  \"valid_until\": \"2027-06-01T00:00:00Z\",\n  \"is_active\": true\n}",
+          "raw": "{\n  \"expected_updated_at\": \"{{couponUpdatedAt}}\",\n  \"is_active\": false\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -409,7 +409,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"Weekend evenings\",\n  \"court_id\": \"{{courtId}}\",\n  \"rule\": {\n    \"type\": \"time_modifier\",\n    \"days\": [\n      \"Saturday\",\n      \"Sunday\"\n    ],\n    \"start_time\": \"18:00\",\n    \"end_time\": \"22:00\",\n    \"adjustment_type\": \"percentage\",\n    \"value\": 20\n  },\n  \"priority\": 10,\n  \"is_active\": true\n}",
+          "raw": "{\n  \"expected_updated_at\": \"{{pricingRuleUpdatedAt}}\",\n  \"priority\": 10\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -555,7 +555,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"day_of_week\": [\n    0,\n    1,\n    2,\n    3,\n    4,\n    5,\n    6\n  ],\n  \"open_time\": \"07:00\",\n  \"close_time\": \"23:59\",\n  \"slot_duration_mins\": 60,\n  \"is_active\": true\n}",
+          "raw": "{\n  \"expected_updated_at\": \"{{scheduleUpdatedAt}}\",\n  \"close_time\": \"21:00\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -728,7 +728,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"exception_date\": \"{{slotDate}}\",\n  \"court_id\": \"{{courtId}}\",\n  \"exception_type\": \"modified_hours\",\n  \"open_time\": \"09:00\",\n  \"close_time\": \"18:00\",\n  \"reason\": \"Adjusted hours\"\n}",
+          "raw": "{\n  \"expected_updated_at\": \"{{exceptionUpdatedAt}}\",\n  \"reason\": \"Holiday\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -753,7 +753,7 @@
         "method": "DELETE",
         "header": [],
         "url": {
-          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/exceptions/:id",
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/exceptions/:id?expected_updated_at={{exceptionUpdatedAt}}",
           "host": [
             "{{baseUrl}}"
           ],
@@ -774,6 +774,12 @@
             {
               "key": "id",
               "value": "{{exceptionId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "expected_updated_at",
+              "value": "{{exceptionUpdatedAt}}"
             }
           ]
         },
@@ -811,6 +817,48 @@
             {
               "key": "venueId",
               "value": "{{venueId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1",
+              "disabled": true
+            },
+            {
+              "key": "limit",
+              "value": "20",
+              "disabled": true
+            },
+            {
+              "key": "from",
+              "value": "{{slotDate}}",
+              "disabled": true
+            },
+            {
+              "key": "to",
+              "value": "{{slotDate}}",
+              "disabled": true
+            },
+            {
+              "key": "court_id",
+              "value": "{{courtId}}",
+              "disabled": true
+            },
+            {
+              "key": "group",
+              "value": "active_blocks",
+              "disabled": true
+            },
+            {
+              "key": "booking_type",
+              "value": "walk_in",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "confirmed",
+              "disabled": true
             }
           ]
         },

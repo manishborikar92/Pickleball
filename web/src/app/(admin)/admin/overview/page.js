@@ -8,17 +8,17 @@ export const metadata = {
   title: "Admin",
 };
 
-async function OverviewContent() {
+async function OverviewContent({ session }) {
   const overview = await getAdminOverview();
   const launch = await getOperationsVenue().catch(() => null);
-  return <AdminOverview overview={overview} operational={overview.venue.id === launch?.id} />;
+  return <AdminOverview overview={overview} permissions={session.venueRoles.find(role => role.venueId === overview.venue.id)?.permissions || []} operational={overview.venue.id === launch?.id} />;
 }
 
 export default async function AdminOverviewPage() {
-  await requireRouteAccess("/admin/overview");
+  const session = await requireRouteAccess("/admin/overview");
   return (
     <Suspense fallback={<AdminSkeleton />}>
-      <OverviewContent />
+      <OverviewContent session={session} />
     </Suspense>
   );
 }

@@ -38,13 +38,14 @@ test('pricing administration authenticates every operation and isolates venues a
   const created = (await auth(http.post(`${base}/coupons`), manager).send(coupon).expect(201)).body.data;
   assert.equal(created.code, coupon.code.toUpperCase());
   assert.equal(created.max_uses_per_phone, 1);
+  let revision = created.updated_at;
   const item = `${base}/coupons/${created.id}`;
-  await auth(http.patch(`${otherBase}/coupons/${created.id}`), coworker).send({ is_active: false }).expect(404);
-  await auth(http.patch(item), manager).send({ discount_value: 101 }).expect(400);
-  await auth(http.patch(item), manager).send({ venue_id: other.venue.id }).expect(400);
-  await auth(http.patch(item), manager).send({ is_active: false, valid_from: '2027-01-01T00:00:00Z' }).expect(200);
-  await auth(http.patch(item), manager).send({ valid_until: '2026-01-01T00:00:00Z' }).expect(400);
-  await auth(http.patch(item), manager).send({ is_active: true, valid_from: null, max_uses_total: null, discount_type: 'flat', discount_value: 150 }).expect(200);
+  await auth(http.patch(`${otherBase}/coupons/${created.id}`), coworker).send({ expected_updated_at: revision, is_active: false }).expect(404);
+  await auth(http.patch(item), manager).send({ expected_updated_at: revision, discount_value: 101 }).expect(400);
+  await auth(http.patch(item), manager).send({ expected_updated_at: revision, venue_id: other.venue.id }).expect(400);
+  revision = (await auth(http.patch(item), manager).send({ expected_updated_at: revision, is_active: false, valid_from: '2027-01-01T00:00:00Z' }).expect(200)).body.data.updated_at;
+  await auth(http.patch(item), manager).send({ expected_updated_at: revision, valid_until: '2026-01-01T00:00:00Z' }).expect(400);
+  await auth(http.patch(item), manager).send({ expected_updated_at: revision, is_active: true, valid_from: null, max_uses_total: null, discount_type: 'flat', discount_value: 150 }).expect(200);
   const duplicates = await Promise.all([auth(http.post(`${base}/coupons`), manager).send(coupon), auth(http.post(`${otherBase}/coupons`), coworker).send(coupon)]);
   assert.ok(duplicates.every(({ status, body }) => status === 409 && body.data.code === 'DUPLICATE_COUPON'));
   for (const invalid of [{ discount_value: 0 }, { discount_value: 2.111 }, { max_uses_per_phone: 0 }, { max_uses_total: 1.5 }, { valid_from: 'bad date' }]) {
@@ -79,18 +80,18 @@ test('pricing administration authenticates every operation and isolates venues a
     name: 'Flash', rule: { type: 'flash_sale', start_time: '11:00', end_time: '12:00', adjustment_type: 'percentage', value: -50 },
   }).expect(201)).body.data;
   assert.equal(flash.rule.start_time, '11:00');
-  await auth(http.patch(`${otherBase}/pricing-rules/${first.id}`), coworker).send({ priority: 50 }).expect(404);
+  await auth(http.patch(`${otherBase}/pricing-rules/${first.id}`), coworker).send({ expected_updated_at: first.updated_at, priority: 50 }).expect(404);
   const quote = async () => (await http.post(`${api}/bookings/price-preview`).send({ venue_id: venue.venue.id,
     court_ids: [court.id], slot_date: dateOffset(venue.today, 1), slot_start_times: ['11:00'],
   }).expect(200)).body.data.price_breakdown.total;
   assert.equal(await quote(), 325); // 500 +10%, +100, −50%
-  await auth(http.patch(`${base}/pricing-rules/${second.id}`), manager).send({ name: 'Court surcharge', priority: 11 }).expect(200);
+  await auth(http.patch(`${base}/pricing-rules/${second.id}`), manager).send({ expected_updated_at: second.updated_at, name: 'Court surcharge', priority: 11 }).expect(200);
   assert.equal(await quote(), 330); // 500 +100, +10%, −50%
-  await auth(http.patch(`${base}/pricing-rules/${flash.id}`), manager).send({ is_active: false }).expect(200);
+  await auth(http.patch(`${base}/pricing-rules/${flash.id}`), manager).send({ expected_updated_at: flash.updated_at, is_active: false }).expect(200);
   assert.equal(await quote(), 660);
   const rules = (await auth(http.get(`${base}/pricing-rules`), manager).expect(200)).body.data;
   assert.deepEqual(rules.map(({ id }) => id), [second.id, first.id, flash.id]);
   assert.equal(rules.at(-1).is_active, false);
-  await auth(http.patch(`${base}/pricing-rules/${flash.id}`), manager).send({ is_active: true }).expect(200);
+  await auth(http.patch(`${base}/pricing-rules/${flash.id}`), manager).send({ expected_updated_at: rules.at(-1).updated_at, is_active: true }).expect(200);
   assert.equal(await quote(), 330);
 });

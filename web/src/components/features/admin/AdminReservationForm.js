@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { createAdminReservation, getAdminSlots, previewWalkIn } from "@/lib/actions/adminOperations";
 import { getOperationalRange, getOperationalSlots } from "@/lib/adminSlotSelection";
@@ -13,10 +13,13 @@ const slotLabel = (slot) => {
 };
 const refreshSlotErrors = new Set(["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST", "INVALID_COURT"]);
 
-export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose }) {
+export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose, pending, run }) {
   const walkIn = kind === "walk_in";
   const headingId = useId();
+  const heading = useRef(null);
+  useEffect(() => { if (!walkIn) heading.current?.focus(); }, [walkIn]);
   const request = useRef(null);
+  const slotRequest = useRef(0);
   const busy = useRef(false);
   const [date, setDate] = useState(today);
   const [availability, setAvailability] = useState(null);
@@ -25,7 +28,6 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   const [end, setEnd] = useState("");
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState(null);
-  const [pending, run] = useTransition();
 
   const courts = availability?.courts || [];
   const slots = getOperationalSlots(courts, selected);
@@ -57,7 +59,9 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     setStart("");
     setEnd("");
     setQuote(null);
+    const revision = ++slotRequest.current;
     const result = await getAdminSlots(venueId, kind, date);
+    if (revision !== slotRequest.current) return false;
     if (!result.ok) {
       setError(result.error);
       return false;
@@ -66,6 +70,20 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     setSelected((previous) => previous.filter((id) => result.data.courts.some((court) => court.court_id === id)));
     return true;
   };
+
+  useEffect(() => {
+    if (!date || date < today) return;
+    const revision = ++slotRequest.current;
+    let active = true;
+    const timer = setTimeout(async () => {
+      if (revision !== slotRequest.current) return;
+      const result = await getAdminSlots(venueId, kind, date).catch(() => ({ ok: false, error: { message: "Could not load slots. Retry." } }));
+      if (!active || revision !== slotRequest.current) return;
+      if (result.ok) setAvailability(result.data);
+      else setError(result.error);
+    }, 100);
+    return () => { active = false; clearTimeout(timer); };
+  }, [venueId, kind, date, today]);
 
   const handleReservationError = async (failure) => {
     if (isCouponError(failure.code)) setQuote(null);
@@ -111,7 +129,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
       if (request.current?.payload !== payload) request.current = { payload, key: crypto.randomUUID() };
       const result = await createAdminReservation(venueId, kind, request.current.key, data);
       if (result.ok) {
-        onSuccess(walkIn ? "Walk-in and cash payment recorded." : "Court slots blocked.");
+        onSuccess(walkIn ? "Walk-in and cash payment recorded." : "Court slots blocked.", result.data);
       } else if (result.error.code === "CASH_QUOTE_CHANGED") {
         const refreshed = await previewWalkIn(venueId, walkInSelection);
         if (refreshed.ok) {
@@ -129,20 +147,22 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
 
   return (
     <Card className="grid gap-4 p-5 sm:p-6">
-      <h2 id={headingId} className="text-lg font-bold">{walkIn ? "Record walk-in" : "Block court slots"}</h2>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="text-lg font-bold">{walkIn ? "Record walk-in" : "Block court slots"}</h2>
       <FormAlert message={error?.message} />
-      <form onSubmit={submit} aria-labelledby={headingId}>
+      <form onSubmit={submit} aria-labelledby={headingId} onChange={event => { event.currentTarget.dataset.adminDirty = "true"; }}>
         <fieldset disabled={pending} className="grid gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <OperationsField label={`Date · ${timezone}`} type="date" value={date} min={today} max={walkIn ? today : undefined} readOnly={walkIn} required
               onChange={(event) => {
-                setDate(event.target.value); setAvailability(null); setStart(""); setEnd(""); setQuote(null);
+                slotRequest.current++;
+                setDate(event.target.value); setError(null); setAvailability(null); setStart(""); setEnd(""); setQuote(null);
               }}
             />
             <Button type="button" variant="secondary" disabled={!date} onClick={() => execute(loadSlots)}>
-              {availability ? "Refresh slots" : "Load slots"}
+              Refresh slots
             </Button>
           </div>
+          {!availability && !error && date && <p role="status">Loading slots…</p>}
           {availability && !courts.length && <p className="text-sm text-muted" role="status">No active courts are available.</p>}
           {courts.length > 0 && (
             <fieldset>
@@ -158,7 +178,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
               </div>
             </fieldset>
           )}
-          {selected.length > 0 && !slots.some((slot) => slot.status === "available" && slot.compatible) && (
+          {availability && selected.length > 0 && !slots.some((slot) => slot.status === "available" && slot.compatible) && (
             <p className="text-sm text-muted" role="status">No shared slots are available for the selected courts.</p>
           )}
           {slots.length > 0 && (
@@ -176,6 +196,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
               </OperationsField>
             </div>
           )}
+          {selection && <p className="text-sm font-medium">{date} · {start}–{end} · {courts.filter(court => selected.includes(court.court_id)).map(court => court.court_name).join(", ")}</p>}
           {walkIn ? (
             <>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -195,7 +216,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
           ) : <OperationsField as="textarea" label="Reason" name="reason" maxLength={500} rows={2} required error={fieldError("reason")} />}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!selection || pending}>
-              {pending ? "Working…" : walkIn && !quote ? "Review cash total" : walkIn ? "Record walk-in and cash" : "Apply block"}
+              {pending ? "Working…" : walkIn && !quote ? "Review cash total" : walkIn ? "Record walk-in and cash" : "Confirm block"}
             </Button>
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           </div>

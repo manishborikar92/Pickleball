@@ -13,7 +13,7 @@ export function OperationsField({ label, error, as = "input", children, ...props
   );
 }
 
-export function OperationsPagination({ path, query, pagination }) {
+export function OperationsPagination({ path, query, pagination, onNavigate }) {
   if (!pagination?.hasNextPage && !pagination?.hasPreviousPage) return null;
   const url = (page) => {
     const params = new URLSearchParams(query);
@@ -21,10 +21,10 @@ export function OperationsPagination({ path, query, pagination }) {
     return `${path}?${params}`;
   };
   return (
-    <nav aria-label="Results pages" className="flex flex-wrap items-center gap-3">
-      {pagination.hasPreviousPage && <Button variant="secondary" href={url(pagination.page - 1)}>Previous</Button>}
+    <nav aria-label="Results pages" className="horizontal-nav items-center gap-3">
+      {pagination.hasPreviousPage && <Button variant="secondary" href={url(pagination.page - 1)} onNavigate={onNavigate}>Previous</Button>}
       <span className="text-sm text-muted">Page {pagination.page} of {Math.max(1, pagination.totalPages)}</span>
-      {pagination.hasNextPage && <Button variant="secondary" href={url(pagination.page + 1)}>Next</Button>}
+      {pagination.hasNextPage && <Button variant="secondary" href={url(pagination.page + 1)} onNavigate={onNavigate}>Next</Button>}
     </nav>
   );
 }

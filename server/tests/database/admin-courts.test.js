@@ -205,10 +205,10 @@ test('admin courts are venue scoped and preserve reservations and court identity
     assert.fail(`Expected a booking row lock wait for ${queryPattern}`);
   };
 
-  for (const mode of ['wallet', 'razorpay']) {
+  for (const mode of ['wallet', 'razorpay', 'schedule', 'exception']) {
     await t.test(`${mode} confirmation started before expiry blocks a concurrent court closure`, async () => {
       const court = await fixture.court(`Payment race ${mode}`);
-      const { payer, bookingId } = await paymentFixture(court, mode === 'wallet' ? 500 : 250);
+      const { payer, bookingId } = await paymentFixture(court, mode === 'razorpay' ? 250 : 500);
       const repository = createBookingsRepository({ prisma });
       let capture;
       if (mode === 'razorpay') {
@@ -225,11 +225,16 @@ test('admin courts are venue scoped and preserve reservations and court identity
       const confirming = createBookingsRepository({ prisma, rewardIssuance: {
         issueForBooking: async () => { entered.resolve(); await release.promise; },
       } });
-      const payment = mode === 'wallet'
+      const payment = mode !== 'razorpay'
         ? confirming.reservePayment({ bookingId, userId: payer.user.id, useWalletCredits: true, clock })
         : confirming.applyRazorpayCapture({ ...capture, bookingId, clock });
       await Promise.race([entered.promise, payment.then(() => assert.fail('Confirmation did not pause before commit'))]);
-      const closure = patch(court.id, change(court, { status: 'offline' })).then((response) => response);
+      const schedule = await prisma.schedule.findFirstOrThrow({ where: { courtId: court.id } });
+      const closure = (mode === 'schedule'
+        ? auth(http.patch(base + '/schedules/' + schedule.id), admin).send({ expected_updated_at: schedule.updatedAt, is_active: false })
+        : mode === 'exception'
+          ? auth(http.post(base + '/exceptions'), admin).send({ exception_date: tomorrow, court_id: court.id, exception_type: 'closed' })
+          : patch(court.id, change(court, { status: 'offline' }))).then(response => response);
       try { await waitForBookingLock('%SELECT b.id FROM bookings b%'); }
       finally { release.resolve(); await Promise.allSettled([payment, closure]); }
       const [confirmed, rejected] = await Promise.all([payment, closure]);
@@ -254,7 +259,7 @@ test('admin courts are venue scoped and preserve reservations and court identity
     const entered = deferred(), release = deferred();
     const courts = createAdminCourtsService({ repository: {
       ...repository,
-      lockPendingCourtBookings: async (...args) => { await repository.lockPendingCourtBookings(...args); entered.resolve(); await release.promise; },
+      lockPendingBookings: async (...args) => { await repository.lockPendingBookings(...args); entered.resolve(); await release.promise; },
     } });
     const closure = courts.updateCourt({ venueId: venue.id, courtId: court.id, input: change(court, { status: 'offline' }),
       principal: { subject: admin.user.id, sessionId: admin.sessionId, authMethod: 'admin_password' } });
