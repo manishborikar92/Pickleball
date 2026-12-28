@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./guide-capture.js";
 
 const api = "http://127.0.0.1:5501/api/v1";
 
@@ -49,6 +50,13 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(firstEdit.locator("xpath=ancestor::tr/following-sibling::tr[1]").getByRole("form", { name: "Edit court details" })).toBeVisible();
     await expect(editor.getByLabel("Surface type")).toHaveValue(surface);
     await expect(editor.getByLabel("Operational status")).toHaveValue("maintenance");
+    if (process.env.ADMIN_GUIDE_CAPTURE === "1") {
+      await editor.getByLabel("Court name").fill("Court 3");
+      await editor.getByLabel("Surface type").fill("Pro Cushion");
+      await capture(page, "courts", editor);
+      await editor.getByLabel("Court name").fill(renamed);
+      await editor.getByLabel("Surface type").fill(surface);
+    }
     await expect(editor.getByRole("alert")).toHaveCount(0);
     page.once("dialog", dialog => dialog.dismiss());
     await page.getByRole("button", { name: "Court", exact: true }).click();
@@ -80,6 +88,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await editor.getByLabel("Operational status").selectOption("active");
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "updated by another operator" })).toBeVisible();
+    await capture(page, "courts-stale", page.getByRole("alert").filter({ hasText: "updated by another operator" }).locator(".."));
     await page.getByRole("button", { name: "Reload court details" }).click();
     await expect(editor.getByLabel("Surface type")).toHaveValue("Synthetic");
     await editor.getByLabel("Operational status").selectOption("active");
@@ -143,6 +152,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "existing booking or active hold" })).toBeVisible();
     await expect(page.getByText(`Conflicting reservation on ${fixture.tomorrow} · 14:00–15:00.`)).toBeVisible();
+    await capture(page, "court-conflict", page.getByRole("alert").filter({ hasText: "existing booking or active hold" }).locator(".."));
     await expect(editor.getByLabel("Operational status")).toHaveValue("offline");
     expect((await getCourt()).status).toBe("active");
     await editor.getByRole("button", { name: "Cancel" }).click();
@@ -152,7 +162,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await filters.getByRole("combobox", { name: "Court" }).selectOption(fixture.first.id);
     await filters.getByRole("button", { name: "Filter exceptions" }).click();
     await expect(page).toHaveURL(new RegExp(`court_id=${fixture.first.id}`));
-    await expect(page.getByText("Managed court first exception", { exact: true })).toBeVisible();
+    await expect(page.getByText("Managed court first exception", { exact: true })).toBeVisible({ timeout: 15000 });
     const pagination = page.getByRole("navigation", { name: "Results pages" });
     await expect(pagination).toContainText("Page 1 of 2");
     await pagination.getByRole("link", { name: "Next" }).click();

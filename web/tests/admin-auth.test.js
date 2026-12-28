@@ -7,6 +7,10 @@ import { creditSchema, phoneUpdateSchema } from "../src/lib/schemas/admin-users.
 
 test("admin redirects accept ordinary admin routes and reject token and auth destinations", () => {
   assert.equal(adminDestination("/admin/users"), "/admin/users");
+  assert.equal(adminDestination("/admin/documentation?topic=walk-in"), "/admin/documentation?topic=walk-in");
+  for (const query of ["topic=../users", "topic=walk-in&topic=courts", "q=phone", "topic=123456"]) {
+    assert.equal(adminDestination("/admin/documentation?" + query), "/admin");
+  }
   for (const path of [...PUBLIC_ADMIN_PATHS, "/admin/change-password", "//outside.example", "/admin/users?token=secret", "/dashboard"]) {
     assert.equal(adminDestination(path), "/admin");
   }

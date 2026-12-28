@@ -5,7 +5,7 @@ export const PUBLIC_ADMIN_PATHS = new Set([
 ]);
 export const ADMIN_CHANGE_PASSWORD_PATH = "/admin/change-password";
 
-const tabs = {
+export const adminTabDefinitions = {
   bookings: [["list", "Booking list", "manage_bookings"], ["walk-in", "Walk-in booking", "walk_in_entry"], ["blocks", "Court blocks", "manage_bookings"]],
   schedule: [["hours", "Weekly hours", "edit_schedule"], ["exceptions", "Date exceptions", "edit_schedule"]],
   pricing: [["rules", "Pricing rules", "edit_pricing"], ["coupons", "Coupons", "edit_pricing"]],
@@ -14,8 +14,13 @@ const tabs = {
   notifications: [["activity", "Activity log", "manage_bookings"], ["delivery", "Delivery settings", "manage_venues"]],
 };
 
+export function peopleAssignments(assignments) {
+  return assignments.filter(({ permissions }) => permissions.some(permission =>
+    ["manage_bookings", "manage_courts"].includes(permission)));
+}
+
 export function adminTabs(page, permissions, requested) {
-  const visible = tabs[page].filter(([, , permission]) => permissions.includes(permission))
+  const visible = adminTabDefinitions[page].filter(([, , permission]) => permissions.includes(permission))
     .map(([id, label]) => ({ id, label }));
   return { tabs: visible, activeTab: visible.find(tab => tab.id === requested)?.id ?? visible[0]?.id };
 }
@@ -44,7 +49,8 @@ export function adminDestination(next) {
   const params = new URLSearchParams(query);
   for (const [key, value] of params) {
     if (params.getAll(key).length > 1) return "/admin";
-    if (key === "tab" && tabs[page]?.some(([id]) => id === value)) continue;
+    if (page === "documentation" && key === "topic" && /^[a-z]+(?:-[a-z]+)*$/.test(value) && value.length <= 40) continue;
+    if (key === "tab" && adminTabDefinitions[page]?.some(([id]) => id === value)) continue;
     if (!filters[page]?.includes(key)) return "/admin";
     if (!value && ["from", "to", "court_id", "status", "type", "booking_type"].includes(key)) continue;
     if (["from", "to"].includes(key) && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value))

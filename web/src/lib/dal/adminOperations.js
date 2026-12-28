@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { VENUE } from "@/config/venue.config";
 import { COOKIE_NAMES } from "@/config/auth.config";
@@ -35,6 +36,14 @@ export function adminVenueRequest(venueId, permission, path, options) {
 }
 
 export const getOperationsVenue = () => getLiveVenue(VENUE.slug);
+
+export const getLaunchAssignment = cache(async (session) => {
+  const venue = await getOperationsVenue().catch(error => {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  });
+  return session.venueRoles.find(entry => entry.venueId === venue?.id);
+});
 
 export async function getAdminPage(page, searchParams) {
   const session = await requireRouteAccess("/admin/" + page);

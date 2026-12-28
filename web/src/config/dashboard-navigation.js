@@ -17,12 +17,12 @@ const adminLinks = [
   ["Venue management", "courts", "Courts"],
   ["Venue management", "pricing", "Pricing"],
   ["Administration", "notifications", "Notifications"],
+  ["Administration", "documentation", "Documentation"],
 ];
 
 export function operationsLinks(assignments, launch) {
   return adminLinks.filter(([, key]) => {
     const allowed = assignment => canAccessAdminPage('/admin/' + key, assignment.permissions);
-    // Only the directory and overview support other assigned venues.
-    return ["users", "overview"].includes(key) ? assignments.some(allowed) : launch && allowed(launch);
+    return ["users", "overview", "documentation"].includes(key) ? assignments.some(allowed) : launch && allowed(launch);
   });
 }

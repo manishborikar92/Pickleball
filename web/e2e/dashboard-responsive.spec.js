@@ -6,6 +6,7 @@ const viewports = [[1440,900], [1920,1080], [1366,768], [1280,720], [1024,768],
 const titles = {
   overview: "Admin Command Center", bookings: "Bookings", schedule: "Schedule",
   pricing: "Pricing", rewards: "Rewards", courts: "Courts", users: "People", notifications: "Notifications",
+  documentation: "Admin documentation",
 };
 async function adminLogin(page, email, secret) {
   await page.goto("/admin/login");

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import {
-  CalendarDays, CalendarRange, Gift, LayoutDashboard, LogOut,
+  BookOpen, CalendarDays, CalendarRange, Gift, LayoutDashboard, LogOut,
   Menu, Settings, Tags, UserRound, Users, Wallet,
   X, Grid2X2, Plus,
 } from "lucide-react";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 const icons = {
   overview: LayoutDashboard, bookings: CalendarDays, schedule: CalendarRange,
   courts: Grid2X2, pricing: Tags, rewards: Gift, users: Users, notifications: Settings,
-  wallet: Wallet, profile: UserRound,
+  wallet: Wallet, profile: UserRound, documentation: BookOpen,
 };
 
 const menuItem = "mb-1 flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-high [&>svg]:shrink-0";

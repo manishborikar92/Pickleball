@@ -40,6 +40,9 @@ const nextConfig = {
   partialPrefetching: false,
   turbopack: { root: webRoot },
   outputFileTracingRoot: webRoot,
+  outputFileTracingIncludes: {
+    "/admin/documentation/images/*": ["./src/lib/admin-documentation/images/*.webp"],
+  },
   experimental: {
     agentUpgrade: false,
     agentFeedback: false,

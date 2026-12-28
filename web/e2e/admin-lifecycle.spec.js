@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./guide-capture.js";
 
 const fixtureApi = "http://127.0.0.1:5501/api/v1/__test";
 const initialPassword = "Browser-Initial-Test-Password!";
@@ -34,6 +35,7 @@ test("manage locked accounts and customer credits and verify a replacement phone
   const { root, lockedEmail, phone, newPhone } = await (await request.get(`${fixtureApi}/management`)).json();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/login?next=/admin/users");
+  await capture(page, "sign-in");
   await page.getByLabel(/^Email/).fill(lockedEmail);
   const password = page.locator('input[name="password"]');
   await password.fill(root.password);
@@ -44,11 +46,13 @@ test("manage locked accounts and customer credits and verify a replacement phone
   await expect(password).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Sign In as Admin" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Account locked due to too many failed attempts" })).toContainText(/Account locked due to too many failed attempts\. Try again at .*IST/);
+  await capture(page, "lockout", page.getByRole("alert").filter({ hasText: "Account locked" }));
   await signIn(page, root.email, root.password);
   await expect(page).toHaveURL(/\/admin\/users$/);
   await page.getByRole("tab", { name: "Administrator accounts" }).click();
   const account = page.locator('article').filter({ hasText: lockedEmail });
   await expect(account).toContainText("locked");
+  await capture(page, "accounts", account, [account.getByText(lockedEmail)]);
   await account.getByRole("button", { name: "Unlock", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(account).toContainText("active");
@@ -56,20 +60,27 @@ test("manage locked accounts and customer credits and verify a replacement phone
   await page.getByLabel("Customer phone").fill(phone);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Browser Customer" })).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
+  await capture(page, "customers", page.locator("#workspace"), [page.getByLabel("Customer phone"), page.getByText(phone, { exact: false })]);
   await page.getByRole("tab", { name: /^wallet$/i }).click({ timeout: 10000 });
   await page.getByText("Issue manual credit", { exact: true }).click();
   await page.getByLabel("Credit amount (INR)").fill("250.25");
   await page.getByLabel("Reason (visible to customer)").fill("Browser service credit");
+  await capture(page, "credits", page.locator("details").filter({ hasText: "Issue manual credit" }));
   await page.getByRole("button", { name: "Issue credit", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText("Browser service credit", { exact: true })).toBeVisible();
+  await capture(page, "credit-posted", page.getByRole("tabpanel", { name: "Wallet" }));
   await page.getByText("Change customer phone", { exact: true }).click();
   await page.getByLabel("New phone number").fill(newPhone);
   await page.getByRole("button", { name: "Send verification code" }).click();
+  await expect(page.getByLabel("Code sent to the new number")).toBeVisible();
+  await capture(page, "phone", page.locator("details").filter({ hasText: "Change customer phone" }), [page.getByLabel("New phone number")]);
   await page.getByLabel("Code sent to the new number").fill("123456");
   await page.getByRole("button", { name: "Verify and update phone" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText(`${newPhone} · Verified`)).toBeVisible();
+  await capture(page, "phone-updated", page.getByText("Customer phone updated.", { exact: true }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("tab", { name: /^bookings$/i }).click({ timeout: 10000 });
   await expect(page.getByRole("table")).toBeVisible();
@@ -102,6 +113,7 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   await page.reload();
   const invitation = page.locator("details").filter({ hasText: "Invite an administrator" });
   await invitation.getByText("Invite an administrator", { exact: true }).click();
+  if (role === "staff") await capture(page, "invitations", invitation);
   await invitation.getByLabel(/^Full name/).fill("Browser Test Admin");
   await invitation.getByLabel(/^Admin email/).fill(browserEmail);
   await invitation.getByRole("combobox", { name: "Role" }).selectOption(role);
@@ -133,6 +145,7 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   expect(response.headers()["referrer-policy"]).toBe("no-referrer");
   expect(response.headers()["cache-control"]).toContain("no-store");
   await expect(admin).toHaveURL(/\/admin\/activate$/);
+  if (role === "staff") await capture(admin, "activation", admin.getByRole("heading", { name: "Set your admin password" }).locator(".."));
   await fillNewPassword(admin, initialPassword);
   await admin.getByRole("button", { name: "Activate account" }).click();
   await expect(admin.getByRole("status")).toContainText("Your account is active");
@@ -144,11 +157,13 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   }
 
   await admin.goto("/admin/forgot-password");
+  if (role === "staff") await capture(admin, "recovery", admin.getByRole("heading", { name: "Recover your admin account" }).locator(".."));
   await admin.getByLabel(/^Admin email/).fill(browserEmail);
   await admin.getByRole("button", { name: "Send reset link" }).click();
   await expect(admin.getByRole("status")).toContainText("If that email belongs");
   const reset = await getLink(request, role, "reset-password");
   await admin.goto(reset);
+  if (role === "staff") await capture(admin, "reset", admin.getByRole("heading", { name: "Reset your admin password" }).locator(".."));
   await fillNewPassword(admin, resetPassword);
   await admin.getByRole("button", { name: "Reset password" }).click();
   await expect(admin.getByRole("status")).toContainText("Your password was reset");
@@ -164,6 +179,10 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   await expect(admin).toHaveURL(/\/admin\/change-password$/);
   await admin.goto("/admin/users");
   await expect(admin).toHaveURL(/\/admin\/change-password$/);
+  await admin.goto("/admin/documentation");
+  await expect(admin).toHaveURL(/\/admin\/change-password$/);
+  expect((await admin.request.get("/admin/documentation/images/sign-in")).status()).toBe(403);
+  if (role === "staff") await capture(admin, "password-change", admin.getByRole("heading", { name: "Change your password to continue" }).locator(".."));
   await admin.getByLabel(/^Current password/).fill(resetPassword);
   await fillNewPassword(admin, changedPassword);
   await admin.getByRole("button", { name: "Change password" }).click();

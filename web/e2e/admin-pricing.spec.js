@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./guide-capture.js";
 import { COOKIE_NAMES } from "../src/config/auth.config.js";
 
 const fixtureApi = "http://127.0.0.1:5501/api/v1/__test/pricing";
@@ -46,6 +47,13 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await editor.getByRole("button", { name: "Save coupon" }).click();
   await expect(editor.getByText("A percentage discount must be 100% or less.")).toBeVisible();
   await editor.getByLabel("Discount value").fill("100");
+  if (process.env.ADMIN_GUIDE_CAPTURE === "1") {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await editor.getByLabel("Discount value").fill("101");
+    await capture(page, "coupon-error", editor);
+    await editor.getByLabel("Discount value").fill("100");
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   await editor.getByRole("button", { name: "Save coupon" }).click();
   await expect(coupons.getByRole("status")).toHaveText("Coupon created.");
   await expect(coupons.getByRole("listitem").filter({ hasText: online })).toContainText("Active");
@@ -54,6 +62,11 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await coupons.getByRole("button", { name: `Activate ${online}` }).click();
   await expect(coupons.getByRole("button", { name: `Deactivate ${online}` })).toBeVisible();
   editor = await couponEditor(cash, "100", "flat");
+  if (process.env.ADMIN_GUIDE_CAPTURE === "1") {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await capture(page, "coupons", editor);
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   await editor.getByRole("button", { name: "Save coupon" }).click();
   const cashCoupon = coupons.getByRole("listitem").filter({ hasText: cash });
   await cashCoupon.getByRole("button", { name: `Edit ${cash}` }).click();
@@ -88,6 +101,7 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   const ruleEditor = rule.getByRole("form", { name: "Edit pricing rule" });
   await expect(ruleEditor).toBeVisible();
   await ruleEditor.getByLabel("Priority", { exact: false }).fill("20");
+  await capture(page, "rules", ruleEditor);
   await rules.getByRole("button", { name: "Save pricing rule" }).click();
   await expect(rules.getByRole("listitem").first()).toContainText(secondRule);
   await expect(ruleTrigger).toBeFocused();

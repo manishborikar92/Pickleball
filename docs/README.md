@@ -81,6 +81,7 @@ We document major technology selections and designs through ADRs.
 | **ADR-015** | Venue pricing and coupon redemption | Approved | 2026-12-17 | [ADR-015 Pricing and Redemption](adrs/ADR-015-venue-pricing-and-coupon-redemption.md) |
 | **ADR-016** | Venue-scoped administrative identity management | Approved | 2026-12-18 | [ADR-016 Admin User Management](adrs/ADR-016-admin-user-management.md) |
 | **ADR-017** | Venue administration and concurrent edits | Approved | 2026-12-27 | [ADR-017 Admin Workflows](adrs/ADR-017-admin-workflows.md) |
+| **ADR-018** | Protected administrator documentation | Approved | 2026-12-28 | [ADR-018 Admin Documentation](adrs/ADR-018-admin-documentation.md) |
 
 ---
 *For quick startup, see the root [README.md](../README.md).*

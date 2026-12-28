@@ -25,6 +25,10 @@ test("overview uses an active authorized venue when the launch venue is unavaila
     await expect(page.getByRole("heading", { name: "Admin Error" })).toBeVisible();
     await page.getByRole("button", { name: "Try Again" }).click();
     await expect(page.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
+    await page.goto("/admin/documentation?topic=overview");
+    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Documentation topics" }).getByText("Weekly hours")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Open panel" })).toHaveAttribute("href", "/admin/overview");
   } finally {
     expect((await request.delete(fixtureUrl)).ok()).toBe(true);
   }

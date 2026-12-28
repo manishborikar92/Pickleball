@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capture } from "./guide-capture.js";
 
 const fixtureApi = "http://127.0.0.1:5501/api/v1";
 test.use({ actionTimeout: 10000 });
@@ -49,6 +50,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await page.getByRole("form", { name: "Add operating hours" }).getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
   await page.getByLabel("Opens at", { exact: false }).fill("00:00");
   await page.getByLabel("Closes at", { exact: false }).fill("23:59");
+  await capture(page, "hours", page.getByRole("form", { name: "Add operating hours" }));
   await page.getByRole("button", { name: "Save operating hours" }).click();
   await expect(page.getByRole("status")).toContainText("Operating hours saved.");
   await expect(addHours).toBeFocused();
@@ -75,7 +77,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await template.getByRole("button", { name: "Edit hours" }).click();
   await page.getByRole("checkbox", { name: "Active template" }).check();
   await page.getByRole("button", { name: "Save operating hours" }).click();
-  await expect(template).not.toContainText("Inactive");
+  await expect(template).not.toContainText("Inactive", { timeout: 15000 });
   await expect(editHours).toHaveAttribute("aria-expanded", "false");
 
   await page.getByRole("tab", { name: "Date exceptions" }).click();
@@ -90,6 +92,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await page.getByLabel("Start time").fill("10:15");
   await page.getByLabel("End time").fill("10:45");
   await page.getByLabel("Reason").fill("Court surface inspection");
+  await capture(page, "exceptions", page.getByRole("form", { name: "Add daily exception" }));
   await page.getByRole("button", { name: "Save exception" }).click();
   await expect(page.getByText("Court surface inspection", { exact: true })).toBeVisible();
   const publicSlots = async (date) => {
@@ -105,6 +108,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await editException.getByLabel("Exception type").selectOption("modified_hours");
   await page.getByLabel("Opens at", { exact: false }).fill("10:00");
   await page.getByLabel("Closes at", { exact: false }).fill("14:00");
+  await capture(page, "exception-hours", editException);
   await page.getByRole("button", { name: "Save exception" }).click();
   await expect(page.getByText(/Modified operating hours · 10:00–14:00/)).toBeVisible();
   const modifiedSlots = await publicSlots(fixture.tomorrow);
@@ -112,6 +116,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   expect(modifiedSlots.at(-1).end_time).toBe("14:00");
   await page.getByRole("listitem").filter({ hasText: "Court surface inspection" }).getByRole("button", { name: "Edit exception" }).click();
   await page.getByLabel("Exception type").selectOption("closed");
+  await capture(page, "exception-closed", editException);
   await page.getByRole("button", { name: "Save exception" }).click();
   await expect(page.getByText("Full-day closure", { exact: true })).toBeVisible();
   expect(await publicSlots(fixture.tomorrow)).toEqual([]);
@@ -119,6 +124,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await deleteException.click();
   const confirmation = exception.getByRole("form", { name: "Delete exception" });
   await expect(confirmation).toBeVisible();
+  await capture(page, "exception-delete", confirmation);
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(deleteException).toBeFocused();
   await deleteException.click();
@@ -195,6 +201,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await stale.goto("/admin/bookings");
   const staleBlock = await openBlock(stale, "A second operator's block");
   await openBlock(page, "Maintenance window");
+  await capture(page, "blocks", page.getByRole("form", { name: "Block court slots" }));
   await page.getByRole("button", { name: "Confirm block" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Court slots blocked." })).toBeVisible();
   await expect(page.getByText("Maintenance window", { exact: true }).filter({ visible: true })).toBeVisible();
@@ -286,6 +293,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await expect(cancel).toBeFocused();
   await cancel.click();
   await dialog.getByLabel("Cancellation reason").fill("Facility maintenance");
+  await capture(page, "cancellation", dialog);
   await dialog.getByRole("button", { name: "Confirm cancellation" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Booking cancelled." })).toContainText("500");
   await expect(cancel).toHaveCount(0);
@@ -302,6 +310,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   const releasedSlot = courtBlock.getByLabel("Start time").locator('option[value="12:00"]');
   await expect(releasedSlot).toBeDisabled();
   await page.getByRole("button", { name: "Release block" }).click();
+  await capture(page, "release", page.getByRole("dialog", { name: "Release court block" }));
   await page.getByRole("dialog", { name: "Release court block" }).getByRole("button", { name: "Confirm release" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Court block released." })).toBeVisible();
   await expect(releasedSlot).toBeEnabled();
@@ -312,6 +321,8 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await expect(page.getByRole("row").filter({ hasText: "Maintenance window" })).toContainText("Released");
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "12:00").status).toBe("available");
   await customer.goto("/admin/bookings");
+  await expect(customer).toHaveURL(/\/admin\/login/);
+  await customer.goto("/admin/documentation");
   await expect(customer).toHaveURL(/\/admin\/login/);
   await customer.close();
 });

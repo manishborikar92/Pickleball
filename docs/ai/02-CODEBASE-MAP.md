@@ -52,10 +52,11 @@ The platform has a private root npm package for development orchestration and in
         │   ├── (booking)/         # Dynamic booking flow (venue selection, checkout, confirmation)
         │   ├── (auth)/            # Customer auth and admin login, activation, recovery, change password
         │   ├── (dashboard)/       # Customer authenticated views (overview, bookings, wallet, rewards)
-        │   └── (admin)/           # Admin dashboards (overview, bookings, schedule, pricing, rewards, courts, users, notifications)
+        │   └── (admin)/           # Admin dashboards (overview, bookings, schedule, pricing, rewards, courts, users, notifications, documentation)
         ├── components/            # Reusable UI React components (features, layout, shared, seo)
         ├── lib/                   # Inner reusable layers (never import from app/):
         │   ├── dal/               #   Data Access Layer — cacheable reads + httpClient + auth boundary (session.js)
+        │   ├── admin-documentation/ #   Role-aware operator guides, local search, screenshot registry and private WebP files
         │   ├── services/          #   Multi-step domain logic (checkout, bookingStatus, reviewStatus)
         │   ├── actions/           #   Server Actions (auth, booking, review, rewards, rewardsAdmin, notificationsAdmin) + shared result contract (result.js)
         │   ├── schemas/           #   Shared Zod validation schemas (client + server)
@@ -91,6 +92,7 @@ The platform has a private root npm package for development orchestration and in
 - **Booking Flow (`web/src/app/(booking)/`)**: Dynamic booking; the checkout transaction runs server-side via `checkoutBookingAction`. The Standard Checkout handler uses `verifyPaymentAction` and opens the booking detail. *Owner: Frontend Engineer*.
 - **Customer Dashboard (`web/src/app/(dashboard)/`)**: Renders overview, bookings, wallet, rewards, and the authenticated `/dashboard/profile` name-update form with Suspense streaming where applicable. My Bookings uses URL-backed `page`, `limit`, and `status` queries through the authenticated bookings DAL and shared `DataTable`. The profile page uses the shared dashboard shell and account-settings form composition. *Owner: Frontend Engineer*.
 - **Admin Panel (`web/src/app/(admin)/`)**: Operator interface for bookings, schedules, pricing, rewards, notifications, courts and people. `lib/admin-navigation.js` defines tab visibility and allowed redirect parameters. `AdminTabs.js` and `AdminConfirmDialog.js` are in `components/features/admin/`. *Owner: Frontend Engineer*.
+- **Admin Documentation (`web/src/app/(admin)/admin/documentation/`)**: The page and `images/[id]/route.js` share `lib/admin-documentation/guide.js`. `components/features/admin/documentation/` contains topic search and the screenshot viewer. `web/tests/admin-documentation.test.js` and `web/e2e/guide-capture.js` support coverage and capture. *Owner: Frontend Engineer*.
 - **Shared Portal (`web/src/components/shared/Portal.js`)**: SSR-safe `createPortal` wrapper that projects overlay content under `document.body`. Any `position: fixed` dialog rendered deep in the tree must go through it — ancestor CSS containment contexts (transform/overflow/contain on layout wrappers) otherwise re-scope fixed positioning and clip the overlay (first hit: the reward scratch overlay). *Owner: Frontend Engineer*.
 
 ---
@@ -122,6 +124,7 @@ This matrix establishes bidirectional mapping between product specifications and
 | **Venues & Courts** | `docs/product/01-PROJECT-OVERVIEW.md` | `Venue`, `Court` | `server/src/modules/venues` | `web/src/components/features/admin` |
 | **Customer Auth** | `docs/product/02-BUSINESS-LOGIC.md` | `User`, `OtpRequest` | `server/src/modules/auth` | `web/src/components/features/auth` |
 | **Admin Auth & Lifecycle** | `docs/product/02-BUSINESS-LOGIC.md` | `AdminCredential`, `AdminLifecycleToken`, `AdminAuthEmail`, `AuthSession` | `server/src/modules/auth` | `web/src/app/(auth)/admin` and dashboard `/admin/users` |
+| **Admin Documentation** | ADR-018 | Existing session and venue roles | `/users/me` and venue lookup | `/admin/documentation`, `lib/admin-documentation`, protected image handler |
 | **Admin Account Management** | `docs/specs/02-API-SPECIFICATION.md`, ADR-016 | `AdminCredential`, `VenueUserRole`, `AdminAuditEvent` | `server/src/modules/auth/admin-accounts.*` | `AdminAccountsManager.js`, `/admin/users` |
 | **Admin Overview** | Product §10.3, API §10, ADR-014 | `Booking`, `BookingSlot`, `Payment`, `Refund`, venue calendar | `admin-overview.repository.js`, `admin-overview.service.js`, `admin-bookings.routes.js` | `/admin/overview`, `lib/dal/admin.js`, `AdminOverview.js`, `AdminTable.js` |
 | **Admin Cancellation & Block Release** | Product §§6.4, 7.2–7.3, API §10, ADR-014, ADR-016 | `Booking`, `BookingSlot`, `WalletTransaction`, `User`, `Notification`, `AdminAuditEvent` | `admin-booking-state.js`, `admin-bookings.routes.js`, `bookings.repository.js`, `users/wallet-credit.js`, `shared/admin-management.js` | `/admin/bookings`, `BookingsManager.js`, `lib/actions/adminOperations.js` |

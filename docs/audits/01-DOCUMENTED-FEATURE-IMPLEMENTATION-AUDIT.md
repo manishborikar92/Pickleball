@@ -20,6 +20,8 @@
 
 Section 3 retains the original gap identifiers for cross-references. Each entry records the remaining work, relevant dependencies and priority.
 
+**Completed administrator documentation**. Administration → Documentation provides 25 searchable topics with control references and 43 authenticated screenshots. The guide follows current venue permissions and includes the access and recovery flows. See [ADR-018](../adrs/ADR-018-admin-documentation.md).
+
 Before public launch, verify live provider delivery and payments (items 1–3), production readiness (item 17) and static testimonials (item 20).
 
 ---

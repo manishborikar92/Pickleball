@@ -8,8 +8,8 @@ test("launch navigation never borrows elevated permissions from another venue", 
   const launch = { permissions: ["walk_in_entry"] };
   const remote = { permissions: ["manage_bookings", "edit_pricing", "manage_venues"] };
   const links = (venue) => operationsLinks([launch, remote], venue).map(([, key]) => key);
-  assert.deepEqual(links(launch), ["overview", "bookings", "users"]);
-  assert.deepEqual(links(null), ["overview", "users"]);
+  assert.deepEqual(links(launch), ["overview", "bookings", "users", "documentation"]);
+  assert.deepEqual(links(null), ["overview", "users", "documentation"]);
 });
 
 test("grouped navigation round trips only supported values", () => {

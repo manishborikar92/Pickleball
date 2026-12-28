@@ -2,7 +2,7 @@
 
 All endpoints are served under `/api/v1`. The backend is the single authority on pricing, availability, and booking state. The frontend never bypasses or replicates this logic.
 
-> **Implementation status:** the live backend currently implements Root, Authentication, Onboarding, User Profile, Booking, Venue/Availability, Payment/Refund, and Review (Section 9) routes. Admin operations (Section 11) and Reward operations (Section 12) in this document remain target product contracts to be implemented on top of the completed schema.
+> **Implementation status:** the backend implements Root, Authentication, Onboarding, User Profile, Booking, Venue/Availability, Payment/Refund, Review (Section 9), Admin operations (Section 10), Reward operations (Section 11) and Notifications (Section 12). The operator guide uses the existing session and venue reads. Its protected screenshot handler belongs to the Next.js application.
 
 ---
 
