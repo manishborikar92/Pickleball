@@ -1,6 +1,8 @@
 # Documented Feature Implementation Audit and End-User Gap Analysis — Pickleball Platform
 
-> **Scope:** This audit tracks outstanding gaps, planned follow-up, and pending external setup across the Pickleball platform. Each entry links to its source documentation.
+> **Scope and Consolidation Notice**
+>
+> This audit consolidates the outstanding product gaps, approved admin dashboard changes, planned follow-up, and pending external setup for the Pickleball platform. Section 3 records implementation findings against the relevant specifications and source files. Sections 5 and 6 record the verification performed and the work required before finalization.
 
 ---
 
@@ -8,27 +10,50 @@
 
 | Classification | Count | Scope Notes |
 |---|---:|---|
-| **Deferred feature work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
-| **Other deferred work, planned follow-up and external setup** | **17** | Items 1–17 in Section 4 |
-| **Total outstanding items** | **25** | Each row in Section 4 counts once |
+| **Approved Admin Dashboard Work (Active Scope)** | **6** | Gaps 1.4, 3.4–3.5, 4.4, 5.4 and 10.1, tracked in items 26–31 in Section 4 |
+| **Deferred Feature Work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
+| **Explicitly Deferred / Planned / External Ops** | **17** | Items 1–17 in Section 4 |
+| **Total Outstanding Items** | **31** | Each row in Section 4 counts once |
 
 ---
 
-## 2. Scope and Tracking
+## 2. Prior Audit Consolidation and Status Corrections
 
-**Completed admin workflows**. Court blocks have a dedicated creation and release tab. Overview links use matching booking groups. Schedule and pricing editors check revisions. Rewards supports configuration windows. Notifications shows the transport mode and filters dispatch activity by type and status. See [ADR-017](../adrs/ADR-017-admin-workflows.md).
+### 2.1 Scope and Tracking
 
-Section 3 retains the original gap identifiers for cross-references. Each entry records the remaining work, relevant dependencies and priority.
+Section 3 retains the original gap identifiers for cross-references. The six approved admin dashboard items are pending implementation. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
 
-**Completed administrator documentation**. Administration → Documentation provides 25 searchable topics with control references and 43 authenticated screenshots. The guide follows current venue permissions and includes the access and recovery flows. See [ADR-018](../adrs/ADR-018-admin-documentation.md).
+* **Implemented admin workflows** — Overview links use matching booking groups. Schedule and pricing editors check revisions. Rewards supports configuration windows. Notifications shows the transport mode and filters dispatch activity by type and status. See [`ADR-017`](../adrs/ADR-017-admin-workflows.md).
+* **Completed administrator documentation** — Administration → Documentation provides 25 searchable topics with control references and 43 authenticated screenshots. The guide follows current venue permissions and includes the access and recovery flows. See [`ADR-018`](../adrs/ADR-018-admin-documentation.md).
 
 Before public launch, verify live provider delivery and payments (items 1–3), production readiness (item 17) and static testimonials (item 20).
+
+### 2.2 Corrections Made to Prior Audit Assessments
+
+* **Customer directory scope** — Exact phone lookup and the administrator account directory are implemented. A venue-scoped customer directory is new work (Gap 1.4).
+* **Court management and block status** — Court editing and block creation and release are implemented. The approved scope reduces court statuses to Active and Offline (Gap 3.5) and withdraws Court Blocks from product scope (Gap 4.4).
+* **Availability status contract** — The public API specification lists booking-ledger blocks as the source of `blocked`. The calendar also returns `blocked` for timed schedule exceptions (Gap 3.4).
+* **Pricing status and subtotal meaning** — Coupon and pricing rule management are implemented. Base-rate management is missing. Booking writes store the adjusted subtotal before coupons and tax in `bookings.base_amount`. The database specification describes the sum before modifiers (Gap 5.4).
 
 ---
 
 ## 3. Feature Implementation Register
 
-Eight feature gaps remain open. Item 19 covers the remaining checkout presentation work in Gap 6.3.
+The approved current scope covers Gaps 1.4, 3.4–3.5, 4.4, 5.4 and 10.1. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
+
+### 3.1 Admin Authentication and User Management
+
+#### Gap 1.4: Venue-Scoped Customer Directory (`/admin/users`) — Missing
+
+* **Source documentation references** — [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#103-basic-admin-reporting-launch) (§10.3), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#user-management) (§10 *User Management*), and [`ADR-016`](../adrs/ADR-016-admin-user-management.md).
+* **Documented requirement** — Managers and Super Admins can browse eligible customers at the selected venue. Staff retain exact mobile number lookup.
+* **Current implementation status** — **Missing** (customer directory). Exact phone lookup and the administrator account directory are complete.
+* **Existing implementation** — The customer lookup API requires a normalized Indian mobile number and returns at most one match. The customer must have a phone and a non-block booking relationship with the selected venue. The lookup excludes deleted accounts and customers without a venue booking relationship. Booking, reward, and wallet histories have their own permission checks and support pagination. Operators with `manage_courts` can use the separate administrator account directory with role and status filters. See [`admin-users.routes.js`](../../server/src/modules/users/admin-users.routes.js), [`admin-users.service.js`](../../server/src/modules/users/admin-users.service.js), and [`admin-accounts.service.js`](../../server/src/modules/auth/admin-accounts.service.js).
+* **Remaining gap** — Add server-side pagination, name search, exact phone lookup, and filters for phone verification and last venue booking. Show the customer’s name, masked phone, verification state, and last venue booking, with access to the existing details. Apply the current venue authorization and customer relationship rules. Preserve cross-venue checks for wallet and phone operations, keep personal search terms out of browser URLs, and verify ingress redaction. See [`02-SETUP-GUIDE.md`](../operations/02-SETUP-GUIDE.md#admin-lifecycle-email).
+* **Dependencies / relevant areas** — `server/src/modules/users/`, [`CustomerManager.js`](../../web/src/components/features/admin/CustomerManager.js) and [`UsersManager.js`](../../web/src/components/features/admin/UsersManager.js).
+* **Priority / severity** — **Unassigned**.
+
+---
 
 ### 3.3 Venue, Courts, and Scheduling
 
@@ -40,6 +65,54 @@ Eight feature gaps remain open. Item 19 covers the remaining checkout presentati
 * **Remaining gap:** Add `PATCH /venues/:id` and a venue configuration form. Invalidate the `venue:<slug>` cache tag after edits. Decide whether to store tax rates per venue.
 * **Dependencies / relevant areas:** `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma).
 * **Priority / severity:** **Medium** — Operators need database edits for venue fields and an environment change for tax configuration.
+
+#### Gap 3.4: Schedule Exception Status and Effective Hours in Booking UI — Partially Implemented
+
+* **Source documentation references** — [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#3-scheduling-system) (§3), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#6-scheduling--availability-endpoints) (§6), and [`ADR-014`](../adrs/ADR-014-admin-calendar-consistency.md).
+* **Documented requirement** — Communicate the effect of exceptions from `/admin/schedule?tab=exceptions` on `/venues/besa-nagpur/book` within the existing admin and customer UI structure and design.
+* **Current implementation status** — **Partially implemented**. The calendar enforces exceptions. The booking UI lacks specific closure and modified-hours explanations, and the admin editor accepts modified hours too short for one slot.
+* **Existing implementation** — Court-specific and venue-wide closures return empty slot arrays, leaving headings with no buttons or explanation. The generic empty message only appears when the entire court list is empty. Modified hours omit slots outside the effective window. Timed schedule exceptions and booking-ledger blocks both return `blocked`, which the grid labels **Closed**. Weekly operating hours already require enough time for one full slot. See [`admin-calendar.service.js`](../../server/src/modules/venues/admin-calendar.service.js), [`venue-calendar.js`](../../server/src/modules/venues/venue-calendar.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
+* **Remaining gap** — Pass effective hours and public-safe reasons to the existing booking layout. Show **Venue closed on this date** for a venue closure and keep the date picker usable. Show **Closed** in an affected court’s section and keep other eligible courts bookable. Show **Modified hours** with the effective opening and closing times. Show **Blocked** on disabled slots affected by a timed schedule exception and **Unavailable** with a short explanation when no usable schedule or full slot exists. Keep internal exception notes private. Validate that modified hours fit a full slot and identify affected courts when a venue-wide exception spans different slot durations. Preserve the grid, selection rules, closure precedence, and checks against committed bookings and live holds. Update the availability API documentation to reflect the approved behavior and removal of booking-ledger blocks (Gap 4.4).
+* **Dependencies / relevant areas** — `server/src/modules/venues/`, [`ScheduleManager.js`](../../web/src/components/features/admin/ScheduleManager.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
+* **Priority / severity** — **Unassigned**.
+
+#### Gap 3.5: Admin Court Status Simplification (Active and Offline) — Approved Scope Change
+
+* **Source documentation references** — [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#court-management) (§10 *Court Management*) and [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#courts) (Domain A `courts`).
+* **Documented requirement** — Use exactly two court statuses in `/admin/courts` and its API, **Active** (`active`) and **Offline** (`offline`). The approved scope excludes a replacement reason field and additional statuses.
+* **Current implementation status** — **Implemented** (three-status model). Two-status simplification is pending.
+* **Existing implementation** — Maintenance and Offline both prevent new reservations until reactivation and use the same conflict checks for ongoing or future sessions and live holds. Maintenance provides a distinction in labels, inventory counts, API values and audit history. There is no separate maintenance reservation workflow or automatic reopening. See [`admin-courts.service.js`](../../server/src/modules/venues/admin-courts.service.js) and [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js).
+* **Remaining gap** — Remove Maintenance from the editor, counts, enum and related references. Use Offline for an operational shutdown until reactivation and Date Exceptions for date-specific interruptions. Preserve the current protections for customer commitments.
+* **Dependencies / relevant areas** — `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma) and [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js).
+* **Priority / severity** — **Unassigned**.
+
+---
+
+### 3.4 Admin Bookings and Overview Analytics
+
+#### Gap 4.4: Administrative Court Blocks (`admin_block`) — Approved Removal
+
+* **Source documentation references** — [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#64-manual-admin-block) (§6.4), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#booking-management) (§10 *Booking Management*), and [`ADR-017`](../adrs/ADR-017-admin-workflows.md).
+* **Scope decision** — Remove Court Blocks from product scope for all roles. Use Date Exceptions for planned interruptions under existing schedule permissions and capacity semantics.
+* **Current implementation status** — **Implemented, pending removal**. Court block creation and release are available at `/admin/bookings?tab=blocks`.
+* **Existing implementation** — A block reserves a contiguous range of existing slots on selected courts and records a zero-value booking-ledger entry with actor, reason and release history. Staff are seeded with `manage_bookings` and can create and release blocks. Chromium verified Staff block creation. Staff lack `edit_schedule`, which Date Exceptions require. Date Exceptions change the calendar for one court or all courts and support full closures, modified hours and timed blocks. Booking-ledger blocks remain in the utilization denominator. Timed schedule blocks and closures reduce that capacity. See [`seed.mjs`](../../server/prisma/seed.mjs), [`admin-bookings.routes.js`](../../server/src/modules/bookings/admin-bookings.routes.js), [`admin-calendar.routes.js`](../../server/src/modules/venues/admin-calendar.routes.js) and [utilization rules](../product/02-BUSINESS-LOGIC.md#1032-operational-metrics).
+* **Remaining gap** — Remove the Court blocks tab, creation and release actions and endpoints, block-only booking type and status, filters and groups, overview and court links, block-only fixtures and tests, and product, API and guide references. Remove block-only reservation, availability and reporting logic. Maintain ordinary booking and walk-in behavior and protections for live holds. Remove every block entry point, including history and API access. Staff lose block creation and release.
+* **Dependencies / relevant areas** — `server/src/modules/bookings/`, `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma) and [`BookingsManager.js`](../../web/src/components/features/admin/BookingsManager.js).
+* **Priority / severity** — **Unassigned**.
+
+---
+
+### 3.5 Promotions, Coupons, and Dynamic Pricing
+
+#### Gap 5.4: Admin Base Court Rates and Effective Price Preview (`/admin/pricing`) — Partially Implemented
+
+* **Source documentation references** — [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#4-pricing-engine-waterfall-logic) (§4), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#pricing-management) (§10 *Pricing Management*), [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md), and [`ADR-015`](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
+* **Documented requirement** — Operators with `edit_pricing` can view and edit each court’s base rate in **₹ per slot**, with revision checks and an audit entry. The dashboard shows **Base rates**, **Price adjustments** and **Coupons** in that order, and previews the effective price for a selected court, date and start time.
+* **Current implementation status** — **Partially implemented**. Pricing rules and coupon management are available. The dashboard and API lack base-rate management, and the dashboard lacks an effective-price preview.
+* **Existing implementation** — The seed sets one `base_prices` row per court. In the scratch venue, Court 1 cost ₹500 per slot and Court 2 cost ₹550, with zero `pricing_rules` entries. Rates are independent of the Pricing Rules list, and rerunning the seed validates configured data without changing those rates. The engine applies matching flat and percentage rules in priority order to the running price for each slot. Rule criteria can include court, weekday, venue-local start time and court environment. The engine sums adjusted prices, applies the coupon and calculates tax. Online checkout and cash walk-ins share the calculation. Changes affect new quotes. Existing holds keep the stored amounts and coupon eligibility is checked again at confirmation. A missing base rate on one active court fails the full venue availability response for that date. **Flash sale** is a recurring negative adjustment within matching time windows and has no calendar expiry. See [`seed-courts.mjs`](../../server/prisma/seed-courts.mjs), [`seed.mjs`](../../server/prisma/seed.mjs), [`booking-pricing.service.js`](../../server/src/modules/bookings/booking-pricing.service.js) and [`pricing-rules.js`](../../server/src/modules/venues/pricing-rules.js).
+* **Remaining gap** — Add the base-rate editor and API with the existing authorization, revision and audit conventions. Retain per-slot pricing, which does not prorate when slot duration changes. Add effective-price preview, surface missing or invalid rates to operators, and prevent the affected court from becoming bookable with an invalid rate. Rename **Flash sale** to **Timed discount** and make recurrence explicit. Date-bound promotions require a separate decision on purchase dates and booked session dates. Correct the specification for `bookings.base_amount` to describe the adjusted subtotal before coupon and tax. See [`bookings.service.js`](../../server/src/modules/bookings/bookings.service.js).
+* **Dependencies / relevant areas** — `server/src/modules/venues/`, `server/src/modules/bookings/`, [`schema.prisma`](../../server/prisma/schema.prisma) and [`PricingManager.js`](../../web/src/components/features/admin/PricingManager.js).
+* **Priority / severity** — **Unassigned**.
 
 ---
 
@@ -122,9 +195,23 @@ Eight feature gaps remain open. Item 19 covers the remaining checkout presentati
 
 ---
 
+### 3.10 Shared UI Feedback
+
+#### Gap 10.1: Accessible Toast Feedback for Admin and Customer Workflows — Missing
+
+* **Source documentation references** — [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md), [`ADR-WEB-current-web-architecture.md`](../adrs/ADR-WEB-current-web-architecture.md) and [`ADR-011`](../adrs/ADR-011-notifications-module.md) for the separate outbound notification workflow.
+* **Documented requirement** — Provide one accessible toast host for short action confirmations, starting with admin workflows. Keep validation, recovery actions, revision conflicts, OTP prompts, payment outcomes and page-level errors visible in context.
+* **Current implementation status** — **Missing** (shared toast host). The shared `FormAlert` already provides inline accessibility roles for errors and status messages.
+* **Existing implementation** — Admin feedback is handled within bookings and walk-ins, schedule and court edits, pricing and coupons, invitations and account management, customer credits and phone changes, rewards, and notification settings. Block feedback retires with Gap 4.4. Customer feedback is handled within sign-in and onboarding, profile, booking and checkout, reviews, and rewards. The Notifications dashboard manages outbound dispatch. See [`Form.js`](../../web/src/components/shared/Form.js) and [root layout](../../web/src/app/layout.js).
+* **Remaining gap** — Add the shared host and use it for suitable admin confirmations, especially when an editor closes or a list refreshes. Verify announcements, dismissal, focus behavior and duplicate messages before adopting the same pattern for suitable customer-facing confirmations.
+* **Dependencies / relevant areas** — `web/src/components/shared/`, `web/src/components/features/` and [root layout](../../web/src/app/layout.js).
+* **Priority / severity** — **Unassigned**.
+
+---
+
 ## 4. Outstanding Work, Planned Follow-Up, and External Setup
 
-These **25** items cover deferred work, planned follow-up and pending external setup. Items 18–25 reference the detailed gaps in Section 3.
+These **31** items cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Items 26–31 reference the approved admin dashboard gaps in their respective product areas.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Outstanding Work |
 |---|---|---|---|---|---|
@@ -153,3 +240,43 @@ These **25** items cover deferred work, planned follow-up and pending external s
 | 23 | **Media** | R2 integration and dynamic court image uploads | Deferred (Gap 9.1) | [Product overview](../product/01-PROJECT-OVERVIEW.md) §2, [database schema](../specs/01-DATABASE-SCHEMA.md) `courts` | Configure R2 and add court image replacement. Review photo uploads are tracked in item 10. |
 | 24 | **Booking UI** | Customer choice to apply wallet credits at checkout | Deferred (Gap 6.1) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §§2.2–2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 7.2 | Allow customers to opt out of applying wallet credits. |
 | 25 | **Booking UI** | Independent booking-time confirmation and waiver-policy acknowledgement controls | Deferred (Gap 6.2) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 6.3 | Require separate booking-time and policy acknowledgements with the full session time in the confirmation text. |
+| 26 | **UI Feedback** | Shared accessible toasts | Approved Follow-Up (Gap 10.1) | [Gap 10.1](#gap-101-accessible-toast-feedback-for-admin-and-customer-workflows--missing) | Start with admin confirmations and retain contextual feedback for validation and recovery. |
+| 27 | **Customer Management** | Venue-scoped customer directory | Approved Follow-Up (Gap 1.4) | [Gap 1.4](#gap-14-venue-scoped-customer-directory-adminusers--missing) | Add search, filters, and pagination for Managers and Super Admins. Retain Staff phone lookup. |
+| 28 | **Schedule / Booking UI** | Availability explanations and modified-hours validation | Approved Follow-Up (Gap 3.4) | [Gap 3.4](#gap-34-schedule-exception-status-and-effective-hours-in-booking-ui--partially-implemented) | Explain closures and effective hours in the existing layout, and validate that the modified window fits a full slot. |
+| 29 | **Courts** | Active and Offline statuses | Approved Scope Change (Gap 3.5) | [Gap 3.5](#gap-35-admin-court-status-simplification-active-and-offline--approved-scope-change) | Remove Maintenance and retain the existing reservation conflict checks. |
+| 30 | **Bookings** | Remove Court Blocks | Approved Removal (Gap 4.4) | [Gap 4.4](#gap-44-administrative-court-blocks-admin_block--approved-removal) | Remove booking-ledger blocks and their UI, API, model, reporting, and documentation references. Retain Date Exceptions. |
+| 31 | **Pricing** | Base-rate management and clear adjustments | Approved Follow-Up (Gap 5.4) | [Gap 5.4](#gap-54-admin-base-court-rates-and-effective-price-preview-adminpricing--partially-implemented) | Add per-slot base-rate editing and price preview, clarify timed discounts, surface missing prices, and correct pricing documentation. |
+
+---
+
+## 5. Verification Performed in This Audit
+
+* **Documentation coverage** — Reviewed the product requirements, API and database specifications, ADRs, operating and integration documentation, and the existing feature audit.
+* **Source code cross-verification** — Traced the Next.js screens and Server Actions through venue-scoped Express APIs, Prisma models, seed data and PostgreSQL constraints. Verified that the effective calendar drives public availability and reservation validation. Venue locks and overlap constraints protect reservations, and configuration writes use revision checks and venue authorization. See [`ADR-014`](../adrs/ADR-014-admin-calendar-consistency.md) and [`ADR-017`](../adrs/ADR-017-admin-workflows.md).
+* **Commands executed (pre-change baseline)**
+  * `npm --prefix server run test:pure` — **275 passed** across backend unit and integration tests.
+  * `npm --prefix server run test:database` — **55 passed** against the verified restricted PostgreSQL scratch schema.
+  * `npm run test:web` — **131 passed**, for **461 passing automated checks** across the three suites.
+  * `npm run lint` — **Passed** for both packages.
+* **Admin dashboard Chromium verification (2026-12-28)** — **10 targeted workflows passed** across the initial run and a clean rerun of the operations workflow. Coverage included the role matrix, customer lookup, admin account management, court editing, exceptions, walk-ins, block creation and release, pricing and coupons, overview, notification settings and responsive dashboard checks. Tests used the existing local frontend build and isolated synthetic data. Live provider delivery and production data were outside the verification scope. See [database operations](../operations/03-DATABASE-OPERATIONS.md) and [browser test setup](../../web/README.md).
+* **Supplemental browser and pricing verification** — Reproduced empty court sections for court-specific and venue-wide closures, verified the modified-hours grid, and reproduced the accepted 15-minute override with zero 30-minute slots. Verified the two scratch base rates and zero pricing rules, per-slot pricing without duration proration, and the failure of venue availability for a date when one active court lacks a base rate.
+* **Verification limitation** — An initial supplemental assertion expected 60-minute slots after the fixture switched to 30 minutes. The check was corrected and the venue-wide case was verified separately. An interrupted retry left one synthetic closure and logged one schedule-list HTTP 500. The test closure was removed, a direct repository read succeeded, and the original operations workflow passed on a clean rerun. The cause of the one-off 500 remains unverified.
+
+---
+
+## 6. Mandatory Post-Implementation Finalization Phases
+
+> **Mandatory Execution Sequencing**
+>
+> These phases apply to approved implementation work in Section 3. Capture baseline screenshots before implementation and run routine regression tests as each change is made. Finalize the approved changes using the two phases below. Deferred items remain in Section 4.
+
+### 6.1 Phase 1: Codebase Cleanup and Database Verification
+
+* **Codebase cleanup** — Remove the retired Court Block workflow and Maintenance status across their dependent code, tests, seed data, schema and documentation. Use the approved development scope directly. Backward compatibility, legacy support, unnecessary fallbacks and migrations that preserve retired behavior are out of scope.
+* **Database verification** — Validate the resulting schema, seed and relevant constraints using synthetic records in the approved restricted scratch schema. See [`03-DATABASE-OPERATIONS.md`](../operations/03-DATABASE-OPERATIONS.md).
+
+### 6.2 Phase 2: Comprehensive End-to-End Testing
+
+* **Functional verification** — Verify the revised workflows across frontend, API, backend and database, including venue permissions, validation and recovery, representative responsive layouts and protected booking commitments. Record the test results and any remaining limitations separately from the pre-change baseline in Section 5.
+* **Required before-and-after screenshots** — Pair each baseline screenshot with a matching post-change screenshot. Use comparable synthetic data, dates, roles, viewport sizes and interaction states. Record the route, role, viewport and scenario. Include representative desktop and mobile layouts for affected responsive screens, mask personal data, and attach the pairs to the implementation review alongside the functional test results.
+* **Screenshot coverage** — Capture toast confirmations and inline validation, the customer directory and Staff lookup, venue and court closures, modified hours and a timed exception, the two-status court editor, removal of Court Block entry points, and base rates, adjustments and effective-price preview. Verify that the schedule and booking screens preserve the existing structure and design.
