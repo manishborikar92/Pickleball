@@ -6,7 +6,7 @@
   },
   "item": [
     {
-      "name": "Get a venue notification toggle settings",
+      "name": "Get venue notification settings",
       "request": {
         "method": "GET",
         "header": [],
@@ -43,7 +43,7 @@
       }
     },
     {
-      "name": "Update a venue notification toggle settings",
+      "name": "Update venue notification settings",
       "request": {
         "method": "PATCH",
         "header": [

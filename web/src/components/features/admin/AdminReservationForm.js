@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { createAdminReservation, getAdminSlots, previewWalkIn } from "@/lib/actions/adminOperations";
 import { getOperationalRange, getOperationalSlots } from "@/lib/adminSlotSelection";
@@ -13,7 +13,7 @@ const slotLabel = (slot) => {
 };
 const refreshSlotErrors = new Set(["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST", "INVALID_COURT"]);
 
-export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose, pending, run }) {
+export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose, pending, run, availabilityRevision }) {
   const walkIn = kind === "walk_in";
   const headingId = useId();
   const heading = useRef(null);
@@ -22,7 +22,8 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   const slotRequest = useRef(0);
   const busy = useRef(false);
   const [date, setDate] = useState(today);
-  const [availability, setAvailability] = useState(null);
+  const [loaded, setLoaded] = useState(null);
+  const availability = loaded?.revision === availabilityRevision ? loaded.data : null;
   const [selected, setSelected] = useState([]);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -54,8 +55,13 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     });
   };
 
+  const applyAvailability = useCallback((data) => {
+    setLoaded({ data, revision: availabilityRevision });
+    setSelected(previous => previous.filter(id => data.courts.some(court => court.court_id === id)));
+  }, [availabilityRevision]);
+
   const loadSlots = async () => {
-    setAvailability(null);
+    setLoaded(null);
     setStart("");
     setEnd("");
     setQuote(null);
@@ -66,8 +72,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
       setError(result.error);
       return false;
     }
-    setAvailability(result.data);
-    setSelected((previous) => previous.filter((id) => result.data.courts.some((court) => court.court_id === id)));
+    applyAvailability(result.data);
     return true;
   };
 
@@ -79,11 +84,19 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
       if (revision !== slotRequest.current) return;
       const result = await getAdminSlots(venueId, kind, date).catch(() => ({ ok: false, error: { message: "Could not load slots. Retry." } }));
       if (!active || revision !== slotRequest.current) return;
-      if (result.ok) setAvailability(result.data);
-      else setError(result.error);
+      if (result.ok) {
+        applyAvailability(result.data);
+        setStart("");
+        setEnd("");
+        setQuote(null);
+        setError(null);
+      } else {
+        setLoaded(null);
+        setError(result.error);
+      }
     }, 100);
     return () => { active = false; clearTimeout(timer); };
-  }, [venueId, kind, date, today]);
+  }, [venueId, kind, date, today, applyAvailability]);
 
   const handleReservationError = async (failure) => {
     if (isCouponError(failure.code)) setQuote(null);
@@ -155,14 +168,15 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
             <OperationsField label={`Date · ${timezone}`} type="date" value={date} min={today} max={walkIn ? today : undefined} readOnly={walkIn} required
               onChange={(event) => {
                 slotRequest.current++;
-                setDate(event.target.value); setError(null); setAvailability(null); setStart(""); setEnd(""); setQuote(null);
+                setDate(event.target.value); setError(null); setLoaded(null); setStart(""); setEnd(""); setQuote(null);
               }}
             />
-            <Button type="button" variant="secondary" disabled={!date} onClick={() => execute(loadSlots)}>
+            <Button type="button" variant="secondary" disabled={!date || date < today} onClick={() => execute(loadSlots)}>
               Refresh slots
             </Button>
           </div>
-          {!availability && !error && date && <p role="status">Loading slots…</p>}
+          {!availability && !error && date && date >= today && <p role="status">Loading slots…</p>}
+          {date && date < today && <p role="alert" className="text-danger">Choose today or a later date.</p>}
           {availability && !courts.length && <p className="text-sm text-muted" role="status">No active courts are available.</p>}
           {courts.length > 0 && (
             <fieldset>

@@ -53,8 +53,9 @@ const ruleFields = {
   }),
 };
 
-const nonEmptyPatch = (value) => Object.keys(value).length > 0;
+const revision = z.iso.datetime({ precision: 3 });
+const nonEmptyPatch = (value) => Object.keys(value).some(key => key !== "expected_updated_at" && value[key] !== undefined);
 export const adminCouponCreateSchema = z.strictObject(couponFields).superRefine(validateCoupon);
-export const adminCouponPatchSchema = z.strictObject(couponFields).partial().extend({ expected_updated_at: z.iso.datetime({ precision: 3 }).optional() }).refine(nonEmptyPatch).superRefine(validateCoupon);
+export const adminCouponPatchSchema = z.strictObject(couponFields).partial().extend({ expected_updated_at: revision }).refine(nonEmptyPatch).superRefine(validateCoupon);
 export const adminRuleCreateSchema = z.strictObject(ruleFields);
-export const adminRulePatchSchema = adminRuleCreateSchema.partial().extend({ expected_updated_at: z.iso.datetime({ precision: 3 }).optional() }).refine(nonEmptyPatch);
+export const adminRulePatchSchema = adminRuleCreateSchema.partial().extend({ expected_updated_at: revision }).refine(nonEmptyPatch);

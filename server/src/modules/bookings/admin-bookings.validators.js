@@ -14,9 +14,15 @@ export const adminBookingListQuery = calendarListQuery.keys({
   const { group, booking_type: type, status } = query;
   if (group?.endsWith('_blocks') && (status || type)) return helpers.error('any.invalid');
   if (group && type === 'admin_block') return helpers.error('any.invalid');
+  const statuses = {
+    admin_block: ['admin_block', 'cancelled'],
+    walk_in: ['walk_in', 'completed', 'cancelled'],
+    online: ['pending_payment', 'confirmed', 'completed', 'expired', 'cancelled'],
+  };
+  if (type && status && !statuses[type].includes(status)) return helpers.error('any.invalid');
   if (group === 'live_holds' && (status || type === 'walk_in')) return helpers.error('any.invalid');
   if (group === 'booked_sessions' && status && !['confirmed', 'completed', 'walk_in'].includes(status)) return helpers.error('any.invalid');
-  if ((type && type !== 'admin_block' && status === 'admin_block') || (group && status === 'admin_block')) return helpers.error('any.invalid');
+  if (group && status === 'admin_block') return helpers.error('any.invalid');
   return query;
 });
 export const adminAvailabilityQuery = strict({

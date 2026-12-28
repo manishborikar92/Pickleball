@@ -202,7 +202,7 @@ export const adminOperationsPaths = {
   [`${root}/coupons/{id}`]: {
     patch: operation({ summary: 'Edit or change activation of a venue coupon', permission: editPricing, parameters: [item('couponId')], properties: { ...coupon, expected_updated_at: revision('coupon') },
       required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{couponUpdatedAt}}', is_active: false },
-      statuses: { 200: 'Updated coupon', 409: 'DUPLICATE_COUPON' } }),
+      statuses: { 200: 'Updated coupon', 409: 'DUPLICATE_COUPON or STALE_ADMIN_EDIT' } }),
   },
   [`${root}/pricing-rules`]: {
     get: operation({ summary: 'List venue pricing rules', permission: editPricing, parameters: pagination.slice(0, 2), statuses: { 200: 'Paginated active and inactive rules in descending priority order' } }),
@@ -212,7 +212,7 @@ export const adminOperationsPaths = {
   [`${root}/pricing-rules/{id}`]: {
     patch: operation({ summary: 'Edit, reorder, or change activation of a pricing rule', permission: editPricing, parameters: [item('pricingRuleId')], properties: { ...pricingRule, expected_updated_at: revision('pricingRule') },
       required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{pricingRuleUpdatedAt}}', priority: 10 },
-      statuses: { 200: 'Updated rule' }, detail: 'Higher priorities run first. A supplied rule replaces its JSON definition as a whole.' }),
+      statuses: { 200: 'Updated rule', 409: 'STALE_ADMIN_EDIT' }, detail: 'Higher priorities run first. A supplied rule replaces its JSON definition as a whole.' }),
   },
   [`${root}/schedules`]: {
     get: operation({ summary: 'List operating hours', permission: 'edit_schedule', statuses: { 200: 'Venue calendar metadata and templates' } }),
@@ -223,7 +223,7 @@ export const adminOperationsPaths = {
   },
   [`${root}/schedules/{id}`]: {
     patch: operation({ summary: 'Update operating hours', permission: 'edit_schedule', parameters: [item('scheduleId')], properties: { ...schedule, expected_updated_at: revision('schedule') },
-      required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{scheduleUpdatedAt}}', close_time: '21:00' }, statuses: { 200: 'Updated template' } }),
+      required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{scheduleUpdatedAt}}', close_time: '21:00' }, statuses: { 200: 'Updated template', 409: 'STALE_ADMIN_EDIT or SCHEDULE_OVERLAP or CALENDAR_BOOKING_CONFLICT' } }),
   },
   [`${root}/exceptions`]: {
     get: operation({ summary: 'List daily exceptions', permission: 'edit_schedule', parameters: exceptionListParameters, statuses: { 200: 'Paginated exceptions' }, detail: 'court_id filters explicitly assigned exceptions. Omit it to include venue-wide and all court-specific exceptions.' }),
@@ -235,15 +235,15 @@ export const adminOperationsPaths = {
   },
   [`${root}/exceptions/{id}`]: {
     patch: operation({ summary: 'Update a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId')], properties: { ...exception, expected_updated_at: revision('exception') },
-      required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{exceptionUpdatedAt}}', reason: 'Holiday' }, statuses: { 200: 'Updated exception' } }),
-    delete: operation({ summary: 'Delete a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId'), { name: 'expected_updated_at', in: 'query', required: true, example: '{{exceptionUpdatedAt}}', schema: revision('exception') }], statuses: { 204: 'Exception deleted' } }),
+      required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{exceptionUpdatedAt}}', reason: 'Holiday' }, statuses: { 200: 'Updated exception', 409: 'STALE_ADMIN_EDIT or EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT' } }),
+    delete: operation({ summary: 'Delete a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId'), { name: 'expected_updated_at', in: 'query', required: true, example: '{{exceptionUpdatedAt}}', schema: revision('exception') }], statuses: { 204: 'Exception deleted', 409: 'STALE_ADMIN_EDIT or CALENDAR_BOOKING_CONFLICT' } }),
   },
   [`${root}/bookings`]: {
     get: operation({
       summary: 'List venue bookings', permission: 'manage_bookings',
       parameters: [...exceptionListParameters,
-        { name: 'group', in: 'query', example: 'active_blocks', schema: { type: 'string', enum: ['customer', 'live_holds', 'booked_sessions', 'active_blocks', 'released_blocks', 'past_blocks'] } },
-        { name: 'booking_type', in: 'query', example: 'walk_in', schema: { type: 'string', enum: ['online', 'walk_in', 'admin_block'] } },
+        { name: 'group', in: 'query', example: 'booked_sessions', schema: { type: 'string', enum: ['customer', 'live_holds', 'booked_sessions', 'active_blocks', 'released_blocks', 'past_blocks'] } },
+        { name: 'booking_type', in: 'query', example: 'online', schema: { type: 'string', enum: ['online', 'walk_in', 'admin_block'] } },
         { name: 'status', example: 'confirmed', in: 'query', schema: { type: 'string', enum: bookingStatuses } }],
       statuses: { 200: 'Paginated bookings' },
       successSchema: object({

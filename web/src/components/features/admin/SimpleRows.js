@@ -60,6 +60,7 @@ const COLUMNS = [
           disabled={row.disabled}
           aria-label={`${row.actionLabel || "Toggle"} ${row.name}`}
           {...row.disclosure}
+          data-court-id={row.id}
           className="py-1.5 px-3 text-xs min-h-[2rem] w-full md:w-auto"
         >
           {row.actionLabel || "Toggle"}
@@ -122,6 +123,7 @@ function MobileCardRow({ row, details }) {
           disabled={row.disabled}
           aria-label={`${row.actionLabel || "Toggle"} ${row.name}`}
           {...row.disclosure}
+          data-court-id={row.id}
           className="mt-2 w-full py-2.5 text-sm"
         >
           {row.actionLabel || "Toggle"}

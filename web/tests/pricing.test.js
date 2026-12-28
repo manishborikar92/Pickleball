@@ -35,13 +35,16 @@ test("pricing actions validate definitions and support small activation and prio
     max_uses_per_phone: 1, valid_from: null, valid_until: null, is_active: true };
   assert.equal(adminCouponCreateSchema.parse(coupon).code, "FIRST10");
   assert.equal(adminCouponCreateSchema.safeParse({ ...coupon, discount_value: 101 }).success, false);
-  assert.equal(adminCouponPatchSchema.safeParse({ is_active: false }).success, true);
+  const expected_updated_at = "2026-12-27T09:00:00.000Z";
+  assert.equal(adminCouponPatchSchema.safeParse({ expected_updated_at, is_active: false }).success, true);
+  assert.equal(adminCouponPatchSchema.safeParse({ expected_updated_at }).success, false);
+  assert.equal(adminCouponPatchSchema.safeParse({ is_active: false }).success, false);
   assert.equal(adminCouponPatchSchema.safeParse({}).success, false);
   const rule = { name: "Lunch flash sale", court_id: null, priority: 10, is_active: true, rule: {
     type: "flash_sale", start_time: "12:00", end_time: "13:00", adjustment_type: "percentage", value: -50,
   } };
   assert.equal(adminRuleCreateSchema.safeParse(rule).success, true);
   assert.equal(adminRuleCreateSchema.safeParse({ ...rule, rule: { ...rule.rule, end_time: "10:00" } }).success, false);
-  assert.equal(adminRulePatchSchema.safeParse({ priority: 32767 }).success, true);
-  assert.equal(adminRulePatchSchema.safeParse({ priority: 32768 }).success, false);
+  assert.equal(adminRulePatchSchema.safeParse({ expected_updated_at, priority: 32767 }).success, true);
+  assert.equal(adminRulePatchSchema.safeParse({ expected_updated_at, priority: 32768 }).success, false);
 });

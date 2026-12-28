@@ -1490,7 +1490,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
               'application/json': {
                 example: { expected_updated_at: '{{mechanismUpdatedAt}}', is_active: false },
                 schema: {
-                  type: 'object',
+                  type: 'object', additionalProperties: false,
                   required: ['expected_updated_at'], minProperties: 2,
                   properties: {
                     expected_updated_at: { type: 'string', format: 'date-time', example: '{{mechanismUpdatedAt}}' },
@@ -1516,7 +1516,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
       [`/admin/venues/{venueId}/notification-settings`]: {
         get: {
           tags: ['Notifications'],
-          summary: 'Get a venue notification toggle settings',
+          summary: 'Get venue notification settings',
           description: 'Returns the venue reminders + review-request toggles. Defaults to both off when no row exists yet.',
           security: [{ bearerAuth: [] }],
           parameters: [
@@ -1529,7 +1529,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
         },
         patch: {
           tags: ['Notifications'],
-          summary: 'Update a venue notification toggle settings',
+          summary: 'Update venue notification settings',
           description: 'Upserts the venue reminders + review-request toggles. At least one toggle must be provided. Delivery stays dry-run until Meta WhatsApp is configured (NOTIFICATIONS_TRANSPORT_MODE=live).',
           security: [{ bearerAuth: [] }],
           parameters: [
@@ -1540,7 +1540,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
             content: {
               'application/json': {
                 schema: {
-                  type: 'object',
+                  type: 'object', additionalProperties: false, minProperties: 1,
                   properties: {
                     reminders_enabled: { type: 'boolean', example: true },
                     review_requests_enabled: { type: 'boolean', example: false },
@@ -1560,7 +1560,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
         get: {
           tags: ['Notifications'],
           summary: 'Paginated notification dispatch log for a venue',
-          description: 'Observability surface for scheduled notification delivery (sent/failed/cancelled/skipped) with per-status summary counts.',
+          description: 'Filters dispatch activity by status and type. Summary counts cover all notifications at the venue.',
           security: [{ bearerAuth: [] }],
           parameters: [
             { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },

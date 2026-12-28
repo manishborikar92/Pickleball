@@ -229,13 +229,14 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
           },
         },
       });
-      return { rows, pagination };
+      const summary = await statusCounts(tx, venueId);
+      return { rows, pagination, summary };
     }, { isolationLevel: 'RepeatableRead' });
   }
 
   /** Aggregate venue-wide counts by status for the notification activity log. */
-  async function statusCounts({ venueId }) {
-    const grouped = await db().notification.groupBy({
+  async function statusCounts(tx, venueId) {
+    const grouped = await tx.notification.groupBy({
       by: ['status'],
       where: { venueId },
       _count: { _all: true },
@@ -276,6 +277,5 @@ export const createNotificationsRepository = ({ prisma } = {}) => {
     // admin
     upsertSettings,
     findLog,
-    statusCounts,
   };
 };

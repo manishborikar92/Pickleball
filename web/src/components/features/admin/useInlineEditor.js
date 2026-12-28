@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-export function useInlineEditor(pending = false) {
+export function useInlineEditor(pending = false, resolveTrigger) {
   const editorId = useId();
   const [editor, setEditor] = useState(null);
   const trigger = useRef(null);
@@ -11,12 +11,12 @@ export function useInlineEditor(pending = false) {
 
   useEffect(() => {
     if (editor || pending || !restoreFocus.current) return;
-    const button = trigger.current;
+    const button = resolveTrigger?.(trigger.current) ?? trigger.current;
     const visible = button?.isConnected && !button.disabled && button.getClientRects().length;
     const target = visible ? button : fallbackFocus.current;
     target?.focus();
     restoreFocus.current = false;
-  }, [editor, pending]);
+  }, [editor, pending, resolveTrigger]);
 
   const canLeaveEditor = () => {
     const form = document.getElementById(editorId)?.querySelector("form[data-admin-dirty]");

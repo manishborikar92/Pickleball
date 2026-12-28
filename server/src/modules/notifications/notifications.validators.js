@@ -15,4 +15,4 @@ export const logQuerySchema = Joi.object({
   type: Joi.string().valid(...Object.values(NotificationType)),
   page: Joi.number().integer().min(1).max(10000000).default(1),
   limit: Joi.number().integer().min(1).max(100).default(20),
-});
+}).prefs({ stripUnknown: false });

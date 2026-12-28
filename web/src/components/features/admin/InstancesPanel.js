@@ -34,7 +34,7 @@ const INSTANCE_COLUMNS = [
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-foreground">{val}</p>
         {row.validUntil && <p className="text-xs text-muted">Valid until {formatRewardDateShort(row.validUntil)}</p>}
-      {row.voucherCode && (
+        {row.voucherCode && (
           <p className="truncate font-mono text-xs text-accent">{row.voucherCode}</p>
         )}
       </div>
@@ -126,7 +126,7 @@ export function InstancesPanel({ instances: initial, pagination: initialPage, st
         <DataTable
           data={rows} rawCount={pagination?.total ?? 0} page={pagination?.page ?? query.page} pageSize={query.limit}
           searchPlaceholder="Search by player or prize…" searchQuery={query.search}
-          setSearchQuery={search => change({ search })} filters={query.state ? { state: query.state } : {}}
+          setSearchQuery={search => change({ search: search.slice(0, 80) })} filters={query.state ? { state: query.state } : {}}
           setFilter={(_, state) => change({ state })} resetFilters={() => change({ state: "", search: "" })}
           sortBy={query.sort} sortOrder={query.direction}
           toggleSort={sort => change({ sort, direction: query.sort === sort && query.direction === "desc" ? "asc" : "desc" })}

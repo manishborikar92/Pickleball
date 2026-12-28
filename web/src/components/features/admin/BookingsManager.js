@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { DataTable, StatusBadge } from "@/components/shared/Table";
-import { bookingStatuses } from "@/lib/schemas/admin-operations";
+import { bookingFilterOptions } from "@/lib/schemas/admin-operations";
 import { cancelAdminBooking, releaseAdminBlock } from "@/lib/actions/adminOperations";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { AdminReservationForm } from "./AdminReservationForm";
@@ -59,6 +59,7 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
   const [reservationPending, runReservation] = useTransition();
   const { editor, setEditor, editorId, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(reservationPending);
   const [formVersion, setFormVersion] = useState(0);
+  const [availabilityRevision, setAvailabilityRevision] = useState(0);
   const [created, setCreated] = useState(null);
   const content = useRef(null);
   const [success, setSuccess] = useState("");
@@ -100,6 +101,7 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
     const message = operation.kind === "release" ? "Court block released." :
       result.credit_issued === 0 ? "Booking cancelled. No wallet credit was due. Contact the customer through support." :
         `Booking cancelled. Wallet credit issued: ${new Intl.NumberFormat("en-IN", { style: "currency", currency: result.currency }).format(result.credit_issued)}. Contact the customer through support.`;
+    if (editor) setAvailabilityRevision(value => value + 1);
     setOperation(null);
     setCreated(null);
     setSuccess(message);
@@ -118,7 +120,7 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
   };
   const reservation = (walkIn || editor) && <AdminReservationForm key={formVersion} venueId={venue.id} timezone={venue.timezone}
     today={today} kind={walkIn ? "walk_in" : "admin_block"} onSuccess={onSuccess} onClose={closeForm}
-    pending={reservationPending} run={runReservation} />;
+    pending={reservationPending} run={runReservation} availabilityRevision={availabilityRevision} />;
   return (
     <>
         <div ref={content} tabIndex={-1} className="min-w-0 space-y-4">
@@ -139,27 +141,14 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
               <form key={new URLSearchParams(query).toString()} method="get" className="flex flex-wrap items-end gap-3" onSubmit={guardNavigation}
                 onChange={() => setCreated(null)}>
                 <input type="hidden" name="tab" value={activeTab} />
-                <OperationsField label="Show" as="select" name="group" defaultValue={query.group || "all"}>
-                  {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </OperationsField>
-                <OperationsField label="From" name="from" type="date" defaultValue={query.from || ""} />
-                <OperationsField label="Through" name="to" type="date" defaultValue={query.to || ""} />
-                <OperationsField label="Court" as="select" name="court_id" defaultValue={query.court_id || ""}>
-                  <option value="">All courts</option>
-                  {venue.courts.map(court => <option key={court.id} value={court.id}>{court.name}</option>)}
-                </OperationsField>
-                {!blocks && <>
-                  <OperationsField label="Type" as="select" name="booking_type" defaultValue={query.booking_type || ""}>
-                    <option value="">All types</option><option value="online">Online</option><option value="walk_in">Walk-in</option>
-                    <option value="admin_block">Court block</option>
+                <BookingFilters {...{ blocks, groups, query }}>
+                  <OperationsField label="From" name="from" type="date" defaultValue={query.from || ""} />
+                  <OperationsField label="Through" name="to" type="date" defaultValue={query.to || ""} />
+                  <OperationsField label="Court" as="select" name="court_id" defaultValue={query.court_id || ""}>
+                    <option value="">All courts</option>
+                    {venue.courts.map(court => <option key={court.id} value={court.id}>{court.name}</option>)}
                   </OperationsField>
-                  <OperationsField label="Status" as="select" name="status" defaultValue={query.status || ""}>
-                    <option value="">All statuses</option>
-                    {bookingStatuses.filter(status => status !== "admin_block").map(status => <option key={status} value={status}>
-                      {status === "pending_payment" ? "Payment hold" : status === "walk_in" ? "Walk-in" : status}
-                    </option>)}
-                  </OperationsField>
-                </>}
+                </BookingFilters>
                 <Button type="submit" variant="secondary">{blocks ? "Filter blocks" : "Filter bookings"}</Button>
                 <Button href={"/admin/bookings?tab=" + activeTab} variant="ghost" onNavigate={guardNavigation}>Clear filters</Button>
               </form>
@@ -173,9 +162,49 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
           </>}
         </div>
       {operation && <BookingOperationDialog venue={venue} operation={operation} onClose={closeOperation}
-        onSuccess={onOperationSuccess} onConflict={() => router.refresh()} />}
+        onSuccess={onOperationSuccess} onConflict={() => {
+          if (editor) setAvailabilityRevision(value => value + 1);
+          router.refresh();
+        }} />}
     </>
   );
+}
+
+function BookingFilters({ blocks, groups, query, children }) {
+  const [group, setGroup] = useState(query.group || "all");
+  const [type, setType] = useState(query.booking_type || "");
+  const [status, setStatus] = useState(query.status || "");
+  const { types, statuses } = bookingFilterOptions(group, type);
+
+  function changeGroup(event) {
+    const next = event.target.value;
+    setGroup(next);
+    const nextType = bookingFilterOptions(next, type).types.includes(type) ? type : "";
+    setType(nextType);
+    if (!bookingFilterOptions(next, nextType).statuses.includes(status)) setStatus("");
+  }
+
+  return <>
+    <OperationsField label="Show" as="select" name="group" value={group} onChange={changeGroup}>
+      {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </OperationsField>
+    {children}
+    {!blocks && <>
+      <OperationsField label="Type" as="select" name="booking_type" value={type} onChange={event => {
+        setType(event.target.value);
+        if (!bookingFilterOptions(group, event.target.value).statuses.includes(status)) setStatus("");
+      }}>
+        <option value="">All types</option>
+        {types.map(value => <option key={value} value={value}>{value === "admin_block" ? "Court block" : value === "walk_in" ? "Walk-in" : "Online"}</option>)}
+      </OperationsField>
+      <OperationsField label="Status" as="select" name="status" value={status} disabled={group === "live_holds"} onChange={event => setStatus(event.target.value)}>
+        <option value="">{group === "live_holds" ? "Payment hold" : "All statuses"}</option>
+        {statuses.map(value => <option key={value} value={value}>
+          {value === "pending_payment" ? "Payment hold" : value === "walk_in" ? "Walk-in" : value === "admin_block" ? "Court block" : value}
+        </option>)}
+      </OperationsField>
+    </>}
+  </>;
 }
 
 function BookingOperationDialog({ venue, operation, onClose, onSuccess, onConflict }) {

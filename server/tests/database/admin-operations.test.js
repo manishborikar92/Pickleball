@@ -146,7 +146,17 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal(saved.user.onboardingCompletedAt, null);
     assert.equal(saved.slots[0].status, 'walk_in');
     assert.equal(saved.payments[0].gateway, 'cash');
+    const audit = await prisma.adminAuditEvent.findMany({ where: { resourceId: id, action: 'booking:walk_in_created' } });
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actorId, staff.user.id);
+    assert.equal(audit[0].subjectUserId, saved.userId);
     assert.deepEqual(saved.notifications.map((row) => row.type), ['review_request']);
+    const log = await auth(http.get(base + '/notifications'), staff)
+      .query({ type: 'review_request', status: 'scheduled', page: 99, limit: 1 }).expect(200);
+    assert.equal(log.body.meta.pagination.page, 1);
+    assert.equal(log.body.meta.summary.scheduled, 1);
+    assert.equal(log.body.data[0].booking_id, id);
+    assert.equal(log.body.data[0].user.id, saved.userId);
     await mutation(http.post(`${base}/bookings/walk-in`), staff, key).send({ ...input, notes: 'Changed' }).expect(409);
     await auth(http.post(`${base}/payments/${saved.payments[0].id}/refunds`), manager).set('Idempotency-Key', randomUUID()).send({ amount_minor: 50000, reason: 'Cash cannot be refunded online' }).expect(409);
     assert.equal(slotsAt(await available(today).expect(200), court.id).find((slot) => slot.start_time === '11:00').status, 'booked');

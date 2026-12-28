@@ -96,6 +96,8 @@ test('venue overview, cancellation and block release preserve the live calendar 
     assert.equal((await list({ group: 'live_holds' })).body.meta.pagination.total, data.stats.pending_holds);
     assert.equal((await list({ booking_type: 'walk_in' })).body.data.length, 1);
     await auth(http.get(base + '/bookings'), manager).query({ group: 'past_blocks', status: 'confirmed' }).expect(400);
+    await auth(http.get(base + '/bookings'), manager).query({ booking_type: 'walk_in', status: 'confirmed' }).expect(400);
+    await auth(http.get(base + '/bookings'), manager).query({ booking_type: 'admin_block', status: 'completed' }).expect(400);
   });
 
   await t.test('cash cancellation is atomic, idempotent and voids booking messages', async () => {

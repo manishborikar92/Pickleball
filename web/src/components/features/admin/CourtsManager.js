@@ -12,6 +12,13 @@ import { useInlineEditor } from "./useInlineEditor";
 
 const statusLabels = { active: "Active", maintenance: "Maintenance", offline: "Offline" };
 
+function visibleCourtButton(button) {
+  if (!button?.dataset.courtId) return null;
+  // The table and mobile card have separate controls for the same court.
+  const matches = document.querySelectorAll('[data-court-id]');
+  return [...matches].find(item => item.dataset.courtId === button.dataset.courtId && item.getClientRects().length);
+}
+
 function courtEditorState(court) {
   return {
     key: court.id,
@@ -23,7 +30,7 @@ function courtEditorState(court) {
 
 export function CourtsManager({ venueId, courts, activeOnly, canSchedule, canBlock }) {
   const [pending, startTransition] = useTransition();
-  const { editor, setEditor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending);
+  const { editor, setEditor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending, visibleCourtButton);
   const [success, setSuccess] = useState("");
   const [savedCourts, setSavedCourts] = useState({});
   const [error, setError] = useState(null);
@@ -81,6 +88,11 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule, canBlo
 
   function changeDraft(event) {
     const { name, value } = event.target;
+    if (error?.fieldErrors?.[name]) {
+      const fieldErrors = { ...error.fieldErrors };
+      delete fieldErrors[name];
+      setError(Object.keys(fieldErrors).length ? { ...error, fieldErrors } : null);
+    }
     setEditor(current => ({ ...current, draft: { ...current.draft, [name]: value }, dirty: true }));
   }
 

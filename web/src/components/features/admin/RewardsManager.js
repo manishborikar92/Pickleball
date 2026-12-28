@@ -40,7 +40,7 @@ function VoucherDesk({ venueId }) {
     event.preventDefault();
     setError("");
     startTransition(async () => {
-      const result = await lookupVoucherAction(venueId, code);
+      const result = await lookupVoucherAction(venueId, code).catch(() => ({ ok: false, error: { message: "Could not look up that voucher. Please retry." } }));
       if (result.ok) {
         setResults(result.data);
       } else {
@@ -235,7 +235,8 @@ function MechanismCard({ mechanism, venueId, timezone }) {
   function handleToggleActive() {
     setError("");
     startTransition(async () => {
-      const result = await setRewardMechanismActiveAction(venueId, mechanism.id, !mechanism.isActive, mechanism.updatedAt);
+      const result = await setRewardMechanismActiveAction(venueId, mechanism.id, !mechanism.isActive, mechanism.updatedAt)
+        .catch(() => ({ ok: false, error: { message: "Refresh to check the configuration before retrying." } }));
       if (!result.ok) setError(result.error.message);
     });
   }
@@ -261,13 +262,14 @@ function MechanismCard({ mechanism, venueId, timezone }) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="secondary" onClick={handleToggleActive} disabled={isPending}>
+          <Button type="button" variant="secondary" onClick={handleToggleActive} disabled={isPending || expanded}>
             {isPending ? "Saving…" : mechanism.isActive ? "Pause" : "Activate"}
           </Button>
           <Button
             type="button"
             variant="ghost"
             onClick={() => setExpanded((open) => !open)}
+            disabled={isPending}
             aria-expanded={expanded}
             aria-label={expanded ? "Collapse editor" : "Edit scratch card"}
           >
@@ -334,6 +336,7 @@ function MechanismEditor({ venueId, timezone, mechanism, onDone, onCancel }) {
   }));
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [revision] = useState(mechanism?.updatedAt);
 
   const probabilitySum = useMemo(
     () => form.prizes.reduce((total, prize) => total + (Number(prize.probability) || 0), 0),
@@ -383,7 +386,8 @@ function MechanismEditor({ venueId, timezone, mechanism, onDone, onCancel }) {
     }
 
     startTransition(async () => {
-      const result = await saveRewardMechanism(venueId, mechanism?.id, input, mechanism?.updatedAt);
+      const result = await saveRewardMechanism(venueId, mechanism?.id, input, revision)
+        .catch(() => ({ ok: false, error: { message: "Refresh to check the configuration before retrying." } }));
       if (result.ok) {
         onDone(result.data);
       } else {

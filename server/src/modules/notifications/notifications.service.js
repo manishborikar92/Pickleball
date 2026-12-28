@@ -294,9 +294,7 @@ export const createNotificationsService = ({
   // ── Admin: dispatch log (manage_bookings) ────────────────────────────────
 
   async function getNotificationLog({ venueId, status, type, page = 1, limit = 20 }) {
-    const [{ rows, pagination }, summary] = await Promise.all([
-      repository.findLog({ venueId, status, type, page, limit }), repository.statusCounts({ venueId }),
-    ]);
+    const { rows, pagination, summary } = await repository.findLog({ venueId, status, type, page, limit });
     return {
       data: rows.map(serializeNotification),
       pagination: { page: pagination.page, limit: pagination.limit, total: pagination.total, total_pages: pagination.totalPages },

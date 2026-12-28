@@ -13,7 +13,7 @@ Operators need to distinguish a reservation block, a schedule closure and a chan
 - Use the booking ledger for court blocks. Filter by booking type and session end so the active, released and past lists reflect the original reservation. Use the same status and expiry criteria for overview links and their lists.
 - Require the observed timestamp for changes to hours, exceptions, pricing rules, coupons and reward configuration. Compare it inside the venue edit lock. Advance the revision at least one millisecond on each successful edit. Recheck permissions and record the operation in the same transaction.
 - Lock pending bookings in ID order before checking calendar commitments. This covers confirmations that began before expiry and have yet to commit. Use the effective calendar and stored intervals for the final check.
-- Reuse the audit event model. Configuration writes use the actor as subject. Reward transitions identify the affected customer. Record resource IDs and operation metadata without storing voucher codes or credentials.
+- Reuse the audit event model. Configuration writes and court blocks use the actor as subject. Walk-ins and reward transitions identify the affected customer. Record resource IDs and operation metadata without storing voucher codes or credentials.
 
 ## Consequences
 

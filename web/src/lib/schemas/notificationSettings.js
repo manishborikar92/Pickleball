@@ -8,16 +8,10 @@
 import { z } from "zod";
 
 export const notificationSettingsSchema = z
-  .object({
+  .strictObject({
     reminders_enabled: z.boolean().optional(),
     review_requests_enabled: z.boolean().optional(),
   })
   .refine((value) => value.reminders_enabled !== undefined || value.review_requests_enabled !== undefined, {
     message: "Change at least one notification setting.",
   });
-
-/** Single-toggle update (the settings UI flips one switch at a time). */
-export const notificationToggleSchema = z.object({
-  key: z.enum(["reminders_enabled", "review_requests_enabled"]),
-  enabled: z.boolean(),
-});

@@ -308,9 +308,15 @@ test("notification toggles reflect the saved value and survive reload", async ({
   await expect(activity.getByRole("listitem").getByText("Review request", { exact: true })).toBeVisible();
   await expect(activity.getByText("sent: 1", { exact: true })).toBeVisible();
   await expect(activity.getByText("Simulated", { exact: true })).toBeVisible();
+  await activity.getByLabel("Status").selectOption("failed");
+  await activity.getByRole("button", { name: "Filter activity" }).click();
+  await expect(activity.getByText("No notifications match these filters.")).toBeVisible();
+  await expect(activity.getByText("sent: 1", { exact: true })).toBeVisible();
+  await activity.getByLabel("Status").selectOption("sent");
   await activity.getByLabel("Type").selectOption("review_request");
   await activity.getByRole("button", { name: "Filter activity" }).click();
   await expect(page).toHaveURL(/type=review_request/);
+  await expect(activity.getByRole("listitem").getByText("Review request", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Delivery settings" }).click();
   for (const label of [/Booking reminders/, /Post-session review requests/]) {
     const toggle = page.getByRole("switch", { name: label });

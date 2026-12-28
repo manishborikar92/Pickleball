@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getOperationalRange, getOperationalSlots } from "../src/lib/adminSlotSelection.js";
 import { buildDateWindow, getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
-import { bookingFilters, cancelAdminBookingSchema, courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
+import { bookingFilterOptions, bookingFilters, cancelAdminBookingSchema, courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
 import { normalizeCourt } from "../src/lib/normalizers.js";
 
 test("admin range requires contiguous available slots of the same interval on all courts", () => {
@@ -74,4 +74,7 @@ test("booking tabs select their own groups and reject contradictory filters", ()
   assert.deepEqual(bookingFilters({}, "list").query, { group: "customer" });
   assert.ok(bookingFilters({ group: "live_holds", status: "confirmed" }, "list").filterError);
   assert.ok(bookingFilters({ page: ["1", "2"] }, "list").filterError);
+  assert.ok(bookingFilters({ group: "all", booking_type: "walk_in", status: "confirmed" }, "list").filterError);
+  assert.deepEqual(bookingFilterOptions("live_holds", "").types, ["online"]);
+  assert.deepEqual(bookingFilterOptions("all", "admin_block").statuses, ["cancelled", "admin_block"]);
 });

@@ -847,12 +847,12 @@
             },
             {
               "key": "group",
-              "value": "active_blocks",
+              "value": "booked_sessions",
               "disabled": true
             },
             {
               "key": "booking_type",
-              "value": "walk_in",
+              "value": "online",
               "disabled": true
             },
             {

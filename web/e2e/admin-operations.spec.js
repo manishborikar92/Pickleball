@@ -21,7 +21,7 @@ test.afterAll(async ({ request }) => {
 test("operate hours, exceptions, walk-ins, cancellations and block releases", async ({ page, browser, request }) => {
   // This workflow includes the full desktop audit, customer onboarding and
   // two additional booking mutations beyond the original schedule coverage.
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await page.setViewportSize(process.env.ADMIN_DESKTOP_AUDIT === "1" ? { width: 1440, height: 900 } : { width: 390, height: 844 });
   const response = await request.get(`${fixtureApi}/__test/operations`);
   expect(response.ok()).toBeTruthy();
@@ -39,7 +39,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await expect(addHours.locator("xpath=ancestor::section[1]").getByRole("form", { name: "Add operating hours" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Add operating hours" })).toBeFocused();
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
-    for (const viewport of [{ width: 360, height: 740 }, { width: 820, height: 700 }, { width: 1440, height: 731 }]) {
+    for (const viewport of [{ width: 320, height: 640 }, { width: 360, height: 740 }, { width: 820, height: 700 }, { width: 1440, height: 731 }]) {
       await page.setViewportSize(viewport);
       await expectReachable(page, "Save operating hours");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -208,7 +208,7 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   const blockTrigger = page.getByRole("button", { name: "Block court slots" });
   await blockTrigger.click();
   await expect(blockTrigger).toHaveAttribute("aria-expanded", "true");
-  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
     await page.setViewportSize(viewport);
     await expect(courtBlock).toBeVisible();
     await expect(page.getByRole("button", { name: "Filter blocks" })).toBeVisible();
@@ -266,6 +266,16 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await expect(page.getByText("Revenue Today", { exact: true }).locator("..")).toContainText("500");
   await expect(page.getByText("Browser Walk-In", { exact: true }).filter({ visible: true })).toBeVisible();
   await page.goto("/admin/bookings");
+  const group = page.getByRole("combobox", { name: "Show" });
+  const type = page.getByRole("combobox", { name: "Type", exact: true });
+  const status = page.getByRole("combobox", { name: "Status", exact: true });
+  await group.selectOption("all");
+  await type.selectOption("admin_block");
+  await expect(status.locator("option[value=confirmed]")).toHaveCount(0);
+  await group.selectOption("live_holds");
+  await expect(type).toHaveValue("");
+  await expect(status).toBeDisabled();
+  await group.selectOption("customer");
   await page.getByLabel("Court", { exact: true }).selectOption(fixture.courtId);
   await page.getByRole("button", { name: "Filter bookings" }).click();
   const cancel = page.getByRole("button", { name: "Cancel booking", exact: true });
@@ -285,9 +295,21 @@ test("operate hours, exceptions, walk-ins, cancellations and block releases", as
   await customer.goto("/dashboard/wallet");
   await expect(customer.getByText("Facility maintenance", { exact: true }).filter({ visible: true })).toBeVisible();
   await page.getByRole("tab", { name: "Court blocks" }).click();
+  await blockTrigger.click();
+  await courtBlock.getByLabel(/^Date ·/).fill(fixture.tomorrow);
+  await courtBlock.getByRole("checkbox", { name: fixture.courtName }).check();
+  await courtBlock.getByLabel("Reason").fill("Second block draft");
+  const releasedSlot = courtBlock.getByLabel("Start time").locator('option[value="12:00"]');
+  await expect(releasedSlot).toBeDisabled();
   await page.getByRole("button", { name: "Release block" }).click();
   await page.getByRole("dialog", { name: "Release court block" }).getByRole("button", { name: "Confirm release" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Court block released." })).toBeVisible();
+  await expect(releasedSlot).toBeEnabled();
+  await expect(courtBlock.getByLabel("Reason")).toHaveValue("Second block draft");
+  await courtBlock.getByRole("button", { name: "Cancel" }).click();
+  await group.selectOption("released_blocks");
+  await page.getByRole("button", { name: "Filter blocks" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Maintenance window" })).toContainText("Released");
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "12:00").status).toBe("available");
   await customer.goto("/admin/bookings");
   await expect(customer).toHaveURL(/\/admin\/login/);

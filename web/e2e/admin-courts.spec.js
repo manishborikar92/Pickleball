@@ -49,6 +49,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(firstEdit.locator("xpath=ancestor::tr/following-sibling::tr[1]").getByRole("form", { name: "Edit court details" })).toBeVisible();
     await expect(editor.getByLabel("Surface type")).toHaveValue(surface);
     await expect(editor.getByLabel("Operational status")).toHaveValue("maintenance");
+    await expect(editor.getByRole("alert")).toHaveCount(0);
     page.once("dialog", dialog => dialog.dismiss());
     await page.getByRole("button", { name: "Court", exact: true }).click();
     await expect(editor.getByLabel("Surface type")).toHaveValue(surface);
@@ -57,7 +58,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(editor.getByLabel("Court name")).toHaveValue(renamed);
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("status")).toContainText("Court details saved.");
-    await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeFocused();
     expect((await getCourt()).surface_type).toBe(surface);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     expect((await publicCourts()).some(({ court_id }) => court_id === fixture.first.id)).toBe(false);
@@ -66,6 +67,11 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await page.reload();
     await page.getByRole("button", { name: `Edit ${renamed}`, exact: true }).click();
     await expect(editor.getByLabel("Operational status")).toHaveValue("maintenance");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeFocused();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: `Edit ${renamed}`, exact: true }).click();
     const prior = await getCourt();
     const direct = await request.patch(`${base}/courts/${fixture.first.id}`, {
       headers: directHeaders, data: { surface_type: "Synthetic", expected_updated_at: prior.updated_at },

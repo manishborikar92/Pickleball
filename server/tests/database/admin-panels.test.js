@@ -19,6 +19,7 @@ test('venue management checks scoped access, revisions and transactional audit r
   const rewards = '/reward-mechanisms';
   const log = '/notifications';
   await call('get', log, staff).expect(200);
+  await call('get', log, staff).query({ venue_id: other.venue.id }).expect(400);
   await call('get', settings, staff).expect(403);
   await call('patch', settings, manager).send({ reminders_enabled: true }).expect(403);
   await call('patch', settings, admin).send({ venue_id: other.venue.id, reminders_enabled: true }).expect(400);

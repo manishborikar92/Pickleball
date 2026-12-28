@@ -5,7 +5,7 @@ import {
   normalizeNotificationLogRow,
   normalizeNotificationSettings,
 } from "../src/lib/normalizers.js";
-import { notificationSettingsSchema, notificationToggleSchema } from "../src/lib/schemas/notificationSettings.js";
+import { notificationSettingsSchema } from "../src/lib/schemas/notificationSettings.js";
 
 // ── Settings normalizer ─────────────────────────────────────────────────────
 
@@ -92,8 +92,6 @@ test("notificationSettingsSchema rejects an empty toggle set", () => {
   assert.match(result.error.issues[0]?.message || "", /at least one/i);
 });
 
-test("notificationToggleSchema validates the single-toggle shape", () => {
-  assert.equal(notificationToggleSchema.safeParse({ key: "reminders_enabled", enabled: true }).success, true);
-  assert.equal(notificationToggleSchema.safeParse({ key: "bogus_key", enabled: true }).success, false);
-  assert.equal(notificationToggleSchema.safeParse({ key: "review_requests_enabled", enabled: "yes" }).success, false);
+test("notification settings reject an extra venue in the body", () => {
+  assert.equal(notificationSettingsSchema.safeParse({ reminders_enabled: true, venue_id: "other" }).success, false);
 });

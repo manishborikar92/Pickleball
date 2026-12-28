@@ -1,4 +1,4 @@
-import { auditConfiguration, requireManagementPermission } from '../../shared/admin-management.js';
+import { auditConfiguration, auditManagement, requireManagementPermission } from '../../shared/admin-management.js';
 import { Permissions } from '../../shared/auth-constants.js';
 import { createHash } from 'node:crypto';
 import {
@@ -142,7 +142,6 @@ const serializeAdminBooking = (booking, now) => {
     currency: booking.venue.currency,
     payment: cash ? { gateway: cash.gateway, amount: Number(cash.amount), currency: cash.currency, status: cash.status } : null,
     ...actions,
-    cancellation_credit: actions.cancellation_credit,
   };
 };
 
@@ -367,6 +366,10 @@ export const createBookingsService = ({
           });
           if (kind === 'admin_block') {
             await auditConfiguration(tx, { principal, venueId, requestId }, 'booking:block_created', booking.id);
+          } else {
+            await auditManagement(tx, {
+              principal, venueId, requestId, userId: booking.userId, action: 'booking:walk_in_created', resourceId: booking.id,
+            });
           }
           return { id: booking.id, replay: false };
         });
