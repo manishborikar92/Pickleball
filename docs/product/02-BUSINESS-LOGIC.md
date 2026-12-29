@@ -327,7 +327,7 @@ Availability is determined by layering three sources in order of precedence:
    - `closed` — no slots generated for that date.
    - `modified_hours` — custom open/close times for that date.
    - `blocked` — generated slots overlapping the specified range are unavailable.
-   A venue-wide closure applies to every court. A court-specific hours exception takes precedence over venue-wide modified hours. Timed blocks apply independently of the hours override.
+   A venue-wide closure applies to every court. A court-specific hours exception takes precedence over venue-wide modified hours. Timed closures apply independently of the hours override.
 3. **Existing Bookings** — confirmed sessions, walk-ins and unexpired holds occupy their stored time intervals. Slots that overlap an occupied interval are unavailable, including after a change to the slot grid.
 
 ### 3.2 Slot Generation Rule
@@ -658,14 +658,14 @@ The waiver text covers: liability for physical injury, the no-refund policy, and
 
 ### 10.1 Schedule Management
 
-Admins can:
+Operators with `edit_schedule` at the venue can:
 - Create, update, and deactivate operating hours per court, with one active template per court and weekday.
 - Create, update, and delete date-specific exceptions for today or a future date. Past exceptions remain available for review.
 - Change slot duration — takes effect immediately for all future uncreated slots.
 
 Weekly hours and date exceptions lock relevant pending bookings before rechecking commitments. Calendar changes that would newly displace an in-progress or future customer session or an active hold return a conflict with the affected booking.
 
-Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions.
+Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions. For each date and scope, one full-day closure or hours override can coexist with non-overlapping timed closures. Modified hours retain the weekly slot duration, or use 60 minutes without a matching template. A window shorter than one slot produces no slots.
 
 Admins with `manage_courts` may edit court name, nullable surface type and operational status from `/admin/courts`. Maintenance and offline both disable new reservations until the court is reactivated. Changing to either unavailable status conflicts with in-progress or future confirmed bookings, walk-ins and unexpired holds on that court, including multi-court bookings. Completed, cancelled and ended reservations and expired holds do not prevent closure. Existing schedules and Date Exceptions apply after reactivation. Status updates use the existing reservation/calendar lock and synchronize with pending booking confirmation. Stale conflicting edits require the operator to reload court details. Court identity and static images are retained when metadata changes.
 

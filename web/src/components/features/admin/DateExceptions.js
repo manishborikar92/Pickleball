@@ -50,7 +50,7 @@ export function DateExceptions({ calendar, exceptions, pagination, query, filter
 
   const form = editor && <div id={editorId}>
     <ExceptionEditor key={editor.key} editor={editor} calendar={calendar} pending={pending}
-      startTransition={startTransition} onSaved={onSaved} onClose={() => closeEditor()} />
+      startTransition={startTransition} onSaved={onSaved} onClose={closeEditor} />
   </div>;
 
   return (
@@ -122,6 +122,7 @@ function ExceptionFilters({ query, courts, guardNavigation }) {
 }
 
 function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, onClose }) {
+  const router = useRouter();
   const { courts, today, venue_id: venueId } = calendar;
   const { remove } = editor;
   const [row, setRow] = useState(editor.row);
@@ -154,6 +155,11 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
     });
   }
 
+  function close() {
+    onClose();
+    if (needsReview || row !== editor.row) router.refresh();
+  }
+
   function submit(event) {
     event.preventDefault();
     if (needsReview || busy.current) return;
@@ -166,7 +172,7 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
       }
       const changes = row ? exceptionChanges(parsed.data, row) : parsed.data;
       if (!Object.keys(changes).length) {
-        onClose();
+        close();
         return;
       }
       input = row ? { ...changes, expected_updated_at: row.updated_at } : changes;
@@ -178,7 +184,10 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
         onSaved(remove ? "Exception deleted." : "Exception saved.");
       } else {
         setError(result.error);
-        if (row && (result.error.code === "STALE_ADMIN_EDIT" || result.error.status === 404)) setNeedsReview(true);
+        if (row && (result.error.code === "STALE_ADMIN_EDIT" || result.error.status === 404)) {
+          setNeedsReview(true);
+          if (result.error.status === 404) setLatest(null);
+        }
       }
     });
   }
@@ -280,7 +289,7 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
               aria-describedby={summary ? summaryId : undefined}>
               {remove ? "Confirm deletion" : "Save exception"}
             </Button>
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="secondary" onClick={close}>Cancel</Button>
           </div>
         </fieldset>
       </form>

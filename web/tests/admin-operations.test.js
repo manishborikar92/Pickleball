@@ -69,6 +69,7 @@ test("exception drafts require explicit scope and send only changed fields", () 
   });
   assert.equal(exceptionSchema.safeParse({ ...input, exception_type: "closed" }).success, false);
   assert.equal(exceptionSchema.safeParse({ ...input, close_time: input.open_time }).success, false);
+  assert.equal(exceptionSchema.safeParse({ ...input, reason: "Inspection\0note" }).success, false);
   assert.ok(exceptionPatchSchema.safeParse({ reason: "Inspection", expected_updated_at: "2026-12-19T09:00:00.000Z" }).success);
 });
 

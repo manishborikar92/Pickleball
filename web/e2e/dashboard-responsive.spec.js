@@ -168,7 +168,7 @@ test("administrator responsive pages", async ({ page, request }, info) => {
     await adminLogin(page, account.email, account.password);
     await inspect(page, "admin", titles, info);
     for (const [section, tabs] of Object.entries({
-      bookings: ["walk-in", "blocks"], schedule: ["exceptions"], pricing: ["coupons"],
+      bookings: ["walk-in", "list"], schedule: ["exceptions"], pricing: ["coupons"],
       users: ["accounts"], rewards: ["issued", "configuration"], notifications: ["delivery"],
     })) {
       for (const tab of tabs) {
@@ -176,10 +176,12 @@ test("administrator responsive pages", async ({ page, request }, info) => {
         const tablist = page.getByRole("tablist");
         const panel = page.getByRole("tabpanel");
         await expect(panel).toBeVisible();
+        const selectedTab = tablist.getByRole("tab", { selected: true });
+        await expect(selectedTab).toHaveAttribute("aria-controls", new RegExp("-panel-" + tab + "$"));
         for (const [width, height] of viewports) {
           await page.setViewportSize({ width, height });
           await expectSingleRow(tablist);
-          await expectTabInView(tablist, tablist.getByRole("tab", { selected: true }));
+          await expectTabInView(tablist, selectedTab);
           expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), tab + " at " + width).toBeLessThanOrEqual(0);
           if ([1440, 768, 390].includes(width)) {
             await page.screenshot({ path: info.outputPath(tab + "-" + width + ".png"), fullPage: true, animations: "disabled" });

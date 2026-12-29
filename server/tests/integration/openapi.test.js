@@ -54,6 +54,16 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.equal(courtPatch.requestBody.content['application/json'].schema.minProperties, 2);
   assert.ok(courtPatch.responses['409']);
   assert.equal(response.body.paths['/admin/venues/{venueId}/courts'].get.responses['200'].content['application/json'].schema.properties.data.type, 'array');
+  const exceptions = response.body.paths['/admin/venues/{venueId}/exceptions'];
+  const list = exceptions.get.responses['200'].content['application/json'].schema.properties;
+  assert.equal(list.data.type, 'array');
+  assert.ok(list.meta.properties.pagination.properties.hasNextPage);
+  const saved = list.data.items.properties;
+  assert.deepEqual(saved.exception_type.enum, ['closed', 'modified_hours', 'blocked']);
+  assert.equal(saved.open_time.nullable, true);
+  assert.equal(saved.close_time.nullable, true);
+  assert.equal(saved.updated_at.format, 'date-time');
+  assert.deepEqual(exceptions.post.responses['201'].content['application/json'].schema.properties.data, list.data.items);
   assert.ok(response.body.paths['/bookings/price-preview']);
   assert.ok(response.body.paths['/bookings/hold']);
   assert.ok(response.body.paths['/bookings/{bookingId}/waiver']);

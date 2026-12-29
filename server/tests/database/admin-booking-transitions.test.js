@@ -177,11 +177,25 @@ test('venue overview and cancellation preserve the live calendar and ledger', as
     const changed = await overview();
     assert.equal(changed.stats.capacity_court_minutes, baseline.stats.capacity_court_minutes - 60);
     assert.equal(changed.stats.reserved_court_minutes, baseline.stats.reserved_court_minutes);
+    const percentage = 100 * changed.stats.reserved_court_minutes / changed.stats.capacity_court_minutes;
+    assert.equal(changed.stats.utilization, Number(percentage.toFixed(2)));
     assert.equal(await available(second.id, today, '16:00'), 'blocked');
     assert.notEqual(await available(court.id, today, '16:00'), 'blocked');
+    const selectionOnClosure = selection(second.id, today, '16:00');
+    await auth(http.post(base + '/bookings/walk-in/price-preview'), staff).send(selectionOnClosure).expect(409);
+    await auth(http.post(api + '/bookings/hold'), player).send({ ...selectionOnClosure, venue_id: venue.id }).expect(409);
     await auth(http.delete(base + '/exceptions/' + exception.id), manager)
       .query({ expected_updated_at: exception.updated_at }).expect(204);
     assert.equal((await overview()).stats.capacity_court_minutes, baseline.stats.capacity_court_minutes);
+
+    const hours = (await auth(create({
+      court_id: second.id, exception_type: 'modified_hours', open_time: '10:00', close_time: '12:30',
+    }), manager).expect(201)).body.data;
+    const shortened = await overview();
+    assert.equal(shortened.stats.capacity_court_minutes, baseline.stats.capacity_court_minutes - 21 * 60);
+    assert.equal(shortened.stats.reserved_court_minutes, baseline.stats.reserved_court_minutes);
+    await auth(http.delete(base + '/exceptions/' + hours.id), manager)
+      .query({ expected_updated_at: hours.updated_at }).expect(204);
 
     const closedDate = dateOffset(today, 2);
     const closed = await auth(http.post(base + '/exceptions'), manager).send({

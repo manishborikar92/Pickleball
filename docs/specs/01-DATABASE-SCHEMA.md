@@ -278,10 +278,10 @@ Daily overrides that paint over the standard schedule for a specific date.
 | `venue_id` | UUID | FK → venues.id, NOT NULL | |
 | `court_id` | UUID | FK → courts.id | NULL means applies to all courts at venue |
 | `exception_date` | DATE | NOT NULL | |
-| `exception_type` | VARCHAR(20) | NOT NULL | Enum: closed, modified_hours, blocked |
-| `open_time` | TIME | | Start of modified hours or a timed block |
-| `close_time` | TIME | | End of modified hours or a timed block |
-| `reason` | TEXT | | Admin note (e.g., "Tournament") |
+| `exception_type` | `ScheduleExceptionType` enum | NOT NULL | closed, modified_hours, blocked |
+| `open_time` | TIME | | Start of modified hours or a timed closure |
+| `close_time` | TIME | | End of modified hours or a timed closure |
+| `reason` | TEXT | | Internal operator note, up to 500 characters through the API |
 | `created_by` | UUID | FK → users.id | |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | Administrative edit revision |

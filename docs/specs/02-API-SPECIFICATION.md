@@ -1073,11 +1073,13 @@ Admin operations require a valid JWT from an active admin password session. The 
 
 Schedule creation requires `court_id`, `day_of_week` (unique integers, Sunday = 0), `open_time`, `close_time`, and `slot_duration_mins` (30, 60, 90, or 120). `is_active` defaults to true. PATCH accepts any of these fields except `court_id`. Only one active template may cover a court on a given weekday.
 
-An exception has `exception_date`, `exception_type` (`closed`, `modified_hours`, or `blocked`), optional `court_id` (null for all courts), and optional `reason` up to 500 characters. Modified hours and timed blocks require `open_time` and `close_time`. Times use 24-hour `HH:mm`. Exception writes apply to today and later in the venue's timezone. List filters are `from`, `to`, `court_id`, `page`, and `limit`.
+An exception has `exception_date`, `exception_type` (`closed`, `modified_hours`, or `blocked`), optional `court_id` (null for all courts), and optional `reason` up to 500 characters. Modified hours and timed closures require `open_time` and `close_time` in increasing 24-hour `HH:mm` order. Omit both times for a full-day closure. Exception writes apply to today and later in the venue's timezone. List filters are `from`, `to`, `court_id`, `page`, and `limit`.
 
-The reason is an internal operator note. The audit event records the applicable date, court scope, exception type, and times before and after the write where available. Public availability uses the effective calendar.
+The reason is an internal operator note. Send null to clear it. The audit event records the applicable date, court scope, exception type, and times before and after the write where available. Public availability and audit metadata omit the note.
 
-The date filters are inclusive. `court_id` matches exceptions explicitly assigned to that court. Omit it to include every court and venue-wide exceptions. `page` defaults to 1 and `limit` defaults to 20 (maximum 100). `/admin/schedule` preserves these filters in its URL and pagination links and displays validation feedback for malformed filter values.
+The date filters are inclusive. `court_id` matches exceptions explicitly assigned to that court. Omit it to include every court and venue-wide exceptions. `page` defaults to 1 and `limit` defaults to 20 (maximum 100). The API lists all dates when both date filters are omitted. The `/admin/schedule` page defaults From to venue-local today. All dates clears the date range and preserves the court and page size.
+
+The list returns an array in `data` and page information in `meta.pagination`. Create and update return one exception in `data`. Each record includes `id`, `updated_at` and the exception fields, with null times for a full-day closure. A second hours override or an overlapping timed closure for the same date and scope returns `409 EXCEPTION_OVERLAP`.
 
 Writes that newly displace a customer booking or unexpired hold return `409 CALENDAR_BOOKING_CONFLICT` with the affected booking and interval. An absent item at an authorized venue returns `404`. The earlier draft's flat item URLs have been replaced by the scoped item paths in this table.
 

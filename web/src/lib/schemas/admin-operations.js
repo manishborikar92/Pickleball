@@ -59,7 +59,7 @@ const exceptionFields = {
   exception_type: z.enum(["closed", "modified_hours", "blocked"]),
   open_time: time.optional(),
   close_time: time.optional(),
-  reason: note.nullable(),
+  reason: note.refine((value) => !value.includes("\0"), "Enter a valid internal note.").nullable(),
 };
 export const exceptionSchema = z.strictObject(exceptionFields).superRefine((value, context) => {
   if (value.exception_type === "closed") {

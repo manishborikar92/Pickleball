@@ -28,7 +28,8 @@ const exceptionFields = {
   exception_type: exceptionType,
   open_time: localTime,
   close_time: localTime,
-  reason: Joi.string().trim().max(500).allow(null),
+  reason: Joi.string().trim().max(500).allow(null)
+    .custom((value, helpers) => value.includes('\0') ? helpers.error('any.invalid') : value),
 };
 
 export const createExceptionSchema = strict({

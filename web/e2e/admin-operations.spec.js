@@ -15,11 +15,6 @@ async function expectReachable(page, name) {
   })).toBe(true);
 }
 
-test.afterAll(async ({ request }) => {
-  const cleanup = await request.post(`${fixtureApi}/__test/operations/cleanup`);
-  expect(cleanup.ok()).toBeTruthy();
-});
-
 test("operate hours, date exceptions, walk-ins and cancellations", async ({ page, browser, request }) => {
   // This workflow includes the full desktop audit, customer onboarding and
   // walk-in and cancellation workflows.
@@ -190,6 +185,23 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await expect(page.getByRole("status")).toContainText("Exception deleted.");
   await expect(page.getByRole("heading", { name: "Date exceptions", exact: true })).toBeFocused();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("available");
+
+  const replacement = await request.post(exceptionUrl, { headers, data: {
+    exception_date: fixture.tomorrow, exception_type: "closed", court_id: fixture.courtId,
+  } });
+  expect(replacement.status()).toBe(201);
+  const removed = (await replacement.json()).data;
+  await page.reload();
+  await deleteException.click();
+  const deletion = await request.delete(exceptionUrl + "/" + removed.id, {
+    headers, params: { expected_updated_at: removed.updated_at },
+  });
+  expect(deletion.status()).toBe(204);
+  await confirmation.getByRole("button", { name: "Confirm deletion" }).click();
+  await expect(page.getByText("This exception is no longer available.")).toBeVisible();
+  await expect(confirmation.getByRole("button", { name: "Confirm deletion" })).toBeDisabled();
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(exception).toHaveCount(0);
 
   await filters.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
   await filters.getByLabel("Through", { exact: true }).fill(fixture.today);

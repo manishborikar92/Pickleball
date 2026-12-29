@@ -55,13 +55,20 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     const effect = { exception_date: dates.tomorrow, exception_type: 'blocked', court_id: court.id, open_time: '11:30', close_time: '12:15' };
     const exception = { ...effect, reason: 'Private inspection note' };
     await auth(http.post(`${base}/exceptions`), manager).send({ ...exception, exception_date: '2026-02-29' }).expect(400);
+    await auth(http.post(`${base}/exceptions`), manager).send({ ...exception, reason: 'Inspection\0note' }).expect(400);
+    await auth(http.post(`${base}/exceptions`), manager).send({ ...exception, court_id: foreignCourt.id }).expect(400);
+    await auth(http.post(`${base}/exceptions`), manager).send({ ...exception, exception_date: dateOffset(today, -1) }).expect(400);
+    await auth(http.get(`${base}/exceptions`), staff).expect(403);
+    await auth(http.post(`${base}/exceptions`), customer).send(exception).expect(403);
     const duplicate = await Promise.all([
       auth(http.post(`${base}/exceptions`), manager).send(exception),
       auth(http.post(`${base}/exceptions`), manager).send(exception),
     ]);
     assert.deepEqual(duplicate.map(({ status }) => status).sort(), [201, 409]);
     const exceptionId = duplicate.find(({ status }) => status === 201).body.data.id;
-    const before = slotsAt(await available(dates.tomorrow).expect(200), court.id);
+    const publicResponse = await available(dates.tomorrow).expect(200);
+    assert.doesNotMatch(JSON.stringify(publicResponse.body), /Private inspection note/);
+    const before = slotsAt(publicResponse, court.id);
     assert.equal(before.find((slot) => slot.start_time === '11:00').status, 'blocked');
     assert.equal(before.find((slot) => slot.start_time === '12:00').status, 'blocked');
     const changed = await auth(http.patch(`${base}/exceptions/${exceptionId}`), manager).send({
@@ -73,6 +80,8 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     const exceptions = await auth(http.get(`${base}/exceptions`), manager).query({ from: dates.tomorrow, limit: 1 }).expect(200);
     assert.equal(exceptions.body.meta.pagination.total, 1);
     const previous = duplicate.find(result => result.status === 201).body.data.updated_at;
+    await auth(http.patch(`${base}/exceptions/${exceptionId}`), staff).send({ expected_updated_at: previous, reason: 'Test' }).expect(403);
+    await auth(http.delete(`${base}/exceptions/${exceptionId}`), staff).query({ expected_updated_at: previous }).expect(403);
     await auth(http.delete(base + "/exceptions/" + exceptionId), manager).query({ expected_updated_at: previous }).expect(409);
     await auth(http.delete(base + "/exceptions/" + exceptionId), manager).query({ expected_updated_at: changed.body.data.updated_at }).expect(204);
     await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).query({ expected_updated_at: changed.body.data.updated_at }).expect(404);
@@ -83,6 +92,24 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.deepEqual(audit.find(row => row.action === 'exception:create').metadata, { current: effect });
     assert.deepEqual(audit.find(row => row.action === 'exception:update').metadata, { previous: effect, current: modified });
     assert.deepEqual(audit.find(row => row.action === 'exception:delete').metadata, { previous: modified });
+  });
+
+  await t.test('stale partial time edits require review after a concurrent full-day closure', async () => {
+    const created = (await auth(http.post(`${base}/exceptions`), manager).send({
+      exception_date: dates.later, court_id: court.id, exception_type: 'blocked', open_time: '09:00', close_time: '10:00',
+    }).expect(201)).body.data;
+    const path = `${base}/exceptions/${created.id}`;
+    const closed = (await auth(http.patch(path), manager).send({
+      expected_updated_at: created.updated_at, exception_type: 'closed',
+    }).expect(200)).body.data;
+    assert.equal(closed.open_time, null);
+    assert.equal(closed.close_time, null);
+    const stale = await auth(http.patch(path), manager).send({
+      expected_updated_at: created.updated_at, close_time: '11:00',
+    }).expect(409);
+    assert.equal(stale.body.data.code, 'STALE_ADMIN_EDIT');
+    await auth(http.patch(path), manager).send({ expected_updated_at: closed.updated_at, close_time: '11:00' }).expect(400);
+    await auth(http.delete(path), manager).query({ expected_updated_at: closed.updated_at }).expect(204);
   });
 
   await t.test('daily exception filters combine exact court scope, dates and pagination', async () => {
@@ -168,6 +195,7 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal(slotsAt(await available(today).expect(200), court.id).find((slot) => slot.start_time === '11:00').status, 'booked');
     const closure = await auth(http.post(`${base}/exceptions`), manager).send({ exception_date: today, exception_type: 'closed' }).expect(409);
     assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
+    assert.equal(closure.body.data.booking_id, id);
   });
 
   await t.test('customer holds, walk-ins and calendar edits cannot claim the same court time', async () => {
@@ -184,6 +212,15 @@ test('admin calendar and reservations enforce venue permissions and commit opera
       auth(http.post(`${api}/bookings/hold`), customer).send({ ...selection(second.id, dates.tomorrow, '14:00'), venue_id: venue.id }),
     ]);
     assert.deepEqual([edit.status, book.status].sort(), [201, 409]);
+    // The racing customer may already hold two slots. Exercise the calendar guard with a fresh customer.
+    const holder = await fixture.person(null, 'customer_otp');
+    const hold = await auth(http.post(`${api}/bookings/hold`), holder)
+      .send({ ...selection(court.id, dates.tomorrow, '15:00'), venue_id: venue.id }).expect(201);
+    const closure = await auth(http.post(`${base}/exceptions`), manager).send({
+      exception_date: dates.tomorrow, exception_type: 'blocked', court_id: court.id, open_time: '15:45', close_time: '16:15',
+    }).expect(409);
+    assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
+    assert.equal(closure.body.data.booking_id, hold.body.data.booking_id);
   });
 
   await t.test('an independent connection rejects differently aligned active intervals', async () => {

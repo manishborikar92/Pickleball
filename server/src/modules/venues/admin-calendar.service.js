@@ -146,6 +146,8 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         const current = id && await repository.findException(tx, venueId, id);
         if (id && !current) throw new NotFoundError('Exception not found');
         if (current) assertFutureDate(toDateOnly(current.exceptionDate), today);
+        // Check the revision under the venue lock before merging a partial edit into changed values.
+        const revision = current && nextRevision(current, remove ? expected : input.expected_updated_at, now);
         let data;
         if (!remove) {
           const date = input.exception_date ?? toDateOnly(current?.exceptionDate);
@@ -186,10 +188,7 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         const checkedAt = clock();
         await requireManagementPermission(tx, principal, venueId, Permissions.EDIT_SCHEDULE, checkedAt);
         for (const row of scopes) assertFutureDate(toDateOnly(row.exceptionDate), venueLocalDateTime(checkedAt, timezone).date);
-        if (current) {
-          const revision = nextRevision(current, remove ? expected : input.expected_updated_at, checkedAt);
-          if (data) data.updatedAt = revision;
-        }
+        if (current && data) data.updatedAt = revision;
         const rows = await repository.findCommitments(tx, venueId, { dates, courtIds, now: checkedAt });
         if (rows.length) {
           const schedules = await repository.findSchedules(tx, venueId, courtIds?.length === 1 ? courtIds[0] : undefined);

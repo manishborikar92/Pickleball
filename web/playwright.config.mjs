@@ -9,6 +9,7 @@ export default defineConfig({
   timeout: 60000,
   // Admin workflows share the seeded venue, authentication quotas and fixture cleanup.
   workers: 1,
+  globalTeardown: "./e2e/operations-cleanup.mjs",
   outputDir: ".next/lifecycle-test-results",
   use: {
     baseURL: web,

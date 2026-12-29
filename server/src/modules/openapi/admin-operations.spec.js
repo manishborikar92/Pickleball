@@ -109,6 +109,18 @@ const array = (items) => ({ type: 'array', items });
 const count = { type: 'integer', minimum: 0 };
 const amount = { type: 'number' };
 const instant = { type: 'string', format: 'date-time' };
+const paginated = (items) => object({
+  success: { type: 'boolean' }, message: { type: 'string' }, data: array(items),
+  meta: object({ pagination: object({
+    page: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
+    total: count, totalPages: count, hasNextPage: { type: 'boolean' }, hasPreviousPage: { type: 'boolean' },
+  }) }),
+});
+const savedException = object({
+  id: uuid(), updated_at: instant, ...exception,
+  open_time: { ...exception.open_time, nullable: true },
+  close_time: { ...exception.close_time, nullable: true },
+});
 const bookingState = { type: 'string', enum: bookingStatuses };
 const bookingType = { type: 'string', enum: ['online', 'walk_in'] };
 const previewAdjustment = object({
@@ -289,17 +301,24 @@ export const adminOperationsPaths = {
       required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{scheduleUpdatedAt}}', close_time: '21:00' }, statuses: { 200: 'Updated template', 409: 'STALE_ADMIN_EDIT or SCHEDULE_OVERLAP or CALENDAR_BOOKING_CONFLICT' } }),
   },
   [`${root}/exceptions`]: {
-    get: operation({ summary: 'List daily exceptions', permission: 'edit_schedule', parameters: exceptionListParameters, statuses: { 200: 'Paginated exceptions' }, detail: 'court_id filters explicitly assigned exceptions. Omit it to include venue-wide and all court-specific exceptions.' }),
+    get: operation({
+      summary: 'List daily exceptions', permission: 'edit_schedule', parameters: exceptionListParameters,
+      statuses: { 200: 'Paginated exceptions' }, successSchema: paginated(savedException),
+      detail: 'Dates are inclusive. court_id filters explicitly assigned exceptions. Omit it to include venue-wide and all court-specific exceptions.',
+    }),
     post: operation({
       summary: 'Create a daily exception', permission: 'edit_schedule', properties: exception,
-      required: ['exception_type', 'exception_date'], statuses: { 201: 'Created exception' },
-      detail: 'Omit times for a closure. Supply both times for modified hours and timed blocks.',
+      required: ['exception_type', 'exception_date'], successSchema: courtResponse(savedException),
+      statuses: { 201: 'Created exception', 409: 'EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' },
+      detail: 'Use today or a later venue-local date. Omit court_id or send null for all courts. Omit times for a full-day closure. Supply both times for modified hours and timed closures.',
     }),
   },
   [`${root}/exceptions/{id}`]: {
     patch: operation({ summary: 'Update a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId')], properties: { ...exception, expected_updated_at: revision('exception') },
-      required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{exceptionUpdatedAt}}', reason: 'Holiday' }, statuses: { 200: 'Updated exception', 409: 'STALE_ADMIN_EDIT or EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT' } }),
-    delete: operation({ summary: 'Delete a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId'), { name: 'expected_updated_at', in: 'query', required: true, example: '{{exceptionUpdatedAt}}', schema: revision('exception') }], statuses: { 204: 'Exception deleted', 409: 'STALE_ADMIN_EDIT or CALENDAR_BOOKING_CONFLICT' } }),
+      required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{exceptionUpdatedAt}}', reason: 'Holiday' },
+      successSchema: courtResponse(savedException),
+      statuses: { 200: 'Updated exception', 409: 'STALE_ADMIN_EDIT or EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' } }),
+    delete: operation({ summary: 'Delete a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId'), { name: 'expected_updated_at', in: 'query', required: true, example: '{{exceptionUpdatedAt}}', schema: revision('exception') }], statuses: { 204: 'Exception deleted', 409: 'STALE_ADMIN_EDIT or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' } }),
   },
   [`${root}/bookings`]: {
     get: operation({
@@ -309,11 +328,7 @@ export const adminOperationsPaths = {
         { name: 'booking_type', in: 'query', example: 'online', schema: { type: 'string', enum: ['online', 'walk_in'] } },
         { name: 'status', example: 'confirmed', in: 'query', schema: { type: 'string', enum: bookingStatuses } }],
       statuses: { 200: 'Paginated bookings' },
-      successSchema: object({
-        success: { type: 'boolean' }, message: { type: 'string' }, data: array(adminBooking),
-        meta: object({ pagination: object({ page: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 },
-          total: count, totalPages: count, hasNextPage: { type: 'boolean' }, hasPreviousPage: { type: 'boolean' } }) }),
-      }),
+      successSchema: paginated(adminBooking),
     }),
   },
   [`${root}/bookings/availability`]: {
@@ -324,6 +339,7 @@ export const adminOperationsPaths = {
         { name: 'kind', in: 'query', required: true, schema: { type: 'string', enum: ['walk_in'] }, example: 'walk_in' },
       ],
       statuses: { 200: 'Venue-local walk-in slots' },
+      successSchema: courtResponse({ $ref: '#/components/schemas/VenueAvailability' }),
     }),
   },
   [`${root}/bookings/walk-in/price-preview`]: {
