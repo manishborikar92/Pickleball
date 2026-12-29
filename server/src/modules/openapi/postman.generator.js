@@ -203,7 +203,7 @@ const createPostmanEnvironment = ({
     { key: 'mechanismId', value: '', type: 'default', enabled: true },
     { key: 'instanceId', value: '', type: 'default', enabled: true },
     { key: 'courtId', value: '', type: 'default', enabled: true },
-    ...['schedule', 'exception', 'pricingRule', 'coupon', 'mechanism'].map(key => ({ key: key + 'UpdatedAt', value: '', type: 'default', enabled: true })),
+    ...['schedule', 'exception', 'baseRate', 'pricingRule', 'coupon', 'mechanism'].map(key => ({ key: key + 'UpdatedAt', value: '', type: 'default', enabled: true })),
     { key: 'courtUpdatedAt', value: '', type: 'default', enabled: true },
     { key: 'scheduleId', value: '', type: 'default', enabled: true },
     { key: 'exceptionId', value: '', type: 'default', enabled: true },

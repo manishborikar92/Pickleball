@@ -77,7 +77,7 @@ test('pricing administration authenticates every operation and isolates venues a
   const flat = { type: 'court_modifier', environment: 'outdoor', adjustment_type: 'flat', value: 100 };
   const second = (await auth(http.post(`${base}/pricing-rules`), manager).send({ name: 'Outdoor', rule: flat }).expect(201)).body.data;
   const flash = (await auth(http.post(`${base}/pricing-rules`), manager).send({
-    name: 'Flash', rule: { type: 'flash_sale', start_time: '11:00', end_time: '12:00', adjustment_type: 'percentage', value: -50 },
+    name: 'Timed discount', rule: { type: 'flash_sale', start_time: '11:00', end_time: '12:00', adjustment_type: 'percentage', value: -50 },
   }).expect(201)).body.data;
   assert.equal(flash.rule.start_time, '11:00');
   await auth(http.patch(`${otherBase}/pricing-rules/${first.id}`), coworker).send({ expected_updated_at: first.updated_at, priority: 50 }).expect(404);

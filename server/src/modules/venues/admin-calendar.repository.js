@@ -57,7 +57,7 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
     },
 
     findCourt(tx, venueId, id) {
-      return tx.court.findFirst({ where: { id, venueId, deletedAt: null } });
+      return tx.court.findFirst({ where: { id, venueId, deletedAt: null }, include: { basePrice: true } });
     },
 
     lockPendingBookings(tx, venueId, { courtIds, startDate, dates }) {

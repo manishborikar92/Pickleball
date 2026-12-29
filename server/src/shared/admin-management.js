@@ -46,12 +46,12 @@ export async function auditManagement(tx, { principal, venueId, userId, action, 
 }
 
 export function nextRevision(current, expected, now = new Date()) {
-  if (current.updatedAt.toISOString() !== expected) {
+  if ((current?.updatedAt.toISOString() ?? null) !== expected) {
     throw new ConflictError('Another administrator changed this record. Reload and review the latest values.', {
       code: 'STALE_ADMIN_EDIT',
     });
   }
-  return new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1));
+  return current ? new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1)) : now;
 }
 
 export async function auditConfiguration(tx, context, action, resourceId, metadata = {}) {

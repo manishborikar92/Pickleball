@@ -84,6 +84,22 @@ test('availability generates slots from active schedules with server unit prices
   assert.equal(result.courts[1].slots[0].unit_price, 550);
 });
 
+test('an available slot with a missing or invalid rate fails the venue response for priced workflows', async () => {
+  for (const basePrice of [null, { amount: 0 }, { amount: -50 }]) {
+    const service = createService({ courts: [courts[0], { ...courts[1], basePrice }] });
+    const input = { venueId: venue.id, date: '2026-06-17' };
+    for (const kind of ['customer', 'walk_in']) {
+      await assert.rejects(service.getAvailability({ ...input, kind }), (error) =>
+        error.details.code === 'INVALID_PRICE_CONFIGURATION' && error.details.court_id === courts[1].id);
+    }
+    for (const kind of ['admin_block', 'overview']) {
+      assert.equal((await service.getAvailability({ ...input, kind })).courts.length, 2);
+    }
+  }
+  const closed = createService({ courts: [courts[0], { ...courts[1], basePrice: null }], schedules: [schedules[0]] });
+  assert.equal((await closed.getAvailability({ venueId: venue.id, date: '2026-06-18' })).courts[1].slots.length, 0);
+});
+
 test('ambiguous court schedules close availability instead of selecting an arbitrary record', async () => {
   const service = createService({ schedules: [...schedules, { ...schedules[0], id: 'duplicate' }] });
   await assert.rejects(service.getAvailability({ venueId: venue.id, date: '2026-06-18' }), (error) => error.details.code === 'INVALID_CALENDAR_CONFIGURATION');

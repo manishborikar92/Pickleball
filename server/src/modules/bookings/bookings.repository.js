@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
-import { getPrisma } from '../../lib/prisma.js';
+import { getPrisma, readSnapshot } from '../../lib/prisma.js';
 import { AppError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 import { formatTime, getBookingEndUtc, getBookingStartUtc, toDateValue, venueLocalDateTime, minutesToTimeDate, timeToMinutes } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
@@ -170,17 +170,17 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       return withVenueCalendarLock({ db: db(), venueId }, work);
     },
 
-    async getHoldContext({ venueId, couponCode, tx }) {
-      const client = tx || db();
-      const queries = [
-        () => client.venue.findFirst({
+    getHoldContext({ venueId, couponCode, tx }) {
+      const read = async (client) => {
+        const venue = await client.venue.findFirst({
           where: {
             id: venueId,
             deletedAt: null,
             isActive: true,
           },
-        }),
-        () => client.court.findMany({
+        });
+        if (!venue) throw new NotFoundError('Venue not found');
+        const courts = await client.court.findMany({
           where: {
             venueId,
             deletedAt: null,
@@ -189,32 +189,19 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
             basePrice: true,
           },
           orderBy: { displayOrder: 'asc' },
-        }),
-        () => client.pricingRule.findMany({
+        });
+        const pricingRules = await client.pricingRule.findMany({
           where: {
             venueId,
             isActive: true,
           },
           orderBy: pricingRuleOrder,
-        }),
-        () => couponCode ? client.coupon.findUnique({ where: { code: couponCode } }) : null,
-      ];
-      const result = [];
-      if (tx) {
-        for (const query of queries) result.push(await query());
-      }
-      const [venue, courts, pricingRules, coupon] = tx ? result : await Promise.all(queries.map((query) => query()));
+        });
+        const coupon = couponCode ? await client.coupon.findUnique({ where: { code: couponCode } }) : null;
 
-      if (!venue) {
-        throw new NotFoundError('Venue not found');
-      }
-
-      return {
-        venue,
-        courts,
-        pricingRules,
-        coupon,
+        return { venue, courts, pricingRules, coupon };
       };
+      return tx ? read(tx) : readSnapshot(db(), read);
     },
 
     async checkQuotedCoupon({ tx, coupon, venueId, userId, phone, now }) {

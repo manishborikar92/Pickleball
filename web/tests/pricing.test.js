@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { couponQuoteFeedback, isCouponError } from "../src/lib/couponFeedback.js";
 import { pricingDateTimeToIso, pricingLocalDateTime } from "../src/lib/pricingDates.js";
-import { adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema } from "../src/lib/schemas/admin-pricing.js";
+import { baseRateSchema, pricingPreviewSchema, adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema } from "../src/lib/schemas/admin-pricing.js";
 import { normalizePricePreviewResponse } from "../src/lib/normalizers.js";
 import { getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
 
@@ -30,6 +30,21 @@ test("a fully discounted online booking reports that no payment was required", (
   assert.equal(receipt.isWalletOnly, false);
 });
 
+test("base rate edits require a positive amount and an observed revision or explicit absence", () => {
+  const valid = { amount: 550.25, expected_updated_at: "2026-12-27T09:00:00.000Z" };
+  assert.ok(baseRateSchema.safeParse(valid).success);
+  assert.ok(baseRateSchema.safeParse({ ...valid, expected_updated_at: null }).success);
+  for (const amount of [0, -1, 0.001, 100000000, "500", null, NaN, Infinity]) {
+    assert.equal(baseRateSchema.safeParse({ ...valid, amount }).success, false);
+  }
+  assert.equal(baseRateSchema.safeParse({ amount: 500 }).success, false);
+  const query = { court_id: "22222222-2222-4222-8222-222222222222", slot_date: "2024-02-29", slot_start_time: "23:59" };
+  assert.ok(pricingPreviewSchema.safeParse(query).success);
+  for (const invalid of [{ slot_date: "2025-02-29" }, { slot_start_time: "24:00" }, { court_id: "other" }, { coupon_code: "FREE" }]) {
+    assert.equal(pricingPreviewSchema.safeParse({ ...query, ...invalid }).success, false);
+  }
+});
+
 test("pricing actions validate definitions and support small activation and priority patches", () => {
   const coupon = { code: " first10 ", discount_type: "percentage", discount_value: 10, max_uses_total: null,
     max_uses_per_phone: 1, valid_from: null, valid_until: null, is_active: true };
@@ -40,7 +55,7 @@ test("pricing actions validate definitions and support small activation and prio
   assert.equal(adminCouponPatchSchema.safeParse({ expected_updated_at }).success, false);
   assert.equal(adminCouponPatchSchema.safeParse({ is_active: false }).success, false);
   assert.equal(adminCouponPatchSchema.safeParse({}).success, false);
-  const rule = { name: "Lunch flash sale", court_id: null, priority: 10, is_active: true, rule: {
+  const rule = { name: "Lunch timed discount", court_id: null, priority: 10, is_active: true, rule: {
     type: "flash_sale", start_time: "12:00", end_time: "13:00", adjustment_type: "percentage", value: -50,
   } };
   assert.equal(adminRuleCreateSchema.safeParse(rule).success, true);

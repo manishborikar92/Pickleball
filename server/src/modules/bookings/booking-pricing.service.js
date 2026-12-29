@@ -4,7 +4,7 @@ import {
   roundMoney,
   timeToMinutes,
 } from './booking-time.js';
-import { MAX_PRICE } from '../venues/coupons.js';
+import { MAX_PRICE, requireBaseRate } from '../venues/base-prices.js';
 import { ConflictError } from '../../utils/api-error.js';
 
 const getAmount = (value) => {
@@ -70,27 +70,48 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
     throw new Error('taxRate is required to initialize BookingPricingService');
   }
 
+  const calculateUnitPrice = ({ court, slotDate, slotStartTime, pricingRules = [] }, adjustments) => {
+    let amount = requireBaseRate(court);
+    const activeRules = pricingRules
+      .filter((rule) => rule?.isActive !== false && (!rule.courtId || rule.courtId === court.id))
+      .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
+
+    for (const { id, name, priority, rule } of activeRules) {
+      if (!matchesRule({ rule, court, slotDate, slotStartTime })) continue;
+      amount = applyAdjustment(amount, rule);
+      adjustments?.push({
+        id, name, priority, type: rule.type, adjustment_type: rule.adjustment_type, value: rule.value,
+      });
+    }
+    return roundMoney(Math.max(0, amount));
+  };
+
+  const totals = (subtotal, coupon) => {
+    const normalizedCoupon = normalizeCoupon(coupon);
+    let couponDiscount = 0;
+    if (normalizedCoupon?.discountType === 'flat') {
+      couponDiscount = Math.min(normalizedCoupon.discountValue, subtotal);
+    } else if (normalizedCoupon?.discountType === 'percentage') {
+      couponDiscount = subtotal * normalizedCoupon.discountValue / 100;
+    }
+
+    const taxable = Math.max(0, subtotal - couponDiscount);
+    const tax = roundMoney(taxable * taxRate);
+    const total = roundMoney(taxable + tax);
+    if (![subtotal, tax, total].every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_PRICE)) {
+      throw new ConflictError('The selection price is outside the supported range', { code: 'PRICE_OUT_OF_RANGE' });
+    }
+    return { subtotal, coupon_discount: roundMoney(couponDiscount), tax, total };
+  };
+
   return {
-    calculateUnitPrice({
-      court,
-      slotDate,
-      slotStartTime,
-      pricingRules = [],
-    }) {
-      const base = getAmount(court.basePrice?.amount);
-      const activeRules = pricingRules
-        .filter((rule) => rule?.isActive !== false && (!rule.courtId || rule.courtId === court.id))
-        .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
+    calculateUnitPrice,
 
-      const adjusted = activeRules.reduce((amount, pricingRule) => {
-        const rule = pricingRule.rule || {};
-        if (!matchesRule({ rule, court, slotDate, slotStartTime })) {
-          return amount;
-        }
-        return applyAdjustment(amount, rule);
-      }, base);
-
-      return roundMoney(Math.max(0, adjusted));
+    previewUnit(selection) {
+      const adjustments = [];
+      const unit_price = calculateUnitPrice(selection, adjustments);
+      const { tax, total } = totals(unit_price);
+      return { base_rate: Number(selection.court.basePrice.amount), adjustments, unit_price, tax, total };
     },
 
     buildQuote({
@@ -100,9 +121,10 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
       slotDurationMins = 60,
       pricingRules = [],
       coupon = null,
+      kind = 'customer',
     }) {
       const units = courts.flatMap((court) => slotStartTimes.map((slotStartTime) => {
-        const unitPrice = this.calculateUnitPrice({
+        const unitPrice = kind === 'admin_block' ? 0 : calculateUnitPrice({
           court,
           slotDate,
           slotStartTime,
@@ -119,21 +141,6 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
       }));
 
       const subtotal = roundMoney(units.reduce((sum, unit) => sum + unit.unit_price, 0));
-      const normalizedCoupon = normalizeCoupon(coupon);
-      let couponDiscount = 0;
-
-      if (normalizedCoupon?.discountType === 'flat') {
-        couponDiscount = Math.min(normalizedCoupon.discountValue, subtotal);
-      } else if (normalizedCoupon?.discountType === 'percentage') {
-        couponDiscount = subtotal * normalizedCoupon.discountValue / 100;
-      }
-
-      const taxable = Math.max(0, subtotal - couponDiscount);
-      const tax = roundMoney(taxable * taxRate);
-      const total = roundMoney(taxable + tax);
-      if (![subtotal, tax, total].every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_PRICE)) {
-        throw new ConflictError('The selection price is outside the supported range', { code: 'PRICE_OUT_OF_RANGE' });
-      }
       const sessionStart = slotStartTimes[0];
       const sessionEnd = addMinutesToTime(slotStartTimes[slotStartTimes.length - 1], slotDurationMins);
 
@@ -144,13 +151,7 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
         session_start_time: sessionStart,
         session_end_time: sessionEnd,
         session_duration_mins: slotStartTimes.length * slotDurationMins,
-        price_breakdown: {
-          units,
-          subtotal,
-          coupon_discount: roundMoney(couponDiscount),
-          tax,
-          total,
-        },
+        price_breakdown: { units, ...totals(subtotal, coupon) },
       };
     }
   };

@@ -1,4 +1,4 @@
-import { getPrisma } from '../../lib/prisma.js';
+import { getPrisma, readSnapshot } from '../../lib/prisma.js';
 import { occupyingStatuses } from './venue-calendar.js';
 import { pricingRuleOrder } from './pricing-rules.js';
 
@@ -66,24 +66,23 @@ export const createVenuesRepository = ({ prisma } = {}) => {
       return venue ? serializeVenue(venue) : null;
     },
 
-    async getAvailabilityContext({ venueId, date, kind, tx, baseContext }) {
-      const slotDate = new Date(`${date}T00:00:00.000Z`);
-      const client = tx || db();
+    getAvailabilityContext({ venueId, date, kind, baseContext, tx }) {
+      const read = async (client) => {
+        const slotDate = new Date(`${date}T00:00:00.000Z`);
 
-      const venue = baseContext?.venue ?? await client.venue.findFirst({
-        where: {
-          id: venueId,
-          deletedAt: null,
-          isActive: true,
-        },
-      });
+        const venue = baseContext?.venue ?? await client.venue.findFirst({
+          where: {
+            id: venueId,
+            deletedAt: null,
+            isActive: true,
+          },
+        });
 
-      if (!venue) {
-        return { venue: null };
-      }
+        if (!venue) {
+          return { venue: null };
+        }
 
-      const queries = [
-        () => baseContext?.courts ?? client.court.findMany({
+        const courts = baseContext?.courts ?? await client.court.findMany({
           where: {
             venueId,
             deletedAt: null,
@@ -92,20 +91,20 @@ export const createVenuesRepository = ({ prisma } = {}) => {
             basePrice: true,
           },
           orderBy: { displayOrder: 'asc' },
-        }),
-        () => client.schedule.findMany({
+        });
+        const schedules = await client.schedule.findMany({
           where: {
             venueId,
             isActive: true,
           },
-        }),
-        () => client.scheduleException.findMany({
+        });
+        const scheduleExceptions = await client.scheduleException.findMany({
           where: {
             venueId,
             exceptionDate: slotDate,
           },
-        }),
-        () => client.bookingSlot.findMany({
+        });
+        const bookingSlots = await client.bookingSlot.findMany({
           where: {
             slotDate,
             booking: {
@@ -123,31 +122,25 @@ export const createVenuesRepository = ({ prisma } = {}) => {
               },
             },
           },
-        }),
-        () => baseContext?.pricingRules ?? client.pricingRule.findMany({
+        });
+        const pricingRules = baseContext?.pricingRules ?? await client.pricingRule.findMany({
           where: {
             venueId,
             isActive: true,
           },
           orderBy: pricingRuleOrder,
-        }),
-      ];
-      // Avoid overlapping queries on a single interactive transaction connection.
-      const result = [];
-      if (tx) {
-        for (const query of queries) result.push(await query());
-      }
-      const [courts, schedules, scheduleExceptions, bookingSlots, pricingRules] = tx
-        ? result : await Promise.all(queries.map((query) => query()));
+        });
 
-      return {
-        venue,
-        courts,
-        schedules,
-        scheduleExceptions,
-        bookingSlots,
-        pricingRules,
+        return {
+          venue,
+          courts,
+          schedules,
+          scheduleExceptions,
+          bookingSlots,
+          pricingRules,
+        };
       };
+      return tx ? read(tx) : readSnapshot(db(), read);
     },
   };
 };

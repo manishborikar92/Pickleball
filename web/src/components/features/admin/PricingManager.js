@@ -5,22 +5,25 @@ import { Button, Card, FormAlert } from "@/components/shared";
 import { reloadPricingList, saveCoupon, savePricingRule } from "@/lib/actions/adminPricing";
 import { pricingRuleTypes, pricingWeekdays } from "@/lib/schemas/admin-pricing";
 import { pricingDateTimeToIso, pricingLocalDateTime } from "@/lib/pricingDates";
+import { BaseRatesPanel } from "./BaseRatesPanel";
 import { AdminTabs } from "./AdminTabs";
 import { ManagerSurface } from "./ManagerSurface";
 import { OperationsField } from "./OperationsFields";
 import { useInlineEditor } from "./useInlineEditor";
 
-const ruleTypes = { time_modifier: "Time modifier", court_modifier: "Court modifier", flash_sale: "Flash sale" };
+const ruleTypes = { time_modifier: "Time modifier", court_modifier: "Court modifier", flash_sale: "Timed discount" };
 const panels = {
   coupons: { heading: "Coupons", noun: "coupon", action: saveCoupon },
-  rules: { heading: "Pricing rules", noun: "pricing rule", action: savePricingRule },
+  rules: { heading: "Price adjustments", noun: "pricing rule", action: savePricingRule },
 };
 
 export function PricingManager({ venue, tabs, activeTab, data, page }) {
   return (
     <ManagerSurface title="Pricing" description={venue.name + " · " + venue.timezone}>
       <AdminTabs {...{ tabs, activeTab }} label="Pricing sections">
-        <PricingPanel key={activeTab + page} kind={activeTab} initialData={data} venue={venue} page={page} />
+        {activeTab === "rates"
+          ? <BaseRatesPanel key={venue.id} initialData={data} venue={venue} />
+          : <PricingPanel key={activeTab + page} kind={activeTab} initialData={data} venue={venue} page={page} />}
       </AdminTabs>
     </ManagerSurface>
   );
@@ -142,6 +145,7 @@ function PricingItemDetail({ kind, row, venue }) {
   return <div className="text-sm text-muted">
     <p>{ruleTypes[rule.type] || rule.type} · {adjustment} · {court}{rule.environment && ` · ${rule.environment}`} · Priority {row.priority}</p>
     {(start || rule.days?.length > 0) && <p>{[start && end && `${start}–${end}`, rule.days?.join(", ")].filter(Boolean).join(" · ")}</p>}
+    {rule.type === "flash_sale" && <p>Repeats on matching days with no calendar expiry.</p>}
   </div>;
 }
 
@@ -252,6 +256,7 @@ function RuleFields({ row, venue, type, setType, fieldError }) {
         <option value="">Any environment</option><option value="indoor">Indoor</option><option value="outdoor">Outdoor</option>
       </OperationsField>}
     </div>
+    {type === "flash_sale" && <p className="text-sm text-muted">This discount repeats in the time window on matching days. It has no calendar expiry. Enter a negative adjustment.</p>}
     <fieldset>
       <legend className="text-sm font-bold text-muted">Weekdays (leave blank for any day)</legend>
       <div className="flex flex-wrap gap-x-3">

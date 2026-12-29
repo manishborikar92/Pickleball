@@ -376,9 +376,9 @@ Each unit's price is stored as `booking_slots.unit_price` for display in receipt
 
 For each (court_id, slot_start_time) combination:
 
-1. **Base Price** — Fetch `base_prices.amount` for the court.
+1. **Base Price** — Fetch the positive `base_prices.amount` for the court. The amount is per slot at every supported duration. A missing or invalid rate on an available slot fails the venue availability response for that date. A court needs a valid rate before activation.
 2. **Applicable Modifiers** — Load active `pricing_rules`. Match slot weekday and venue-local start time, court scope, and the court environment where configured.
-3. **Rule Priority** — Apply matching `time_modifier`, `court_modifier`, and `flash_sale` adjustments in descending priority. Equal priorities use creation time, then rule ID. Each adjustment uses the running unit price.
+3. **Rule Priority** — Apply matching `time_modifier`, `court_modifier`, and `flash_sale` adjustments in descending priority. Equal priorities use creation time, then rule ID. Each adjustment uses the running unit price. A timed discount (`flash_sale`) repeats during its time window on matching days and has no calendar expiry. The start is inclusive and the end is exclusive.
 4. Store result as `unit_price` for this slot unit.
 
 After all units are priced:
@@ -633,7 +633,7 @@ All notifications are delivered via the **Meta WhatsApp Cloud API (direct integr
 | Force Majeure Cancellation | **Deferred** | Additional automatic cancellation and credit notice; the cancellation transaction remains current-scope work |
 | Phantom Booking Apology | **Deferred** | Additional late-capture refund notice; payment reconciliation and refund handling remain available |
 | Inbound support messages | **Deferred** | Not built at launch (no inbound WhatsApp webhook route or support inbox UI exists in codebase) |
-| Flash Sale / Loyalty Promo | **Deferred** | Marketing campaign template dispatcher deferred |
+| Timed discount / Loyalty Promo | **Deferred** | Marketing campaign template dispatcher deferred |
 
 > **Scheduled Notifications Architecture (ADR-011):** The scheduling infrastructure, PostgreSQL outbox table (`notifications`), per-venue toggle configuration (`notification_settings`), and in-process outbox dispatcher sweeper (`dispatch-due-notifications` in `core/scheduler.js`) are fully built. In `dry_run` mode (default), the dispatcher logs messages and marks them sent. Delivery activates automatically when `NOTIFICATIONS_TRANSPORT_MODE=live` is configured with approved Meta templates.
 
@@ -673,7 +673,7 @@ Admins with `manage_courts` may edit court name, nullable surface type and opera
 
 ### 10.2 Pricing Management
 
-Admins with `edit_pricing` at the venue can add, edit, activate, or deactivate its coupons and pricing rules in the dashboard. Pricing rules are reordered by changing their numeric priority. Rule and discount value edits take effect on the next quote. Existing holds keep their quoted amounts subject to coupon eligibility at payment confirmation. Confirmed bookings retain their recorded amounts. Platform-wide coupons are provisioned through the operational CLI.
+Admins with `edit_pricing` at the venue can set court base rates and preview the effective price for any venue-local date and start time. The preview shows matching adjustments, the price before coupon and tax, and the total with tax. It does not check availability. Admins can add, edit, activate, or deactivate venue coupons and pricing rules in the dashboard. Pricing rules are reordered by changing their numeric priority. Base rate, rule and discount value edits take effect on the next quote. Existing holds keep their quoted amounts subject to coupon eligibility at payment confirmation. Confirmed bookings retain their recorded amounts. Platform-wide coupons are provisioned through the operational CLI.
 
 ### 10.3 Basic Admin Reporting (Launch)
 

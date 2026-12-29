@@ -113,12 +113,42 @@ test('pricing calculates 0 tax when taxRate is 0', () => {
   assert.equal(quote.price_breakdown.total, 500);
 });
 
-test('canonical prices preserve explicit zero and reject missing or retired representations', () => {
+test('configured base rates must be positive and precise, while admin blocks cost zero', () => {
   const service = createBookingPricingService({ taxRate: 0 });
   const selection = { slotDate: '2026-06-18', slotStartTime: '09:00' };
-  assert.equal(service.calculateUnitPrice({ ...selection, court: { ...courtOne, basePrice: { amount: 0 } } }), 0);
+  for (const amount of [0, -1, 0.001, 100000000, NaN, Infinity, null, 'bad']) {
+    assert.throws(() => service.calculateUnitPrice({ ...selection, court: { ...courtOne, basePrice: { amount } } }),
+      (error) => error.details.code === 'INVALID_PRICE_CONFIGURATION');
+  }
+  const block = service.buildQuote({ kind: 'admin_block', courts: [{ ...courtOne, basePrice: null }],
+    slotDate: selection.slotDate, slotStartTimes: [selection.slotStartTime] });
+  assert.equal(block.price_breakdown.total, 0);
   assert.throws(() => service.calculateUnitPrice({ ...selection, court: { id: courtOne.id, price: 500 } }),
     (error) => error.details.code === 'INVALID_PRICE_CONFIGURATION');
+});
+
+test('the preview reports ordered matching adjustments and the same tax as a one-slot quote', () => {
+  const service = createBookingPricingService({ taxRate: 0.18 });
+  const pricingRules = [
+    { id: 'discount', priority: 1, rule: { type: 'flash_sale', start_time: '09:00', end_time: '10:00',
+      days: ['Thursday'], adjustment_type: 'percentage', value: -10 } },
+    { id: 'flat', priority: 2, rule: { type: 'court_modifier', environment: 'outdoor', adjustment_type: 'flat', value: 50 } },
+    { id: 'other', priority: 3, courtId: courtTwo.id, rule: { type: 'court_modifier', adjustment_type: 'flat', value: 100 } },
+    { id: 'inactive', isActive: false, rule: { type: 'court_modifier', adjustment_type: 'flat', value: 200 } },
+  ];
+  const selection = { court: { ...courtOne, environment: 'outdoor' }, slotStartTime: '09:00', pricingRules };
+  for (const slotDate of ['2026-06-18', '2026-06-25']) {
+    const preview = service.previewUnit({ ...selection, slotDate });
+    assert.deepEqual(preview.adjustments.map(({ id }) => id), ['flat', 'discount']);
+    assert.equal(preview.unit_price, 495);
+    const quote = service.buildQuote({ courts: [selection.court], slotDate, slotStartTimes: ['09:00'], pricingRules });
+    assert.equal(preview.tax, quote.price_breakdown.tax);
+    assert.equal(preview.total, quote.price_breakdown.total);
+  }
+  assert.equal(service.previewUnit({ ...selection, slotDate: '2026-06-18', slotStartTime: '10:00' }).unit_price, 550);
+  assert.equal(service.previewUnit({ ...selection, slotDate: '2026-06-19' }).unit_price, 550);
+  pricingRules[0].rule.value = -100;
+  assert.equal(service.previewUnit({ ...selection, slotDate: '2026-06-18' }).unit_price, 0);
 });
 
 test('supported duration grids preserve per-court money and the shared session duration', () => {

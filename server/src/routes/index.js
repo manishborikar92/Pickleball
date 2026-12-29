@@ -5,6 +5,7 @@ import { createDefaultAuthRouter } from '../modules/auth/index.js';
 import { createAdminLifecycleService } from '../modules/auth/admin-lifecycle.service.js';
 import { createDefaultUsersRouter, createDefaultUsersService } from '../modules/users/index.js';
 import { createOpenApiRouter } from '../modules/openapi/openapi.routes.js';
+import { createBookingPricingService } from '../modules/bookings/booking-pricing.service.js';
 import { createDefaultBookingsService } from '../modules/bookings/index.js';
 import { createBookingsRouter } from '../modules/bookings/bookings.routes.js';
 import { createPaymentsRouter, createRefundsRouter } from '../modules/payments/payments.routes.js';
@@ -51,7 +52,9 @@ export const createRouter = ({ config, startedAt, configureRoutes, authService: 
   const calendarRepository = createAdminCalendarRepository();
   const adminCalendarService = createAdminCalendarService({ repository: calendarRepository });
   const adminCourtsService = createAdminCourtsService({ repository: calendarRepository });
-  const adminPricingService = createAdminPricingService({ repository: createAdminPricingRepository() });
+  const adminPricingService = createAdminPricingService({
+    repository: createAdminPricingRepository(), pricingService: createBookingPricingService({ taxRate: config.bookings.taxRate }),
+  });
 
   router.use('/admin/venues/:venueId', createAdminCalendarRouter({ service: adminCalendarService, requireVenuePermission }));
   router.use('/admin/venues/:venueId', createAdminCourtsRouter({ service: adminCourtsService, requireVenuePermission }));

@@ -8,7 +8,7 @@ export const ADMIN_CHANGE_PASSWORD_PATH = "/admin/change-password";
 export const adminTabDefinitions = {
   bookings: [["list", "Booking list", "manage_bookings"], ["walk-in", "Walk-in booking", "walk_in_entry"], ["blocks", "Court blocks", "manage_bookings"]],
   schedule: [["hours", "Weekly hours", "edit_schedule"], ["exceptions", "Date exceptions", "edit_schedule"]],
-  pricing: [["rules", "Pricing rules", "edit_pricing"], ["coupons", "Coupons", "edit_pricing"]],
+  pricing: [["rates", "Base rates", "edit_pricing"], ["rules", "Price adjustments", "edit_pricing"], ["coupons", "Coupons", "edit_pricing"]],
   rewards: [["redeem", "Redeem voucher", "manage_bookings"], ["issued", "Issued rewards", "manage_bookings"], ["configuration", "Reward configuration", "edit_pricing"]],
   users: [["customers", "Customers", "manage_bookings"], ["accounts", "Administrator accounts", "manage_courts"]],
   notifications: [["activity", "Activity log", "manage_bookings"], ["delivery", "Delivery settings", "manage_venues"]],

@@ -84,6 +84,16 @@ const courtFields = {
   status: { type: 'string', enum: ['active', 'maintenance', 'offline'], example: 'active' },
 };
 const courtRevision = { type: 'string', format: 'date-time', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$', description: 'UTC ISO timestamp with millisecond precision from the court record.' };
+const baseAmount = { type: 'number', minimum: 0.01, maximum: 99999999.99, multipleOf: 0.01, example: 500 };
+const baseRate = {
+  type: 'object', required: ['court_id', 'court_name', 'court_status', 'environment', 'rate_status', 'amount', 'updated_at'],
+  properties: {
+    court_id: uuid(), court_name: courtFields.name, court_status: courtFields.status,
+    environment: { type: 'string', enum: ['indoor', 'outdoor'] },
+    rate_status: { type: 'string', enum: ['valid', 'missing', 'invalid'] },
+    amount: { type: 'number', nullable: true }, updated_at: { ...courtRevision, nullable: true },
+  },
+};
 const adminCourt = {
   type: 'object', required: ['id', 'name', 'surface_type', 'status', 'environment', 'description', 'cover_image_url', 'display_order', 'updated_at'], properties: {
     id: uuid(), ...courtFields, environment: { type: 'string', enum: ['indoor', 'outdoor'] },
@@ -160,7 +170,7 @@ const operation = ({ summary, permission, parameters = [], properties, required,
   } : {}),
   responses: Object.fromEntries(Object.entries({ ...responses, ...statuses }).map(([status, description]) => [
     status, { description, ...(status === '204' ? {} : {
-      content: { 'application/json': { schema: (status === '200' && successSchema) || {
+      content: { 'application/json': { schema: (Number(status) < 300 && successSchema) || {
         $ref: `#/components/schemas/${Number(status) < 400 ? 'ApiSuccess' : 'ApiError'}`,
       } } },
     }) },
@@ -189,9 +199,48 @@ export const adminOperationsPaths = {
       properties: { ...courtFields, expected_updated_at: { ...courtRevision, example: '{{courtUpdatedAt}}' } },
       required: ['expected_updated_at'], minProperties: 2,
       bodyExample: { name: 'Championship Court', expected_updated_at: '{{courtUpdatedAt}}' },
-      statuses: { 200: 'Updated court', 409: 'COURT_BOOKING_CONFLICT or COURT_UPDATE_CONFLICT', 503: 'CALENDAR_BUSY' },
+      statuses: { 200: 'Updated court', 409: 'COURT_BOOKING_CONFLICT, COURT_UPDATE_CONFLICT or INVALID_PRICE_CONFIGURATION', 503: 'CALENDAR_BUSY' },
       successSchema: courtResponse(adminCourt),
-      detail: 'Supply at least one editable field and the last observed updated_at. Closing a court conflicts with an ongoing or future booking or active hold. Existing administrative blocks remain in effect.',
+      detail: 'Supply at least one editable field and the last observed updated_at. Closing a court conflicts with an ongoing or future booking or active hold. Existing administrative blocks remain in effect. Activation requires a valid base rate.',
+    }),
+  },
+  [`${root}/base-rates`]: {
+    get: operation({
+      summary: 'List court base rates', permission: editPricing, statuses: { 200: 'All non-deleted courts, including missing rates' },
+      successSchema: courtResponse(array(baseRate)),
+      detail: 'Amounts are rupees per slot. A missing rate has null amount and updated_at.',
+    }),
+  },
+  [`${root}/base-rates/{courtId}`]: {
+    put: operation({
+      summary: 'Set a court base rate', permission: editPricing,
+      parameters: [{ name: 'courtId', in: 'path', required: true, schema: uuid('{{courtId}}') }],
+      properties: { amount: baseAmount, expected_updated_at: { ...revision('baseRate'), pattern: courtRevision.pattern, nullable: true } },
+      required: ['amount', 'expected_updated_at'],
+      bodyExample: { amount: 550, expected_updated_at: '{{baseRateUpdatedAt}}' },
+      statuses: { 200: 'Updated rate', 201: 'Created missing rate', 409: 'STALE_ADMIN_EDIT', 503: 'CALENDAR_BUSY' },
+      successSchema: courtResponse(baseRate),
+      detail: 'Send the observed rate revision or null only for a missing rate. Successful changes are audited and apply to new quotes.',
+    }),
+  },
+  [`${root}/pricing-preview`]: {
+    get: operation({
+      summary: 'Preview a court price', permission: editPricing,
+      parameters: [
+        { name: 'court_id', in: 'query', required: true, schema: uuid('{{courtId}}'), example: '{{courtId}}' },
+        { name: 'slot_date', in: 'query', required: true, schema: date, example: '{{slotDate}}' },
+        { name: 'slot_start_time', in: 'query', required: true, schema: time('10:00'), example: '10:00' },
+      ],
+      statuses: { 200: 'One slot before coupons', 409: 'INVALID_PRICE_CONFIGURATION or PRICE_OUT_OF_RANGE' },
+      successSchema: courtResponse(object({
+        court_id: uuid(), slot_date: date, slot_start_time: time('10:00'), timezone: { type: 'string' },
+        base_rate: baseAmount, unit_price: amount, tax: amount, total: amount,
+        adjustments: array(object({
+          id: uuid(), name: pricingRule.name, priority: pricingRule.priority, type: modifier.properties.type,
+          adjustment_type: modifier.properties.adjustment_type, value: modifier.properties.value,
+        })),
+      })),
+      detail: 'Any valid venue-local date and start time. Applies active rules in order without checking availability or applying coupons.',
     }),
   },
   [`${root}/coupons`]: {
@@ -207,7 +256,7 @@ export const adminOperationsPaths = {
   [`${root}/pricing-rules`]: {
     get: operation({ summary: 'List venue pricing rules', permission: editPricing, parameters: pagination.slice(0, 2), statuses: { 200: 'Paginated active and inactive rules in descending priority order' } }),
     post: operation({ summary: 'Create a venue pricing rule', permission: editPricing, properties: pricingRule, required: ['name', 'rule'],
-      statuses: { 201: 'Created pricing rule' }, detail: 'A time modifier requires weekdays or a time window. A flash sale requires a time window and a negative adjustment.' }),
+      statuses: { 201: 'Created pricing rule' }, detail: 'A time modifier requires weekdays or a time window. A timed discount (flash_sale) repeats during its time window on matching weekdays and requires a negative adjustment.' }),
   },
   [`${root}/pricing-rules/{id}`]: {
     patch: operation({ summary: 'Edit, reorder, or change activation of a pricing rule', permission: editPricing, parameters: [item('pricingRuleId')], properties: { ...pricingRule, expected_updated_at: revision('pricingRule') },

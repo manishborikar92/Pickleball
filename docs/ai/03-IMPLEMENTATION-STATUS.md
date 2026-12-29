@@ -145,7 +145,7 @@ We classify codebase features using the following lifecycle states:
 ### 2.8 Promotions & Coupons (Built)
 - [x] **Checkout Discounting**: Positive flat or percentage savings are applied before tax. Preview returns typed coupon failures and marks guest savings as provisional. Both customer and walk-in checkout recheck the quote when committing the booking.
 - [x] **Promo Code Provisioning Tool**: `npm run promo:create` from `server/` shares validated creation with the pricing service and can provision platform-wide coupons.
-- [x] **Admin Pricing**: Venue-scoped coupon and pricing-rule list, create and PATCH routes require `edit_pricing`. `/admin/pricing` manages discount definitions, limits, validity, rule priority and activation. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
+- [x] **Admin Pricing**: Venue-scoped pricing routes require `edit_pricing`. `/admin/pricing` manages per-slot base rates, price adjustments and coupons. The pricing-only preview uses the shared booking engine. Rate edits check revisions and write an audit event. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
 - [x] **Usage Enforcement**: Online and cash confirmation check both caps under a coupon row lock. A unique `booking_id` protects the usage ledger from retries. An unapplied capture rejected for coupon eligibility follows the existing refund flow.
 
 ### 2.9 Scheduled Notifications (Built — delivery pending Meta)

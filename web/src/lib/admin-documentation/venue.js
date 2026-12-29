@@ -54,11 +54,26 @@ export const venue = {
     ],
     note: "An unended customer booking or live hold can prevent closure. Check the conflicting date and time. For a concurrent change, choose Reload court details and re-enter your edits.",
   },
+  rates: {
+    purpose: "Set the price per court slot and preview the effect of active adjustments.",
+    access: pricingAccess,
+    steps: [
+      "Open Base rates. Choose Edit rate or Set rate beside the court.",
+      "Enter the amount in rupees per slot and choose Save rate. For a stale edit, reload the latest rates and review the change.",
+      "Choose a court, date and venue-local start time. Select Preview price to see matching adjustments and tax.",
+    ],
+    fields: [
+      ["₹ per slot", "Enter ₹0.01 to ₹99,999,999.99 with at most two decimals. A change in slot duration leaves the rate unchanged."],
+      ["Missing or invalid rate", "Set a valid amount before activating the court. A missing or invalid rate on an available slot prevents the venue from returning availability for that date."],
+      ["Effective price", "The price after adjustments and before coupon and tax. The preview includes tax separately and works outside booking hours."],
+    ],
+    note: "Changes apply to new quotes. Existing holds keep their quoted amounts subject to coupon eligibility.",
+  },
   rules: {
     purpose: "Adjust the price of matching slots by court, environment, day or time.",
     access: pricingAccess,
     steps: [
-      "Open Pricing rules. Choose Add pricing rule or Edit. Enter a Rule name and select a Rule type.",
+      "Open Price adjustments. Choose Add pricing rule or Edit. Enter a Rule name and select a Rule type.",
       "Set the court, priority, adjustment and applicable times or weekdays. Check Active to apply the rule.",
       "Choose Save pricing rule or Cancel. Use Activate or Deactivate on the saved row. Use Previous and Next for additional pages.",
       "Check a new quote. For a stale edit, choose Reload latest pricing and review the saved rule before trying again.",
@@ -66,7 +81,7 @@ export const venue = {
     fields: [
       ["Time modifier", "Choose at least one weekday or a time window."],
       ["Court modifier", "Choose a court or All courts. Court environment can be Any environment, Indoor or Outdoor."],
-      ["Flash sale", "Requires a start and end time and a negative adjustment."],
+      ["Timed discount", "Enter a negative adjustment and a time window. It repeats on matching weekdays with no calendar expiry."],
       ["Priority", "Higher numbers run first. Use an integer from −32,768 to 32,767. Matching adjustments apply in sequence."],
       ["Adjustment type and value", "Use Percentage or Flat amount. Positive values raise prices and negative values reduce them. Use a nonzero amount with up to two decimals. Percentage reductions stop at −100%."],
       ["Start time and End time", "Enter both or leave both blank where allowed. Use 24-hour time. The end must follow the start and may be 24:00. The slot start determines whether it matches."],

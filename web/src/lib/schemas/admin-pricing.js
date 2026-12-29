@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { couponSchema } from "./coupon.js";
-import { venueIdSchema } from "./admin-operations.js";
+import { adminDate, venueIdSchema } from "./admin-operations.js";
 
 export const pricingWeekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const pricingRuleTypes = ["time_modifier", "court_modifier", "flash_sale"];
@@ -44,7 +44,7 @@ const ruleFields = {
   }).superRefine((rule, context) => {
     const issue = (field, message) => context.addIssue({ code: "custom", path: [field], message });
     if (rule.value === 0 || (rule.adjustment_type === "percentage" && rule.value < -100)) issue("value", "Enter a nonzero adjustment of at least −100% for percentage reductions.");
-    if (rule.type === "flash_sale" && rule.value >= 0) issue("value", "A flash sale must reduce the price.");
+    if (rule.type === "flash_sale" && rule.value >= 0) issue("value", "A timed discount must reduce the price.");
     if ((rule.start_time || rule.type === "flash_sale") && !rule.end_time) issue("end_time", "Enter an end time.");
     if ((rule.end_time || rule.type === "flash_sale") && !rule.start_time) issue("start_time", "Enter a start time.");
     if (rule.start_time && rule.end_time && rule.start_time >= rule.end_time) issue("end_time", "End time must be later than start time.");
@@ -54,6 +54,15 @@ const ruleFields = {
 };
 
 const revision = z.iso.datetime({ precision: 3 });
+export const baseRateSchema = z.strictObject({
+  amount: z.number().min(0.01).max(maxMoney).refine(precision, "Use at most two decimal places."),
+  expected_updated_at: revision.nullable(),
+});
+export const pricingPreviewSchema = z.strictObject({
+  court_id: venueIdSchema,
+  slot_date: adminDate,
+  slot_start_time: time,
+});
 const nonEmptyPatch = (value) => Object.keys(value).some(key => key !== "expected_updated_at" && value[key] !== undefined);
 export const adminCouponCreateSchema = z.strictObject(couponFields).superRefine(validateCoupon);
 export const adminCouponPatchSchema = z.strictObject(couponFields).partial().extend({ expected_updated_at: revision }).refine(nonEmptyPatch).superRefine(validateCoupon);

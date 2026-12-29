@@ -58,6 +58,15 @@ export async function getAdminCourts(venueId) {
   return data.map(normalizeCourt);
 }
 
+export async function getBaseRates(venueId) {
+  try {
+    const { data } = await adminVenueRequest(venueId, "edit_pricing", "/base-rates");
+    return { rows: data };
+  } catch {
+    return { error: "Could not load base rates. Please retry." };
+  }
+}
+
 export async function getAdminPricingList(venueId, path, page) {
   try {
     const payload = await adminVenueRequest(venueId, "edit_pricing", `${path}?page=${page}`);

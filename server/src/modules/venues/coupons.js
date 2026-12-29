@@ -1,8 +1,8 @@
 import { DiscountType } from '@prisma/client';
 import Joi from 'joi';
 import { BadRequestError } from '../../utils/api-error.js';
+import { MAX_PRICE } from './base-prices.js';
 
-export const MAX_PRICE = 99999999.99; // NUMERIC(10,2)
 export const couponCode = Joi.string().trim().uppercase().pattern(/^[A-Z0-9_-]{3,50}$/).messages({
   'string.pattern.base': 'Use 3–50 letters, digits, underscores, or hyphens for the coupon code',
 });

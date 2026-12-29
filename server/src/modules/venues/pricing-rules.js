@@ -1,6 +1,6 @@
 import Joi from 'joi';
 import { localTime, uuid } from '../../validators/common.validator.js';
-import { MAX_PRICE } from './coupons.js';
+import { MAX_PRICE } from './base-prices.js';
 
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const pricingRuleOrder = [{ priority: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }];

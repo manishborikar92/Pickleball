@@ -27,6 +27,7 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 ### Auth Architecture
 - **Session check**: Server layouts/pages call `verifySession()` (memoized via React `cache()`), which reads cookies and calls `/api/v1/users/me`
 - **Admin tabs**. `lib/admin-navigation.js` defines the available tabs and redirect filters. `AdminTabs` uses the URL for top-level tab selection. The active venue determines accessible panels. Use `/admin/bookings?tab=blocks` for court blocks and `/admin/notifications?tab=activity` for delivery history.
+- **Pricing**. `/admin/pricing` opens on Base rates. Operators with `edit_pricing` can set ₹ per slot, review the effect of recurring timed discounts and preview prices without coupons or availability checks. Price adjustments and Coupons use the same venue permission.
 - **Admin documentation**. Open Administration → Documentation or visit `/admin/documentation`. The server filters the topic index and screenshots by current venue permissions. Search stays in the browser. See [ADR-018](../docs/adrs/ADR-018-admin-documentation.md).
 - **Admin password changes and users**: Restricted sessions use `/admin/change-password` and API-authoritative force status. `/admin/users` provides the venue account directory, invitations, lifecycle controls, customer history, credits and phone changes. Permissions are resolved by the backend, and login shows the actual lockout expiry in IST.
 

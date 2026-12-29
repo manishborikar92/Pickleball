@@ -137,6 +137,151 @@
       }
     },
     {
+      "name": "List court base rates",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/base-rates",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "base-rates"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Set a court base rate",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/base-rates/:courtId",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "base-rates",
+            ":courtId"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "courtId",
+              "value": "{{courtId}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 550,\n  \"expected_updated_at\": \"{{baseRateUpdatedAt}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Preview a court price",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/pricing-preview?court_id={{courtId}}&slot_date={{slotDate}}&slot_start_time=10:00",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "pricing-preview"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "court_id",
+              "value": "{{courtId}}"
+            },
+            {
+              "key": "slot_date",
+              "value": "{{slotDate}}"
+            },
+            {
+              "key": "slot_start_time",
+              "value": "10:00"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List venue coupons",
       "request": {
         "method": "GET",

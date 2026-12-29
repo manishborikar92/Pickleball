@@ -100,6 +100,11 @@ test('generated customer booking history request exposes opt-in pagination and s
 
 test('generated court administration requests use venue and court IDs and the observed revision', () => {
   const admin = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Admin Operations');
+  const rate = admin.item.find(({ request }) => request.url.raw.endsWith('/base-rates/:courtId')).request;
+  assert.equal(rate.method, 'PUT');
+  assert.equal(JSON.parse(rate.body.raw).expected_updated_at, '{{baseRateUpdatedAt}}');
+  const preview = admin.item.find(({ request }) => request.url.raw.includes('/pricing-preview?')).request;
+  assert.deepEqual(preview.url.query.map(({ key }) => key), ['court_id', 'slot_date', 'slot_start_time']);
   const list = admin.item.find(({ request }) => request.url.raw.endsWith('/courts')).request;
   const patch = admin.item.find(({ request }) => request.url.raw.endsWith('/courts/:courtId')).request;
   assert.equal(list.method, 'GET');

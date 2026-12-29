@@ -1,6 +1,7 @@
 import { auditConfiguration, nextRevision, requireManagementPermission } from '../../shared/admin-management.js';
 import { Permissions } from '../../shared/auth-constants.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
+import { baseRateStatus } from './base-prices.js';
 import { couponDefinitionSchema } from './coupons.js';
 
 const couponFields = (coupon) => ({
@@ -32,7 +33,14 @@ const couponData = (input) => {
   };
 };
 
-export const createAdminPricingService = ({ repository }) => {
+const rateView = (court) => ({
+  court_id: court.id, court_name: court.name, court_status: court.status, environment: court.environment,
+  rate_status: baseRateStatus(court.basePrice),
+  amount: court.basePrice && Number.isFinite(Number(court.basePrice.amount)) ? Number(court.basePrice.amount) : null,
+  updated_at: court.basePrice?.updatedAt ?? null,
+});
+
+export const createAdminPricingService = ({ repository, pricingService }) => {
   const assertVenue = async (venueId, tx, active = true) => {
     const venue = await repository.findVenue(venueId, tx);
     if (!venue || (active && !venue.isActive)) throw new NotFoundError('Venue not found', { code: 'VENUE_NOT_FOUND' });
@@ -63,6 +71,34 @@ export const createAdminPricingService = ({ repository }) => {
   };
 
   return {
+    async listRates({ venueId }) {
+      const venue = await repository.listRates(venueId);
+      if (!venue) throw new NotFoundError('Venue not found', { code: 'VENUE_NOT_FOUND' });
+      return venue.courts.map(rateView);
+    },
+    saveRate(context) {
+      const { venueId, courtId, input } = context;
+      return repository.withVenue(venueId, async (tx) => {
+        await requireManagementPermission(tx, context.principal, venueId, Permissions.EDIT_PRICING);
+        const court = await repository.findCourt(tx, venueId, courtId);
+        if (!court) throw new NotFoundError('Court not found');
+        const current = court.basePrice;
+        const updatedAt = nextRevision(current, input.expected_updated_at);
+        const basePrice = await repository.saveRate(tx, courtId, { amount: input.amount, updatedAt }, Boolean(current));
+        await auditConfiguration(tx, context, current ? 'base_price:update' : 'base_price:create', basePrice.id, {
+          court_id: courtId, previous_amount: current ? Number(current.amount) : null, amount: input.amount,
+        });
+        return { created: !current, rate: rateView({ ...court, basePrice }) };
+      });
+    },
+    async preview({ venueId, query }) {
+      const { court_id, slot_date, slot_start_time } = query;
+      const context = await repository.previewContext(venueId, court_id);
+      if (!context) throw new NotFoundError('Court not found');
+      const { court, pricingRules, timezone } = context;
+      const price = pricingService.previewUnit({ court, pricingRules, slotDate: slot_date, slotStartTime: slot_start_time });
+      return { court_id, slot_date, slot_start_time, timezone, ...price };
+    },
     async provisionCoupon({ venueId = null, input }) {
       if (venueId) await assertVenue(venueId, undefined, false);
       return saveCoupon({ venueId, input });

@@ -1,8 +1,8 @@
 "use server";
 
-import { adminVenueRequest, getAdminPricingList } from "@/lib/dal/adminOperations";
+import { adminVenueRequest, getAdminPricingList, getBaseRates } from "@/lib/dal/adminOperations";
 import { venueIdSchema } from "@/lib/schemas/admin-operations";
-import { adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema } from "@/lib/schemas/admin-pricing";
+import { adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema, baseRateSchema, pricingPreviewSchema } from "@/lib/schemas/admin-pricing";
 import { fail, ok } from "./result";
 
 const validPage = (page) => Number.isInteger(page) && page >= 1 && page <= 999999;
@@ -37,6 +37,44 @@ function collectErrors(issues = []) {
     if (path) (fields[path] ||= []).push(issue.message);
   }
   return fields;
+}
+
+export async function saveBaseRate(venueId, courtId, input) {
+  if (!venueIdSchema.safeParse(venueId).success || !venueIdSchema.safeParse(courtId).success) {
+    return fail(null, { status: 400, message: "Invalid court reference." });
+  }
+  const parsed = baseRateSchema.safeParse(input);
+  if (!parsed.success) return fail(null, { status: 400, message: "Enter a valid rate and revision.", fieldErrors: collectErrors(parsed.error.issues) });
+  try {
+    const { data } = await adminVenueRequest(venueId, "edit_pricing", `/base-rates/${courtId}`, {
+      method: "PUT", body: parsed.data,
+    });
+    return ok(data);
+  } catch (error) {
+    return fail(error, {
+      ...(error.status === 400 && { fieldErrors: collectErrors(error.details?.errors) }),
+      ...(!error.status || error.status >= 500 ? { message: "Could not save the rate. Please retry." } : {}),
+    });
+  }
+}
+
+export async function previewPrice(venueId, input) {
+  const parsed = pricingPreviewSchema.safeParse(input);
+  if (!venueIdSchema.safeParse(venueId).success || !parsed.success) {
+    return fail(null, { status: 400, message: "Choose a court, a valid date and a start time." });
+  }
+  try {
+    const query = new URLSearchParams(parsed.data);
+    const { data } = await adminVenueRequest(venueId, "edit_pricing", `/pricing-preview?${query}`);
+    return ok(data);
+  } catch (error) {
+    return fail(error, !error.status || error.status >= 500 ? { message: "Could not preview this price. Please retry." } : {});
+  }
+}
+
+export async function reloadBaseRates(venueId) {
+  if (!venueIdSchema.safeParse(venueId).success) return { error: "Invalid venue reference." };
+  return getBaseRates(venueId);
 }
 
 export async function saveCoupon(venueId, id, input, page) {

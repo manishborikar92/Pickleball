@@ -648,7 +648,7 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Overview / Home** | Implemented | Venue-local revenue, utilization, pending holds, active courts, booking count and today's court grid and activity. |
 | **Bookings** | Implemented | Filter venue bookings, review and record walk-in cash, apply/release court blocks, and perform eligible facility-initiated cancellation with wallet credit. |
 | **Schedule** | Implemented | Manage court hours and daily exceptions, with date and court filters and pagination. |
-| **Pricing** | Launch | List, create, edit, activate and deactivate venue coupons and rules. Reorder rules by priority. Requires `edit_pricing` at the venue. |
+| **Pricing** | Launch | Base rates, Price adjustments and Coupons in that order. Set ₹ per slot, repair missing or invalid rates and preview the effective price for a court, date and local start time. Manage coupons and adjustments, including recurring timed discounts. Reorder rules by priority. Requires `edit_pricing` at the venue. |
 | **Courts** | Implemented | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
 | **People** | Built | Venue-associated phone lookup; paginated bookings, wallet ledger and reward instances; manual credit, verified phone change, permission-gated controls. |
 | **Admin Account Management** | Built | Venue directory at `/admin/users` with invitations/resend, link revocation, withdrawal/reinvitation, name/email/role editing, suspension/reactivation, unlocking and forced reset. Consequential actions require confirmation. |

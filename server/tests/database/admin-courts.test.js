@@ -288,12 +288,17 @@ test('initialized seed reports operator-managed configuration and leaves it inta
   const original = venue.courts.find(({ displayOrder }) => displayOrder === 1);
   const renamed = await prisma.court.update({ where: { id: original.id }, data: { name: 'Operator court name' } });
   t.after(() => prisma.court.update({ where: { id: original.id }, data: { name: original.name } }));
+  const editedRate = await prisma.basePrice.update({ where: { courtId: original.id }, data: { amount: 612.34 } });
+  t.after(() => prisma.basePrice.update({ where: { courtId: original.id }, data: {
+    amount: original.basePrice.amount, updatedAt: original.basePrice.updatedAt,
+  } }));
   const result = await initializeDatabase(prisma);
   assert.equal(result.initialized, false);
   assert.ok(result.discrepancies.some((message) => message.includes('Court position 1: name differs')));
   const after = await prisma.court.findUniqueOrThrow({ where: { id: original.id }, include: { basePrice: true, schedules: true } });
   assert.equal(after.name, renamed.name);
   assert.deepEqual(after.updatedAt, renamed.updatedAt);
-  assert.deepEqual(after.basePrice, original.basePrice);
+  assert.ok(result.discrepancies.includes('Court position 1 base price: amount differs'));
+  assert.deepEqual(after.basePrice, editedRate);
   assert.deepEqual(after.schedules, original.schedules);
 });

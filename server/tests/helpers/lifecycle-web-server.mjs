@@ -221,6 +221,9 @@ const fixture = await createAdminLifecycleFixture({
       const staff = await operationsFixture.person('staff');
       const customer = await operationsFixture.person(null, 'customer_otp');
       const court = await operationsFixture.court('Browser Pricing Court');
+      const repair = await operationsFixture.court('Offline court needing a rate', { withSchedule: false });
+      await operationsFixture.prisma.court.update({ where: { id: repair.id }, data: { status: 'offline' } });
+      await operationsFixture.prisma.basePrice.delete({ where: { courtId: repair.id } });
       const prefix = `UI-${randomUUID().slice(0, 8).toUpperCase()}`;
       pricing = { operationsFixture, prefix };
       return res.json({ manager: { token: manager.token, role: 'manager' }, staff: { token: staff.token, role: 'staff' },

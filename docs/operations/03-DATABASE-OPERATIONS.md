@@ -131,6 +131,8 @@ If shadow database creation is unavailable or prohibited for a particular task, 
 
 **Applying migrations in staging and production**
 
+The positive base-price migration replaces the non-negative check with a validated range of ₹0.01 through ₹99,999,999.99. Before deployment, inspect `base_prices` for amounts outside that range and resolve each invalid rate with the venue operator. The migration does not change amounts. A repeat seed reports edited launch rates without resetting them.
+
 The admin revision migration adds `updated_at` to existing schedule exceptions, pricing rules and coupons and initializes their timestamps. Apply it before starting the matching API and web release. Schedule, pricing and reward edits use the revision returned by their latest read. See [ADR-017](../adrs/ADR-017-admin-workflows.md).
 
 Run `npm run db:deploy` from the repository root (or `npm run prisma:deploy` from `server/`) as a coordinated release or CI/CD step, using the intended deployment database connection. The command applies pending committed migrations in order, records their results in the Prisma migration ledger, and requires no shadow database. Provision the intended target database in advance and verify the connection, because Prisma can create a missing target database. Generate Prisma Client separately during the build, and run the seed separately when first-time initialization is required. Use the development migration command exclusively in development. [Prisma migrate deploy](https://www.prisma.io/docs/cli/v7/migrate/deploy).

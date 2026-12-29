@@ -3,6 +3,7 @@ import logger from '../../utils/logger.js';
 import { Permissions } from '../../shared/auth-constants.js';
 import { auditConfiguration, requireManagementPermission } from '../../shared/admin-management.js';
 import { formatTime, localDateTimeToUtc, toDateOnly, toDateValue, venueLocalDateTime } from '../bookings/booking-time.js';
+import { requireBaseRate } from './base-prices.js';
 import { serializeCourt } from './venues.repository.js';
 
 const adminCourt = (court) => ({ ...serializeCourt(court), updated_at: court.updatedAt });
@@ -29,6 +30,7 @@ export const createAdminCourtsService = ({ repository, clock = () => new Date(),
         });
       }
 
+      if (changes.status === 'active') requireBaseRate(current);
       if (changes.status && changes.status !== 'active') {
         const startDate = toDateValue(venueLocalDateTime(clock(), timezone).date);
         await repository.lockPendingBookings(tx, venueId, { courtIds: [courtId], startDate });

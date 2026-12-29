@@ -188,11 +188,12 @@ export const createBookingsService = ({
       tx, coupon: context.coupon, venueId: input.venue_id, userId, phone, now,
     });
     const quote = pricingService.buildQuote({
-      courts: kind === 'admin_block' ? selection.courts.map(({ id, name }) => ({ id, name, basePrice: { amount: 0 } })) : selection.courts,
+      kind,
+      courts: selection.courts,
       slotDate: input.slot_date,
       slotStartTimes: selection.slotStartTimes,
       slotDurationMins: selection.slotDurationMins,
-      pricingRules: kind === 'admin_block' ? [] : context.pricingRules || [],
+      pricingRules: context.pricingRules,
       coupon: context.coupon,
     });
     if (couponCheck && quote.price_breakdown.coupon_discount <= 0) throw couponError();

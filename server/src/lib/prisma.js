@@ -33,6 +33,8 @@ export const getPrisma = () => {
   return prismaInstance;
 };
 
+export const readSnapshot = (db, work) => db.$transaction(work, { isolationLevel: 'RepeatableRead' });
+
 export const disconnectPrisma = async () => {
   if (prismaInstance) {
     await prismaInstance.$disconnect();

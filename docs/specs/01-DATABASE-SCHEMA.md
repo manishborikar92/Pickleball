@@ -306,7 +306,7 @@ Dynamic pricing modifiers stored as JSONB for schema-free flexibility.
 
 **Pricing Rule JSONB Schema:**
 
-The venue pricing API accepts a paired local `start_time` and `end_time` with an exclusive end for slot matching. A `time_modifier` needs weekdays or a time window. A `court_modifier` can specify `indoor` or `outdoor`. A `flash_sale` needs a time window and a negative adjustment. `adjustment_type` accepts `flat` or `percentage`. The `value` is a signed, nonzero number with at most two decimal places. Percentage reductions are limited to 100%.
+The venue pricing API accepts a paired local `start_time` and `end_time` with an exclusive end for slot matching. A `time_modifier` needs weekdays or a time window. A `court_modifier` can specify `indoor` or `outdoor`. A timed discount (`flash_sale`) requires a negative adjustment and a time window. It repeats on matching weekdays with no calendar expiry. `adjustment_type` accepts `flat` or `percentage`. The `value` is a signed, nonzero number with at most two decimal places. Percentage reductions are limited to 100%.
 
 ```json
 {
@@ -342,14 +342,16 @@ The venue pricing API accepts a paired local `start_time` and `end_time` with an
 
 ### `base_prices`
 
-Default hourly rate per court.
+Base rate per court slot. Slot duration does not change the amount.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `court_id` | UUID | FK → courts.id, UNIQUE, NOT NULL | One base price per court |
-| `amount` | NUMERIC(10,2) | NOT NULL | INR per slot (base) |
-| `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
+| `amount` | NUMERIC(10,2) | NOT NULL, CHECK 0.01–99999999.99 | INR per slot (base) |
+| `updated_at` | TIMESTAMPTZ | NOT NULL | Administrative edit revision, advanced by at least 1 ms |
+
+The unique `court_id` index allows at most one row per court. The foreign key cascades on court deletion. A missing row can be created through the venue pricing API. Activation requires a valid rate. The positive check applies to base rates only. Adjustments can reduce a slot price to zero.
 
 ---
 
@@ -411,7 +413,7 @@ The parent transaction record. One booking covers a contiguous time session acro
 | `slot_unit_count` | SMALLINT | NOT NULL | Total court×time_slot units (court_count × time slots selected) |
 | `status` | VARCHAR(30) | NOT NULL, default 'pending_payment' | Enum: pending_payment, confirmed, completed, expired, cancelled, walk_in, admin_block |
 | `booking_type` | VARCHAR(20) | NOT NULL, default 'online' | Enum: online, walk_in, admin_block |
-| `base_amount` | NUMERIC(10,2) | NOT NULL | Sum of all unit base prices before modifiers |
+| `base_amount` | NUMERIC(10,2) | NOT NULL | Sum of adjusted slot unit prices before coupon and tax |
 | `discount_amount` | NUMERIC(10,2) | NOT NULL, default 0.00 | Coupon + modifier reductions |
 | `tax_amount` | NUMERIC(10,2) | NOT NULL, default 0.00 | Optional tax charged on the booking (defaults to 0.00) |
 | `total_amount` | NUMERIC(10,2) | NOT NULL | Final amount charged |

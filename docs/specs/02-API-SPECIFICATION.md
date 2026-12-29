@@ -1097,12 +1097,15 @@ PATCH requires `expected_updated_at` (the previous `updated_at` UTC ISO timestam
 }
 ```
 
-Maintenance and offline courts cannot accept new holds, walk-ins or administrative blocks. A transition to either status returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Existing administrative blocks, completed or cancelled bookings and expired holds do not prevent closure. Reactivation restores eligibility under the existing calendar. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
+Maintenance and offline courts cannot accept new holds, walk-ins or administrative blocks. A transition to either status returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Existing administrative blocks, completed or cancelled bookings and expired holds do not prevent closure. Reactivation requires a valid base rate and restores eligibility under the existing calendar. A missing or invalid rate returns `409 INVALID_PRICE_CONFIGURATION`. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
 
 ### Pricing Management
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
+| `GET` | `/admin/venues/:venueId/base-rates` | `edit_pricing` | List every non-deleted court and its rate status |
+| `PUT` | `/admin/venues/:venueId/base-rates/:courtId` | `edit_pricing` | Set the rate with the observed revision or create a missing rate |
+| `GET` | `/admin/venues/:venueId/pricing-preview` | `edit_pricing` | Preview one court slot at a venue-local date and time |
 | `GET` | `/admin/venues/:venueId/pricing-rules` | `edit_pricing` | List active and inactive rules in evaluation order |
 | `POST` | `/admin/venues/:venueId/pricing-rules` | `edit_pricing` | Create a rule and return `201` |
 | `PATCH` | `/admin/venues/:venueId/pricing-rules/:id` | `edit_pricing` | Edit, activate, deactivate, or reorder a rule and return `200` |
@@ -1110,7 +1113,13 @@ Maintenance and offline courts cannot accept new holds, walk-ins or administrati
 | `POST` | `/admin/venues/:venueId/coupons` | `edit_pricing` | Create a venue coupon and return `201` |
 | `PATCH` | `/admin/venues/:venueId/coupons/:id` | `edit_pricing` | Edit, activate, or deactivate a coupon and return `200` |
 
-All six operations require an admin-password session with the permission at the path venue. Lists use `page` and `limit`. A missing item or an item from a different venue returns `404` at an authorized venue. The scoped item paths replace the earlier flat PATCH paths.
+All pricing operations require an admin-password session with the permission at the path venue. Rule and coupon lists use `page` and `limit`. A missing item or an item from a different venue returns `404` at an authorized venue. The scoped item paths replace the earlier flat PATCH paths.
+
+Base-rate reads return `court_id`, `court_name`, `court_status`, `environment`, `rate_status`, `amount` and `updated_at` in court display order. The status is `valid`, `missing` or `invalid`. Missing rows have null amount and revision.
+
+Rate writes require a JSON number in `amount` from ₹0.01 through ₹99,999,999.99 with at most two decimals. Supply the last observed UTC millisecond timestamp in `expected_updated_at` for an update (`200`) or explicit null for a missing row (`201`). Stale revisions and concurrent creation return `409 STALE_ADMIN_EDIT`. The venue edit transaction rechecks permission and records `base_price:create` or `base_price:update` with the rate ID, actor, venue, request ID, court ID and previous and new amounts.
+
+The preview takes `court_id`, `slot_date` (YYYY-MM-DD) and `slot_start_time` (HH:mm). It returns these fields, `timezone`, `base_rate`, ordered `adjustments`, `unit_price`, `tax` and `total`. Each adjustment includes ID, name, priority, type, adjustment type and value. The calculation uses current rules without a coupon, availability checks or a hold. Any valid local date and time is accepted, including for offline courts. Missing or invalid rates return `409 INVALID_PRICE_CONFIGURATION`. An unsupported total returns `409 PRICE_OUT_OF_RANGE`. Pricing responses use `Cache-Control: no-store`.
 
 Coupon writes accept `code`, `discount_type`, `discount_value`, `max_uses_total`, `max_uses_per_phone`, `valid_from`, `valid_until`, and `is_active`. Create requires code, type and amount. Codes are normalized to uppercase and are globally unique (`409 DUPLICATE_COUPON`). The total cap and dates allow `null`. The per-phone cap defaults to one. PATCH validates the resulting definition, and activation checks the stored definition. Venue scope is fixed on creation. Platform-wide coupons are provisioned with `npm run promo:create` from `server/`.
 

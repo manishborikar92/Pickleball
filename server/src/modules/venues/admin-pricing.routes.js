@@ -7,6 +7,8 @@ import { expectedRevision, paginationQuerySchema } from '../../validators/common
 import { asyncHandler } from '../../utils/api-error.js';
 import { ApiResponse } from '../../utils/api-response.js';
 import { calendarItemParams, venueAdminParams } from './admin-calendar.validators.js';
+import { courtAdminParams } from './admin-courts.validators.js';
+import { baseRateSchema, pricingPreviewSchema } from './base-prices.js';
 import { couponDefinitionSchema, couponPatchSchema } from './coupons.js';
 import { pricingRuleCreateSchema, pricingRulePatchSchema } from './pricing-rules.js';
 
@@ -20,6 +22,21 @@ export const createAdminPricingRouter = ({ service, requireVenuePermission }) =>
     permission: Permissions.EDIT_PRICING, venueResolver: (req) => req.validated.params.venueId,
   });
   const authorize = (params = venueAdminParams) => [auth, validate(params, 'params'), permission];
+
+  router.get('/base-rates', ...authorize(), asyncHandler(async (req, res) => {
+    const rates = await service.listRates(req.validated.params);
+    res.set('Cache-Control', 'no-store').json(ApiResponse.success(rates));
+  }));
+  router.put('/base-rates/:courtId', ...authorize(courtAdminParams), validate(baseRateSchema), asyncHandler(async (req, res) => {
+    const { created, rate } = await service.saveRate({
+      ...req.validated.params, input: req.validated.body, principal: req.auth, requestId: req.id,
+    });
+    res.set('Cache-Control', 'no-store').status(created ? 201 : 200).json(ApiResponse.success(rate));
+  }));
+  router.get('/pricing-preview', ...authorize(), validate(pricingPreviewSchema, 'query'), asyncHandler(async (req, res) => {
+    const preview = await service.preview({ ...req.validated.params, query: req.validated.query });
+    res.set('Cache-Control', 'no-store').json(ApiResponse.success(preview));
+  }));
 
   for (const [path, list, save, createSchema, patchSchema] of [
     ['/coupons', service.listCoupons, service.saveCoupon, couponDefinitionSchema, couponPatchSchema],

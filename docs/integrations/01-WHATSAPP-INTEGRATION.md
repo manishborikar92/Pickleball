@@ -70,7 +70,7 @@ There are four message categories, each with its own rate:
 |---|---|---|---|
 | **Authentication** | OTPs, verification codes | ~₹0.115–0.145 / message | None |
 | **Utility** | Booking confirmations, reminders, cancellations | ~₹0.16 / message | **Free** if sent within an open Customer Service Window (CSW) |
-| **Marketing** | Promotional campaigns, flash sales, loyalty rewards | ~₹0.8631 / message | None |
+| **Marketing** | Promotional campaigns, timed discounts, loyalty rewards | ~₹0.8631 / message | None |
 | **Service** | Replies to user-initiated messages (support) | **Free** (no monthly cap) | Always free |
 
 > India rates as of January 2026. 18% GST applies on top. Verify current rates at Meta's official rate card before budgeting.
@@ -126,7 +126,7 @@ All business-initiated messages (outbound) must use **pre-approved templates**. 
 | Booking confirmation + receipt | **Utility** | Additional booking confirmation outbox event | Deferred |
 | Force majeure cancellation + credit notice | **Utility** | Facility cancellation transaction is implemented; automatic notice and additional outbox event remain deferred | Deferred |
 | Phantom booking apology + refund notice | **Utility** | Additional late-capture refund outbox event | Deferred |
-| Flash sale announcement | **Marketing** | Reward engine + marketing activation | Deferred |
+| Timed discount announcement | **Marketing** | Reward engine + marketing activation | Deferred |
 | Loyalty reward / scratch card notification | **Marketing** | Reward engine | Deferred |
 
 > **Scheduled notification infrastructure is built.** T−24h, T−2h, review requests and manual wallet-credit notifications use the PostgreSQL outbox (ADR-011, ADR-016). They run in dry-run mode until Meta is configured. The four **Utility** templates require approval in Meta Business Manager. The wallet-credit template has two body parameters, the issued INR amount and resulting balance, and is sent to the customer's verified phone. Replacement-phone verification uses the authentication template and a purpose-bound challenge.

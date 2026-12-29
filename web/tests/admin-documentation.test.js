@@ -33,7 +33,7 @@ test("each admin page and tab has a complete guide and a supported destination",
 
 test("search only covers the topics authorized for the current role", () => {
   const restricted = ["accounts", "invitations", "courts", "phone", "delivery"];
-  const management = ["cancellation", "credits", "configuration", "hours", "exceptions", "rules", "coupons"];
+  const management = ["cancellation", "credits", "configuration", "hours", "exceptions", "rates", "rules", "coupons"];
   assert.deepEqual(guide(manager).map(item => item.id), topics.map(item => item.id).filter(id => !restricted.includes(id)));
   assert.deepEqual(guide(staff).map(item => item.id), topics.map(item => item.id).filter(id => ![...restricted, ...management].includes(id)));
   assert.equal(searchTopics(guide(staff), "manual credit").length, 0);
