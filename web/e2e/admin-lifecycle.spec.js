@@ -25,10 +25,6 @@ async function getLink(request, role, purpose) {
   return link;
 }
 
-test.afterAll(async ({ request }) => {
-  await request.post(`${fixtureApi}/cleanup`);
-});
-
 test("manage locked accounts and customer credits and verify a replacement phone", async ({ page, request }) => {
   test.setTimeout(120000);
   expect((await request.post(`${fixtureApi}/reset-login-limit`)).ok()).toBeTruthy();

@@ -71,8 +71,12 @@ export const createAdminLifecycleFixture = async ({
     const users = await prisma.adminCredential.findMany({
       where: { email: { endsWith: `-${suffix}@example.com` } }, select: { userId: true },
     });
-    await prisma.adminAuditEvent.deleteMany({ where: { venueId: venue.id } });
-    await prisma.user.deleteMany({ where: { id: { in: users.map(({ userId }) => userId) } } });
+    const ids = users.map(({ userId }) => userId);
+    await prisma.adminAuditEvent.deleteMany({ where: { OR: [
+      { venueId: venue.id }, { actorId: { in: ids } }, { subjectUserId: { in: ids } },
+    ] } });
+    await prisma.adminAuthEmail.deleteMany({ where: { id: { in: deliveries.map(({ id }) => id) } } });
+    await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.venue.delete({ where: { id: venue.id } });
   };
   return { app, prisma, root, venue, email, deliveries, lifecycle, createAdmin, cleanUp };
