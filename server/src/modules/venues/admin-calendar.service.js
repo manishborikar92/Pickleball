@@ -23,13 +23,17 @@ const serializeSchedule = (row) => ({
   is_active: row.isActive,
 });
 
-const serializeException = (row) => ({
-  id: row.id, updated_at: row.updatedAt,
+const exceptionEffect = (row) => ({
   court_id: row.courtId,
   exception_date: toDateOnly(row.exceptionDate),
   exception_type: row.exceptionType,
   open_time: row.openTime && formatTime(row.openTime),
   close_time: row.closeTime && formatTime(row.closeTime),
+});
+
+const serializeException = (row) => ({
+  id: row.id, updated_at: row.updatedAt,
+  ...exceptionEffect(row),
   reason: row.reason,
 });
 
@@ -168,11 +172,15 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         const dates = [...new Set(scopes.map((row) => toDateOnly(row.exceptionDate)))].map(toDateValue);
         const courtIds = scopes.every((row) => row.courtId) ? [...new Set(scopes.map((row) => row.courtId))] : undefined;
         const exceptions = await repository.findExceptions(tx, venueId, undefined, dates);
-        if (data && exceptions.some((row) => row.id !== id && row.courtId === data.courtId
+        const overlap = data && exceptions.find((row) => row.id !== id && row.courtId === data.courtId
           && toDateOnly(row.exceptionDate) === toDateOnly(data.exceptionDate)
           && isTimedBlock(row) === isTimedBlock(data)
-          && (!isTimedBlock(data) || intervalsOverlap(row.openTime, row.closeTime, data.openTime, data.closeTime)))) {
-          throw new ConflictError('An overlapping exception already exists for this date and scope', { code: 'EXCEPTION_OVERLAP' });
+          && (!isTimedBlock(data) || intervalsOverlap(row.openTime, row.closeTime, data.openTime, data.closeTime)));
+        if (overlap) {
+          const message = isTimedBlock(overlap)
+            ? `A timed closure from ${formatTime(overlap.openTime)} to ${formatTime(overlap.closeTime)} already applies to this date and scope.`
+            : 'This date and scope already have a full-day closure or modified hours. Edit the existing exception.';
+          throw new ConflictError(message, { code: 'EXCEPTION_OVERLAP' });
         }
         await repository.lockPendingBookings(tx, venueId, { dates, courtIds });
         const checkedAt = clock();
@@ -193,7 +201,10 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         const result = remove ? await repository.deleteException(tx, id)
           : await repository.saveException(tx, id, id ? data : { ...data, createdBy: actorId });
         const action = remove ? 'exception:delete' : id ? 'exception:update' : 'exception:create';
-        await auditConfiguration(tx, { principal, venueId, requestId }, action, result.id);
+        await auditConfiguration(tx, { principal, venueId, requestId }, action, result.id, {
+          ...(current && { previous: exceptionEffect(current) }),
+          ...(!remove && { current: exceptionEffect(result) }),
+        });
         return result;
       });
       audit({

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getOperationalRange, getOperationalSlots } from "../src/lib/adminSlotSelection.js";
 import { buildDateWindow, getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
-import { bookingFilterOptions, bookingFilters, cancelAdminBookingSchema, courtPatchSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
+import { bookingFilterOptions, bookingFilters, cancelAdminBookingSchema, courtPatchSchema, exceptionPatchSchema, exceptionSchema, getScheduleFilters } from "../src/lib/schemas/admin-operations.js";
+import { exceptionChanges, exceptionDraft, exceptionInput, rebaseExceptionDraft } from "../src/lib/dateExceptions.js";
 import { normalizeCourt } from "../src/lib/normalizers.js";
 
 test("admin range requires contiguous available slots of the same interval on all courts", () => {
@@ -44,6 +45,9 @@ test("daily exceptions preserve court, date and pagination query parameters", ()
   assert.deepEqual(getScheduleFilters({ from: "", court_id, page: "3", limit: "1" }, today), {
     query: { history: "1", court_id, page: "3", limit: "1" }, filterError: "",
   });
+  assert.deepEqual(getScheduleFilters({ history: "1", court_id }, today).query, { history: "1", court_id });
+  assert.deepEqual(getScheduleFilters({ from: "", to: "2026-12-18" }, today).query, { to: "2026-12-18", history: "1" });
+  assert.deepEqual(getScheduleFilters({ from: "2026-12-18" }, today).query, { from: "2026-12-18" });
   assert.deepEqual(getScheduleFilters({ from: today, to: "2026-12-20", court_id }, today).query, { from: today, to: "2026-12-20", court_id });
   assert.equal(getScheduleFilters({ court_id: "invalid" }, today).filterError, "Select a valid court.");
   assert.match(getScheduleFilters({ from: "2026-12-20", to: today }, today).filterError, /end date/);
@@ -52,6 +56,28 @@ test("daily exceptions preserve court, date and pagination query parameters", ()
     { from: "0000-01-01" }, { from: "bad date" }, { to: "2026-02-30" },
     { page: "-1" }, { limit: "101" }, { court_id: [court_id, court_id] },
   ]) assert.ok(getScheduleFilters(params, today).filterError);
+});
+
+test("exception drafts require explicit scope and send only changed fields", () => {
+  const date = "2026-12-19";
+  const row = { exception_date: date, court_id: null, exception_type: "blocked", open_time: "10:15", close_time: "10:45", reason: null };
+  assert.equal(exceptionSchema.safeParse(exceptionInput(exceptionDraft(null, date))).success, false);
+  const input = exceptionSchema.parse(exceptionInput(exceptionDraft(row, date)));
+  assert.deepEqual(exceptionChanges(input, row), {});
+  assert.deepEqual(exceptionChanges(exceptionInput({ ...exceptionDraft(row, date), exception_type: "closed" }), row), {
+    exception_type: "closed",
+  });
+  assert.equal(exceptionSchema.safeParse({ ...input, exception_type: "closed" }).success, false);
+  assert.equal(exceptionSchema.safeParse({ ...input, close_time: input.open_time }).success, false);
+  assert.ok(exceptionPatchSchema.safeParse({ reason: "Inspection", expected_updated_at: "2026-12-19T09:00:00.000Z" }).success);
+});
+
+test("reviewing a stale exception keeps local changes and applies untouched values from the latest revision", () => {
+  const original = { exception_date: "2026-12-19", court_id: null, exception_type: "blocked", open_time: "10:15", close_time: "10:45", reason: "Inspection" };
+  const latest = { ...original, exception_date: "2026-12-20", exception_type: "closed", open_time: null, close_time: null };
+  const draft = { ...exceptionDraft(original), close_time: "11:00" };
+  const input = exceptionSchema.parse(exceptionInput(rebaseExceptionDraft(draft, original, latest)));
+  assert.deepEqual(exceptionChanges(input, latest), { exception_type: "blocked", open_time: "10:15", close_time: "11:00" });
 });
 
 test("court patches validate nullable surfaces, revisions and partial updates", () => {

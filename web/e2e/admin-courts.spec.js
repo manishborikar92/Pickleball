@@ -159,7 +159,8 @@ test("court details, closure conflicts, stale edits and daily exception filters"
 
     await page.goto("/admin/schedule?tab=exceptions&limit=1");
     const filters = page.getByRole("form", { name: "Daily exception filters" });
-    await filters.getByRole("combobox", { name: "Court" }).selectOption(fixture.first.id);
+    const courtFilter = filters.getByRole("combobox", { name: "Court" });
+    await courtFilter.selectOption(fixture.first.id);
     await filters.getByRole("button", { name: "Filter exceptions" }).click();
     await expect(page).toHaveURL(new RegExp(`court_id=${fixture.first.id}`));
     await expect(page.getByText("Managed court first exception", { exact: true })).toBeVisible({ timeout: 15000 });
@@ -167,22 +168,29 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(pagination).toContainText("Page 1 of 2");
     await pagination.getByRole("link", { name: "Next" }).click();
     await expect(pagination).toContainText("Page 2 of 2");
-    await expect(filters.getByRole("combobox", { name: "Court" })).toHaveValue(fixture.first.id);
+    await expect(courtFilter.locator("option:checked")).toHaveText(renamed);
     await expect(page.getByText("Managed court second exception", { exact: true })).toBeVisible();
     await page.reload();
-    await expect(filters.getByRole("combobox", { name: "Court" })).toHaveValue(fixture.first.id);
+    await expect(courtFilter).toHaveValue(fixture.first.id);
     await filters.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
     await filters.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
     await filters.getByRole("button", { name: "Filter exceptions" }).click();
     await expect(page.getByText("Managed court second exception", { exact: true })).toBeVisible();
     await expect(page.getByText("Other court exception", { exact: true })).toHaveCount(0);
-    await filters.getByRole("link", { name: "All dates" }).click();
-    await expect(filters.getByRole("combobox", { name: "Court" })).toHaveValue(fixture.first.id);
+    await page.getByRole("link", { name: "All dates" }).click();
+    await expect(filters.getByRole("link", { name: "All dates" })).toHaveCount(0);
+    await expect(courtFilter).toHaveValue(fixture.first.id);
     await expect(filters.getByLabel("From", { exact: true })).toHaveValue("");
+    await expect(filters.getByLabel("Through", { exact: true })).toHaveValue("");
+    await expect(pagination).toContainText("Page 1 of 2");
+    await page.goBack();
+    await expect(courtFilter).toHaveValue(fixture.first.id);
+    await expect(filters.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
+    await expect(filters.getByLabel("Through", { exact: true })).toHaveValue(fixture.tomorrow);
 
     await page.goto(`/admin/schedule?tab=exceptions&from=0000-01-01&court_id=${fixture.first.id}`);
     await expect(page.getByRole("alert").filter({ hasText: "Enter a valid start date" })).toBeVisible();
-    await expect(filters.getByRole("combobox", { name: "Court" })).toHaveValue(fixture.first.id);
+    await expect(courtFilter).toHaveValue(fixture.first.id);
     await filters.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
     await filters.getByRole("button", { name: "Filter exceptions" }).click();
     await expect(page.getByText("Managed court second exception", { exact: true })).toBeVisible();

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./guide-capture.js";
+import { COOKIE_NAMES } from "../src/config/auth.config.js";
 
 const fixtureApi = "http://127.0.0.1:5501/api/v1";
 test.use({ actionTimeout: 10000 });
@@ -81,44 +82,101 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await expect(editHours).toHaveAttribute("aria-expanded", "false");
 
   await page.getByRole("tab", { name: "Date exceptions" }).click();
+  const filters = page.getByRole("form", { name: "Daily exception filters" });
+  await expect(filters).toBeVisible();
+  await expect(filters.getByLabel("From", { exact: true })).toHaveValue(fixture.today);
+  await expect(filters.getByLabel("Through", { exact: true })).toHaveValue("");
+  await expect(filters.getByRole("combobox", { name: "Court" }).locator("option:checked")).toHaveText("All courts");
+  await expect(page.getByText("Upcoming", { exact: true })).toHaveCount(0);
   const addException = page.getByRole("button", { name: "Add exception" });
   await addException.click();
   await expect(addException).toHaveAttribute("aria-expanded", "true");
-  await expect(addException.locator("xpath=ancestor::section[1]").getByRole("form", { name: "Add daily exception" })).toBeVisible();
-  await expect(page.getByRole("form", { name: "Daily exception filters" })).toBeVisible();
-  await page.getByRole("form", { name: "Add daily exception" }).getByLabel("Date").fill(fixture.tomorrow);
-  await page.getByRole("form", { name: "Add daily exception" }).getByRole("combobox", { name: /^Court/ }).selectOption(fixture.courtId);
-  await page.getByLabel("Exception type").selectOption("blocked");
+  const newException = page.getByRole("form", { name: "Add daily exception" });
+  await expect(newException).toBeVisible();
+  await expect(newException.getByLabel("Date")).toHaveValue(fixture.today);
+  await expect(newException.getByLabel("Applies to")).toHaveValue("");
+  await expect(newException.getByLabel("What changes?")).toHaveValue("");
+  await expect(newException.getByLabel("Start time")).toHaveCount(0);
+  await newException.getByLabel("Date").fill(fixture.tomorrow);
+  await newException.getByLabel("Applies to").selectOption(fixture.courtId);
+  await newException.getByLabel("What changes?").selectOption("blocked");
   await page.getByLabel("Start time").fill("10:15");
   await page.getByLabel("End time").fill("10:45");
-  await page.getByLabel("Reason").fill("Court surface inspection");
-  await capture(page, "exceptions", page.getByRole("form", { name: "Add daily exception" }));
+  await newException.getByText("Internal note (optional)", { exact: true }).click();
+  await newException.getByRole("textbox", { name: "Internal note", exact: true }).fill("Court surface inspection");
+  await expect(newException).toContainText(`${fixture.tomorrow} · ${fixture.courtName} · Close for part of the day · 10:15–10:45`);
+  if (process.env.ADMIN_DESKTOP_AUDIT === "1") {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: test.info().outputPath("date-exception-desktop.png"), animations: "disabled", fullPage: true });
+    await capture(page, "exceptions", newException);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectReachable(page, "Save exception");
+    await expectReachable(page, "Filter exceptions");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectReachable(page, "Save exception");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: test.info().outputPath("date-exception-mobile.png"), animations: "disabled", fullPage: true });
+  if (process.env.ADMIN_DESKTOP_AUDIT === "1") await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Save exception" }).click();
-  await expect(page.getByText("Court surface inspection", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Exception saved.");
+  await expect(newException).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "Court surface inspection" })).toBeVisible();
   const publicSlots = async (date) => {
     const result = await request.get(`${fixtureApi}/venues/${fixture.venueId}/availability?date=${date}`);
     expect(result.ok()).toBeTruthy();
     return (await result.json()).data.courts.find((court) => court.court_id === fixture.courtId).slots;
   };
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("blocked");
-  const exception = page.getByRole("listitem").filter({ hasText: "Court surface inspection" });
+  const exceptionUrl = `${fixtureApi}/admin/venues/${fixture.venueId}/exceptions`;
+  const access = (await page.context().cookies()).find(({ name }) => name === COOKIE_NAMES.ACCESS_TOKEN);
+  const headers = { Authorization: `Bearer ${access.value}` };
+  const readException = async (date) => {
+    const result = await request.get(exceptionUrl, { headers, params: { from: date, to: date, court_id: fixture.courtId } });
+    expect(result.ok()).toBeTruthy();
+    return (await result.json()).data[0];
+  };
+  const original = await readException(fixture.tomorrow);
+  const exception = page.getByRole("listitem").filter({ hasText: fixture.courtName });
   await exception.getByRole("button", { name: "Edit exception" }).click();
   const editException = exception.getByRole("form", { name: "Edit daily exception" });
   await expect(editException).toBeVisible();
-  await editException.getByLabel("Exception type").selectOption("modified_hours");
+  await editException.getByRole("button", { name: "Save exception" }).click();
+  await expect(editException).toHaveCount(0);
+  expect((await readException(fixture.tomorrow)).updated_at).toBe(original.updated_at);
+
+  await exception.getByRole("button", { name: "Edit exception" }).click();
+  await editException.getByLabel("What changes?").selectOption("modified_hours");
   await page.getByLabel("Opens at", { exact: false }).fill("10:00");
   await page.getByLabel("Closes at", { exact: false }).fill("14:00");
+  const concurrent = await request.patch(exceptionUrl + "/" + original.id, { headers, data: {
+    expected_updated_at: original.updated_at, exception_date: fixture.today, reason: "Updated by another operator",
+  } });
+  expect(concurrent.status()).toBe(200);
+  await editException.getByRole("button", { name: "Save exception" }).click();
+  await expect(editException.getByRole("button", { name: "Save exception" })).toBeDisabled();
+  await page.getByRole("button", { name: "Review latest exception" }).click();
+  await expect(page.getByRole("heading", { name: "Latest exception" })).toBeFocused();
+  await expect(page.getByText("Internal note: Updated by another operator", { exact: true })).toBeVisible();
+  await expect(editException.getByLabel("Closes at")).toHaveValue("14:00");
+  await page.getByRole("button", { name: "Apply my changes to latest" }).click();
+  await expect(editException.getByLabel("Date")).toHaveValue(fixture.today);
+  await editException.getByLabel("Date").fill(fixture.tomorrow);
   await capture(page, "exception-hours", editException);
   await page.getByRole("button", { name: "Save exception" }).click();
-  await expect(page.getByText(/Modified operating hours · 10:00–14:00/)).toBeVisible();
+  await expect(page.getByText("Change operating hours · 10:00–14:00", { exact: true })).toBeVisible();
+  expect((await readException(fixture.tomorrow)).reason).toBe("Updated by another operator");
   const modifiedSlots = await publicSlots(fixture.tomorrow);
   expect(modifiedSlots[0].start_time).toBe("10:00");
   expect(modifiedSlots.at(-1).end_time).toBe("14:00");
-  await page.getByRole("listitem").filter({ hasText: "Court surface inspection" }).getByRole("button", { name: "Edit exception" }).click();
-  await page.getByLabel("Exception type").selectOption("closed");
+  await exception.getByRole("button", { name: "Edit exception" }).click();
+  await page.getByLabel("What changes?").selectOption("closed");
+  await expect(editException.getByLabel("Opens at")).toHaveCount(0);
   await capture(page, "exception-closed", editException);
   await page.getByRole("button", { name: "Save exception" }).click();
-  await expect(page.getByText("Full-day closure", { exact: true })).toBeVisible();
+  await expect(page.getByText("Close for the day", { exact: true })).toBeVisible();
   expect(await publicSlots(fixture.tomorrow)).toEqual([]);
   const deleteException = exception.getByRole("button", { name: "Delete exception" });
   await deleteException.click();
@@ -133,15 +191,21 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await expect(page.getByRole("heading", { name: "Date exceptions", exact: true })).toBeFocused();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("available");
 
-  await page.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
-  await page.getByLabel("Through", { exact: true }).fill(fixture.today);
-  await page.getByRole("button", { name: "Filter exceptions" }).click();
+  await filters.getByLabel("From", { exact: true }).fill(fixture.tomorrow);
+  await filters.getByLabel("Through", { exact: true }).fill(fixture.today);
+  await filters.getByRole("button", { name: "Filter exceptions" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Choose an end date on or after the start date." })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Date exceptions" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
   await page.getByLabel("Through", { exact: true }).fill(fixture.tomorrow);
   await page.getByRole("button", { name: "Filter exceptions" }).click();
   await expect(page.getByText("No exceptions match these dates.")).toBeVisible();
+  await expect(filters.getByLabel("From", { exact: true })).toHaveValue(fixture.tomorrow);
+  await expect(filters.getByLabel("Through", { exact: true })).toHaveValue(fixture.tomorrow);
+  await page.getByRole("link", { name: "All dates", exact: true }).click();
+  await expect(filters.getByRole("link", { name: "All dates" })).toHaveCount(0);
+  await expect(filters.getByLabel("From", { exact: true })).toHaveValue("");
+  await expect(filters.getByLabel("Through", { exact: true })).toHaveValue("");
 
   await page.goto("/admin/bookings");
   const listTab = page.getByRole("tab", { name: "Booking list" });

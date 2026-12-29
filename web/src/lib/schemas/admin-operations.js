@@ -53,19 +53,30 @@ const checkHours = (value, context) => {
 };
 export const createHoursSchema = z.strictObject({ ...hoursFields, court_id: venueIdSchema }).superRefine(checkHours);
 export const updateHoursSchema = z.strictObject(hoursFields).partial().extend({ expected_updated_at: z.iso.datetime({ precision: 3 }) }).superRefine(checkHours);
-export const exceptionSchema = z.strictObject({
+const exceptionFields = {
   court_id: venueIdSchema.nullable(),
   exception_date: adminDate,
   exception_type: z.enum(["closed", "modified_hours", "blocked"]),
   open_time: time.optional(),
   close_time: time.optional(),
   reason: note.nullable(),
-}).superRefine((value, context) => {
-  if (value.exception_type === "closed") return;
+};
+export const exceptionSchema = z.strictObject(exceptionFields).superRefine((value, context) => {
+  if (value.exception_type === "closed") {
+    for (const field of ["open_time", "close_time"]) {
+      if (value[field]) context.addIssue({ code: "custom", path: [field], message: "A full-day closure has no times." });
+    }
+    return;
+  }
   if (!value.open_time) context.addIssue({ code: "custom", path: ["open_time"], message: "Enter a start time." });
   if (!value.close_time) context.addIssue({ code: "custom", path: ["close_time"], message: "Enter an end time." });
-  checkHours(value, context);
+  if (value.open_time && value.close_time && value.open_time >= value.close_time) {
+    context.addIssue({ code: "custom", path: ["close_time"], message: "Enter an end time after the start time." });
+  }
 });
+export const exceptionPatchSchema = z.strictObject(exceptionFields).partial().extend({
+  expected_updated_at: z.iso.datetime({ precision: 3 }),
+}).refine((value) => Object.keys(value).length > 1, "Change at least one field.");
 
 const selectionFields = {
   court_ids: z.array(venueIdSchema).min(1, "Select at least one court.").max(8),

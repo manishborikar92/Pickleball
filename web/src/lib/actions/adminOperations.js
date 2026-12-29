@@ -11,7 +11,7 @@ import { normalizeCourt } from "@/lib/normalizers";
 import { ok, fail } from "@/lib/actions/result";
 import {
   adminDate, adminWalkInPreviewSchema, adminWalkInSchema,
-  cancelAdminBookingSchema, courtPatchSchema, createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
+  cancelAdminBookingSchema, courtPatchSchema, createHoursSchema, exceptionPatchSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
 } from "@/lib/schemas/admin-operations";
 
 async function request({ venueId, permission, path, method, schema, input, idempotencyKey, refreshPath, refreshVenue }) {
@@ -75,9 +75,30 @@ export async function saveOperatingHours(venueId, id, input) {
 export async function saveScheduleException(venueId, id, input) {
   if (id && !venueIdSchema.safeParse(id).success) return fail(null, { message: "Invalid exception reference." });
   return request({
-    venueId, permission: "edit_schedule", input, schema: id ? exceptionSchema.extend({ expected_updated_at: revision }) : exceptionSchema,
+    venueId, permission: "edit_schedule", input, schema: id ? exceptionPatchSchema : exceptionSchema,
     path: id ? `/exceptions/${id}` : "/exceptions", method: id ? "PATCH" : "POST", refreshPath: "/admin/schedule",
   });
+}
+
+export async function reloadScheduleException(venueId, id, date) {
+  if (!venueIdSchema.safeParse(venueId).success || !venueIdSchema.safeParse(id).success || !adminDate.safeParse(date).success) {
+    return fail(null, { message: "Invalid exception reference." });
+  }
+  try {
+    // Start at the original date. Scan the venue list only if the record moved.
+    for (const scope of [{ from: date, to: date }, {}]) {
+      for (let page = 1; ; page += 1) {
+        const query = new URLSearchParams({ ...scope, page: String(page), limit: "100" });
+        const payload = await adminVenueRequest(venueId, "edit_schedule", `/exceptions?${query}`);
+        const row = payload.data.find(exception => exception.id === id);
+        if (row) return ok(row);
+        if (!payload.meta.pagination.hasNextPage) break;
+      }
+    }
+    return ok(null);
+  } catch (error) {
+    return fail(error, { ...(!error.status || error.status >= 500 ? { message: "Could not load the latest exception. Please retry." } : {}) });
+  }
 }
 
 const revision = z.iso.datetime({ precision: 3 });

@@ -52,7 +52,8 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     const list = await auth(http.get(`${base}/schedules`), manager).expect(200);
     assert.equal(list.body.data.schedules.find((row) => row.id === id).close_time, '23:00');
 
-    const exception = { exception_date: dates.tomorrow, exception_type: 'blocked', court_id: court.id, open_time: '11:30', close_time: '12:15' };
+    const effect = { exception_date: dates.tomorrow, exception_type: 'blocked', court_id: court.id, open_time: '11:30', close_time: '12:15' };
+    const exception = { ...effect, reason: 'Private inspection note' };
     await auth(http.post(`${base}/exceptions`), manager).send({ ...exception, exception_date: '2026-02-29' }).expect(400);
     const duplicate = await Promise.all([
       auth(http.post(`${base}/exceptions`), manager).send(exception),
@@ -76,6 +77,12 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     await auth(http.delete(base + "/exceptions/" + exceptionId), manager).query({ expected_updated_at: changed.body.data.updated_at }).expect(204);
     await auth(http.delete(`${base}/exceptions/${exceptionId}`), manager).query({ expected_updated_at: changed.body.data.updated_at }).expect(404);
     assert.equal(slotsAt(await available(dates.tomorrow).expect(200), court.id)[0].start_time, '00:00');
+    const audit = await prisma.adminAuditEvent.findMany({ where: { venueId: venue.id, resourceId: exceptionId } });
+    const modified = { ...effect, exception_type: 'modified_hours', open_time: '10:00', close_time: '14:00' };
+    assert.equal(audit.length, 3);
+    assert.deepEqual(audit.find(row => row.action === 'exception:create').metadata, { current: effect });
+    assert.deepEqual(audit.find(row => row.action === 'exception:update').metadata, { previous: effect, current: modified });
+    assert.deepEqual(audit.find(row => row.action === 'exception:delete').metadata, { previous: modified });
   });
 
   await t.test('daily exception filters combine exact court scope, dates and pagination', async () => {

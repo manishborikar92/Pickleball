@@ -1075,6 +1075,8 @@ Schedule creation requires `court_id`, `day_of_week` (unique integers, Sunday = 
 
 An exception has `exception_date`, `exception_type` (`closed`, `modified_hours`, or `blocked`), optional `court_id` (null for all courts), and optional `reason` up to 500 characters. Modified hours and timed blocks require `open_time` and `close_time`. Times use 24-hour `HH:mm`. Exception writes apply to today and later in the venue's timezone. List filters are `from`, `to`, `court_id`, `page`, and `limit`.
 
+The reason is an internal operator note. The audit event records the applicable date, court scope, exception type, and times before and after the write where available. Public availability uses the effective calendar.
+
 The date filters are inclusive. `court_id` matches exceptions explicitly assigned to that court. Omit it to include every court and venue-wide exceptions. `page` defaults to 1 and `limit` defaults to 20 (maximum 100). `/admin/schedule` preserves these filters in its URL and pagination links and displays validation feedback for malformed filter values.
 
 Writes that newly displace a customer booking or unexpired hold return `409 CALENDAR_BOOKING_CONFLICT` with the affected booking and interval. An absent item at an authorized venue returns `404`. The earlier draft's flat item URLs have been replaced by the scoped item paths in this table.

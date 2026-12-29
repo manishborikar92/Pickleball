@@ -227,11 +227,12 @@ test("desktop administration checks the permission matrix and live workflows", a
   await manager.getByRole("tab", { name: "Date exceptions" }).click();
   await manager.getByRole("button", { name: "Add exception" }).click();
   await manager.getByRole("form", { name: "Add daily exception" }).getByLabel("Date").fill(fixture.tomorrow);
-  await manager.getByRole("form", { name: "Add daily exception" }).getByRole("combobox", { name: /^Court/ }).selectOption({ label: "Court 2" });
-  await manager.getByRole("combobox", { name: /Exception type/ }).selectOption("blocked");
+  await manager.getByRole("form", { name: "Add daily exception" }).getByLabel("Applies to").selectOption({ label: "Court 2" });
+  await manager.getByLabel("What changes?").selectOption("blocked");
   await manager.getByLabel("Start time").fill("06:15");
   await manager.getByLabel("End time").fill("07:25");
-  await manager.getByLabel("Reason").fill("Desktop audit exception");
+  await manager.getByText("Internal note (optional)", { exact: true }).click();
+  await manager.getByRole("textbox", { name: "Internal note", exact: true }).fill("Desktop audit exception");
   await manager.getByRole("button", { name: "Save exception" }).click();
   const entry = manager.getByRole("listitem").filter({ hasText: "Desktop audit exception" });
   await expect(entry).toBeVisible();
