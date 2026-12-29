@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 
-import { Badge, Button, Card, FormAlert, Switch } from "@/components/shared";
+import { Badge, Button, Card, FormAlert, Switch, useToast } from "@/components/shared";
 import { StatusBadge } from "@/components/shared/Table";
 import { updateNotificationSettingsAction } from "@/lib/actions/notificationsAdmin";
 import { formatDateTime } from "@/lib/formatters";
@@ -39,18 +39,24 @@ const TOGGLES = [
 ];
 
 function NotificationsCard({ venueId, settings }) {
+  const beginConfirmation = useToast();
   const [error, setError] = useState("");
   const [savedSettings, setSavedSettings] = useState(null);
   const [pendingKey, setPendingKey] = useState(null);
   const state = savedSettings?.source === settings ? savedSettings.data : settings;
 
-  async function handleToggle(field, next) {
+  async function handleToggle(toggle, next) {
+    if (pendingKey) return;
+    const showSuccess = beginConfirmation();
+    const { field } = toggle;
     setError("");
     setPendingKey(field);
     try {
       const result = await updateNotificationSettingsAction(venueId, { [field]: next });
-      if (result.ok) setSavedSettings({ source: settings, data: result.data });
-      else setError(result.error.message);
+      if (result.ok) {
+        setSavedSettings({ source: settings, data: result.data });
+        showSuccess(`${toggle.title} ${next ? "enabled" : "disabled"}.`);
+      } else setError(result.error.message);
     } catch {
       setError("We couldn't save the notification settings. Please try again.");
     } finally {
@@ -90,7 +96,7 @@ function NotificationsCard({ venueId, settings }) {
                 disabled={Boolean(pendingKey)}
                 loading={pendingKey === toggle.field}
                 label={`${enabled ? "Disable" : "Enable"} ${toggle.title}`}
-                onChange={(next) => handleToggle(toggle.field, next)}
+                onChange={(next) => handleToggle(toggle, next)}
               />
             </li>
           );

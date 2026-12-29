@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, Card, FormAlert } from "@/components/shared";
+import { Button, Card, FormAlert, useToast } from "@/components/shared";
 import { saveOperatingHours } from "@/lib/actions/adminOperations";
 import { useRouter } from "next/navigation";
 import { AdminTabs } from "./AdminTabs";
@@ -29,13 +29,11 @@ function WeeklyHours({ calendar }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { editor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure } = useInlineEditor(pending);
-  const [success, setSuccess] = useState("");
   const openEditor = (event, row = null) => {
-    if (toggleEditor(event, { key: "hours:" + (row?.id ?? "new"), row })) setSuccess("");
+    toggleEditor(event, { key: "hours:" + (row?.id ?? "new"), row });
   };
-  const onSaved = (message) => {
+  const onSaved = () => {
     closeEditor();
-    setSuccess(message);
     router.refresh();
   };
   const form = editor && <div id={editorId}>
@@ -44,7 +42,6 @@ function WeeklyHours({ calendar }) {
   const courtName = (id) => id ? calendar.courts.find((court) => court.id === id)?.name || "Retired court" : "All courts";
   return (
       <div className="min-w-0 space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
-        <FormAlert type="success" message={success} />
         <Card className="grid gap-4 p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="hours" ref={fallbackFocus} tabIndex={-1} className="text-lg font-bold">Operating hours</h2>
@@ -78,6 +75,7 @@ function WeeklyHours({ calendar }) {
 }
 
 function WeeklyHoursEditor({ editor, calendar, onSaved, onClose, pending, startTransition }) {
+  const beginConfirmation = useToast();
   const { row } = editor;
   const title = useRef(null);
   const busy = useRef(false);
@@ -90,6 +88,7 @@ function WeeklyHoursEditor({ editor, calendar, onSaved, onClose, pending, startT
     event.preventDefault();
     if (busy.current) return;
     const fields = new FormData(event.currentTarget);
+    const showSuccess = beginConfirmation();
     busy.current = true;
     setError(null);
     startTransition(async () => {
@@ -108,8 +107,10 @@ function WeeklyHoursEditor({ editor, calendar, onSaved, onClose, pending, startT
           return;
         }
         const result = await saveOperatingHours(calendar.venue_id, row?.id, row ? { ...changes, expected_updated_at: row.updated_at } : changes);
-        if (result.ok) onSaved("Operating hours saved.");
-        else setError(result.error);
+        if (result.ok) {
+          showSuccess("Operating hours saved.");
+          onSaved();
+        } else setError(result.error);
       } catch {
         setError({ message: "The request could not be completed. Please retry." });
       } finally {

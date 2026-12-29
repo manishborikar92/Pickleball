@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectConfirmation } from "./confirmation.js";
 
 const base = "http://127.0.0.1:5501/api/v1/__test";
 const viewports = [[1440,900], [1920,1080], [1366,768], [1280,720], [1024,768],
@@ -131,9 +132,31 @@ test("customer responsive pages and reservation groups", async ({ page, request 
     await inspect(page, "dashboard", {
       overview: /Welcome back/, bookings: "My Bookings", wallet: "Wallet & Credits", rewards: "My Rewards", profile: "Profile",
     }, info);
-    await page.getByPlaceholder("Enter your full name").fill("Responsive Player");
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByText("Your profile has been updated.")).toBeVisible();
+    const name = page.getByLabel("Full name");
+    const save = page.getByRole("button", { name: "Save changes" });
+    const dismiss = page.getByRole("button", { name: "Dismiss confirmation" });
+    await name.fill(" ");
+    await save.click();
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(name).toHaveAttribute("aria-describedby", "profile-name-help profile-name-error");
+    await expect(page.getByRole("alert").filter({ hasText: "Enter your full name." })).toBeVisible();
+    await expect(dismiss).toHaveCount(0);
+    await name.fill("Responsive Player");
+    await save.click();
+    await expectConfirmation(page, "Your profile has been updated.");
+    await expect(name).toHaveValue("Responsive Player");
+    await expect(name).toHaveAttribute("aria-invalid", "false");
+    await expect(page.getByRole("alert").filter({ hasText: "Enter your full name." })).toHaveCount(0);
+    await dismiss.focus();
+    await page.keyboard.press("Space");
+    await expect(dismiss).toHaveCount(0);
+    await name.fill("Responsive Player East");
+    await save.click();
+    await expectConfirmation(page, "Your profile has been updated.");
+    await name.fill(" ");
+    await save.click();
+    await expect(dismiss).toHaveCount(0);
+    await expect(name).toHaveAttribute("aria-invalid", "true");
     expect((await request.post(base + "/booking-history/ledger")).ok()).toBe(true);
     await page.goto("/dashboard/wallet");
     await expect(page.getByText("55 records · Page 1 of 3")).toBeVisible();

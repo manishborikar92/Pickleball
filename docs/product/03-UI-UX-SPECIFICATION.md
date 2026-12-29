@@ -497,7 +497,7 @@ Shows the balance separately from paginated transactions. Customers can filter c
 
 The Profile page is a separate account-settings destination in the authenticated customer dashboard and is reachable from the shared sidebar navigation. It uses the standard dashboard shell, left-aligned section header, responsive card layout, shared form controls, and a scrollable content region on shorter desktop viewports.
 
-The editable field is the customer's normalized full name. The form provides explicit labeling, shared Zod validation, a disabled submit state while `PATCH /users/me` is in flight, inline validation feedback, server-error feedback, and a success confirmation. The canonical response updates the visible name and refreshes the dashboard session so the sidebar reflects the new value immediately.
+The editable field is the customer's normalized full name. The form provides explicit labeling, shared Zod validation, a disabled submit state while `PATCH /users/me` is in flight, inline validation feedback, server-error feedback, and a shared toast on success. The canonical response updates the visible name and refreshes the dashboard session so the sidebar reflects the new value immediately.
 
 The verified sign-in phone number is displayed as read-only account context. Phone-number changes are not part of the current profile API and remain an assisted support workflow. No other profile fields are implied by this page until they are added to the domain model and API contract.
 
@@ -659,6 +659,8 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 The sidebar groups Overview, Bookings, People and Rewards under Operations. Venue management contains Schedule, Courts and Pricing. Administration contains Notifications. The active tab and supported filters survive refresh and ordinary sign-in. Phone searches and verification codes stay in the form.
 
 Bookings opens the booking list. Walk-in booking loads today's slots. Use Date exceptions for a full-day or timed closure. Use Maintenance or Offline in Courts to take a court out of service until reactivation.
+
+Short admin confirmations appear at the viewport edge for six seconds. Hover or keyboard focus pauses dismissal. Use Dismiss confirmation or press Escape while focused on it. Validation, conflict recovery, verification codes, payment results and follow-up instructions stay with the relevant workflow.
 
 In Schedule and Pricing, Add expands below the section heading. Edit expands below the selected template, exception, rule or coupon. Delete rule opens a confirmation dialog showing the adjustment, court and schedule. Delete exception shows its confirmation under the affected date and court. Courts opens the editor below the selected table row or inside the mobile card. Each section allows one open editor. Saving or cancelling collapses it and returns focus to its trigger or the section heading when the record disappears.
 

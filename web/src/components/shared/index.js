@@ -7,4 +7,5 @@ export { EmptyState } from "./EmptyState";
 export { Loader } from "./Loader";
 export { DataTable } from "./Table";
 export { Portal } from "./Portal";
+export { ToastProvider, useToast } from "./Toast";
 export { Switch } from "./Switch";

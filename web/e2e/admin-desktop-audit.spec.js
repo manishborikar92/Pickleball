@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectConfirmation } from "./confirmation.js";
 import { capture } from "./guide-capture.js";
 
 const base = "http://127.0.0.1:5501/api/v1";
@@ -208,7 +209,7 @@ test("desktop administration checks the permission matrix and live workflows", a
     await tab.getByLabel(/^New password/).fill(password);
     await tab.getByLabel(/^Confirm new password/).fill(password);
     await tab.getByRole("button", { name: "Activate account" }).click();
-    await expect(tab.getByRole("status")).toContainText("Your account is active");
+    await expect(tab.getByRole("status").filter({ hasText: "Your account is active" })).toBeVisible();
     await signIn(tab, fixture.emails[role], password);
     await tab.reload();
     await expect(tab.getByRole("heading", { name: "Admin Command Center" })).toBeVisible();
@@ -269,11 +270,14 @@ test("desktop administration checks the permission matrix and live workflows", a
   await capture(manager, "configuration");
   await probability.fill("1");
   await manager.getByRole("button", { name: "Create scratch card" }).click();
+  await expectConfirmation(manager, "Reward mechanism created.");
   const mechanism = manager.getByText("Desktop audit scratch card", { exact: true }).locator("xpath=../../..");
   await expect(mechanism.getByRole("button", { name: "Activate" })).toBeVisible();
   await mechanism.getByRole("button", { name: "Activate" }).click();
   await expect(mechanism.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expectConfirmation(manager, "Reward mechanism activated.");
   await mechanism.getByRole("button", { name: "Pause" }).click();
+  await expectConfirmation(manager, "Reward mechanism paused.");
   await expect(mechanism.getByRole("button", { name: "Activate" })).toBeVisible();
   await mechanism.getByRole("button", { name: "Edit scratch card" }).click();
   await manager.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -288,6 +292,7 @@ test("desktop administration checks the permission matrix and live workflows", a
   expect(new Set(prizeIds).size).toBe(3);
   for (const id of prizeIds.slice(1)) await manager.getByRole("button", { name: `Remove prize ${id}`, exact: true }).click();
   await manager.getByRole("button", { name: "Save Changes" }).click();
+  await expectConfirmation(manager, "Reward mechanism saved.");
   await expect(manager.getByText("Desktop audit scratch card revised", { exact: true })).toBeVisible();
   await manager.reload();
   await expect(manager.getByText("Desktop audit scratch card revised", { exact: true })).toBeVisible();
@@ -443,6 +448,7 @@ test("notification toggles reflect the saved value and survive reload", async ({
     const changed = initial === "true" ? "false" : "true";
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", changed);
+    await expectConfirmation(page, `${label.source} ${changed === "true" ? "enabled" : "disabled"}.`);
     await page.reload();
     await expect(toggle).toHaveAttribute("aria-checked", changed);
     await toggle.click();
@@ -457,5 +463,6 @@ test("notification toggles reflect the saved value and survive reload", async ({
   await expect(page.getByRole("alert").filter({ hasText: /couldn't save the notification settings/i })).toBeVisible();
   await expect(reminders).toHaveAttribute("aria-checked", saved);
   await expect(reminders).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Dismiss confirmation" })).toHaveCount(0);
   await capture(page, "delivery-error");
 });

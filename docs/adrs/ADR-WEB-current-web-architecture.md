@@ -28,6 +28,10 @@ The public Gallery prerenders a repository-managed catalog and serves media from
 
 Use React 19 form actions where appropriate. Booking selection is interval-based and checkout orchestration preserves the hold, waiver and payment flow. Keep genuine interactive components and existing product UX. The authoritative quote and final transactions remain server-controlled.
 
+The root layout mounts one client-side `ToastProvider` for short action confirmations in admin workflows and on customer profile saves. Call `useToast()` in the component, start a confirmation attempt at submission and invoke its returned callback once after the action succeeds. The provider ignores superseded attempts and clears the message on workflow navigation. The polite, atomic status survives editor closure and list refresh. The dismiss button sits outside the live region. The six-second timer pauses while hovered, focused or in a hidden tab.
+
+Use inline field errors and `FormAlert` for validation, recovery, revision conflicts, OTP feedback, payment outcomes and instructions. Keep delivery information in context. The operator's settings confirmation describes a saved preference. ADR-011 governs outbound delivery.
+
 ## ADR-W006 — Browser security
 
 Use the centralized static CSP with SRI, HSTS and other existing security headers. Preserve HttpOnly, Secure policy, SameSite controls and safe redirect validation. The privileged admin marker uses strict SameSite. The frontend API origin is configured by `API_BASE_URL`.

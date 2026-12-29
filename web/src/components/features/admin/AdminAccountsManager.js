@@ -3,13 +3,23 @@
 import { useRouter } from "next/navigation";
 import { useAdminConfirmation } from "./AdminConfirmDialog";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { Button, Card, FormAlert, FormField, Input, Select } from "@/components/shared";
+import { Button, Card, FormAlert, FormField, Input, Select, useToast } from "@/components/shared";
 import { StatusBadge } from "@/components/shared/Table";
 import { TablePagination } from "@/components/shared/Table/TablePagination";
 import { listAdminAccounts, manageAdminAccount } from "@/lib/actions/admin-users";
 import { inviteAdminAction } from "@/lib/actions/admin-auth";
 import { fail } from "@/lib/actions/result";
-import { AdminInvitationForm } from "./AdminInvitationForm";
+import { AdminInvitationForm, InvitationFeedback } from "./AdminInvitationForm";
+
+const confirmations = {
+  update: "Account updated.",
+  suspend: "Account suspended.",
+  activate: "Account reactivated.",
+  unlock: "Account unlocked.",
+  "force-password-reset": "Password reset required.",
+  "revoke-invitation": "Invitation link revoked.",
+  "withdraw-invitation": "Invitation withdrawn.",
+};
 
 const roles = ["staff", "manager", "super_admin"];
 const statuses = ["invited", "invitation_expired", "invitation_revoked", "withdrawn", "active", "locked", "suspended"];
@@ -25,8 +35,11 @@ export function AdminAccountsManager({ venue, actorId, params }) {
   };
   const [result, setResult] = useState(null);
   const [revision, setRevision] = useState(0);
-  const [message, setMessage] = useState(null);
-  const refresh = useCallback((feedback) => { setRevision((value) => value + 1); if (feedback) setMessage(feedback); }, []);
+  const [delivery, setDelivery] = useState(null);
+  const refresh = useCallback((invitation = null) => {
+    setRevision((value) => value + 1);
+    setDelivery(invitation);
+  }, [setDelivery]);
   const filterKey = JSON.stringify(filters);
   const queryKey = filterKey + revision;
   useEffect(() => {
@@ -46,7 +59,7 @@ export function AdminAccountsManager({ venue, actorId, params }) {
     {venue.role === "super_admin" && <AdminInvitationForm venues={[venue]} onInvited={refresh} />}
     <Card className="p-5 space-y-4">
       <h2 className="text-lg font-bold">Administrator directory</h2>
-      <FormAlert type="success" message={message} />
+      {delivery && <InvitationFeedback data={delivery} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <FormField label="Account status">{(id) => <Select id={id} value={filters.status || ""} onChange={(event) => filter("status", event.target.value)}><option value="">All statuses</option>{statuses.map((status) => <option key={status} value={status}>{label(status)}</option>)}</Select>}</FormField>
         <FormField label="Venue role">{(id) => <Select id={id} value={filters.role || ""} onChange={(event) => filter("role", event.target.value)}><option value="">All roles</option>{roles.map((role) => <option key={role} value={role}>{label(role)}</option>)}</Select>}</FormField>
@@ -54,22 +67,27 @@ export function AdminAccountsManager({ venue, actorId, params }) {
       {!response && <p aria-live="polite" className="text-muted">Loading administrator accounts…</p>}
       {response && !response.ok && <><FormAlert message={response.error.message} /><Button variant="secondary" onClick={() => refresh()}>Retry</Button></>}
       {response?.ok && !rows.length && <p className="text-muted">No administrator accounts match these filters.</p>}
-      {rows.map((account) => <AccountRow key={`${account.id}:${account.status}:${account.email}:${account.role}:${account.name}`} {...{ account, venue, actorId, refresh }} />)}
+      {rows.map((account) => <AccountRow key={`${account.id}:${account.status}:${account.email}:${account.role}:${account.name}`} {...{ account, venue, actorId, refresh, setDelivery }} />)}
       {pagination?.total > 0 && <TablePagination page={pagination.page} pageSize={pagination.limit} totalCount={pagination.total} onPageChange={page => filter("page", page)} />}
     </Card>
   </>;
 }
 
-function AccountRow({ account, venue, actorId, refresh }) {
+function AccountRow({ account, venue, actorId, refresh, setDelivery }) {
+  const beginConfirmation = useToast();
   const [pending, start] = useTransition();
-  const [feedback, setFeedback] = useState(null);
+  const [error, setError] = useState("");
   const [reason, setReason] = useState("");
   const { confirm, dialog } = useAdminConfirmation();
   const self = account.id === actorId;
   const mayManage = !self && (account.role !== "super_admin" || venue.role === "super_admin");
   const invited = ["invited", "invitation_expired", "invitation_revoked"].includes(account.status);
   const run = (operation, input, confirmation) => {
+    if (pending) return;
     if (confirmation) return confirm(account.name, confirmation, () => run(operation, input));
+    const showSuccess = beginConfirmation();
+    setError("");
+    setDelivery(null);
     start(async () => {
       let result;
       if (operation === "resend") {
@@ -77,8 +95,12 @@ function AccountRow({ account, venue, actorId, refresh }) {
         for (const [key, value] of Object.entries({ name: account.name, email: account.email, role: account.role, venue_id: venue.venueId, intent: "resend" })) form.set(key, value);
         result = await inviteAdminAction(null, form).catch(() => fail(null));
       } else result = await manageAdminAccount(venue.venueId, account.id, operation, input).catch(() => fail(null));
-      setFeedback(result.ok ? { ok: true, message: operation === "resend" ? "Invitation request completed." : "Account updated." } : { ok: false, message: result.error.message });
-      if (result.ok) refresh(operation === "resend" ? "Invitation request completed." : "Account updated.");
+      if (!result.ok) return setError(result.error.message);
+      if (operation === "resend") refresh(result.data);
+      else {
+        showSuccess(confirmations[operation]);
+        refresh();
+      }
     });
   };
   function save(event) {
@@ -116,6 +138,6 @@ function AccountRow({ account, venue, actorId, refresh }) {
     </div>}
     {dialog}
     {pending && <p role="status" className="text-sm text-muted">Updating account…</p>}
-    <FormAlert type={feedback?.ok ? "success" : "error"} message={feedback?.message} />
+    <FormAlert message={error} />
   </article>;
 }

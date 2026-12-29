@@ -22,7 +22,7 @@ export const people = {
       "Find the customer in People. Open Wallet and check the balance and recent transactions. To link a booking, use Issue credit on its row in Bookings.",
       "Expand Issue manual credit. Fill in the amount, reason and optional related booking ID.",
       "Select Issue credit. Check the customer, amount, reason and booking in the confirmation. Select Confirm to post it or Cancel to return.",
-      "Check the refreshed balance and ledger. A successful issue records the credit and audit event and queues a wallet notification.",
+      "After Wallet credit issued appears, check the refreshed balance and ledger. A successful issue records the credit and audit event and queues a wallet notification.",
     ],
     fields: [
       ["Credit amount (INR)", "Enter at least ₹0.01 with up to two decimals. The resulting balance cannot exceed ₹99,999,999.99."],
@@ -39,7 +39,7 @@ export const people = {
       "Find the customer, check their current number and open Change customer phone.",
       "Enter a different, unused Indian mobile number under New phone number. Select Send verification code.",
       "Enter the six-digit code received on the new phone. Select Verify and update phone, check both numbers and confirm.",
-      "Check that the replacement number is marked Verified. The customer must sign in again with the new number.",
+      "After Customer phone updated appears, check that the replacement number is marked Verified. The customer must sign in again with the new number.",
     ],
     fields: [
       ["Code sent to the new number", "Use the latest code for this customer, venue and operator. The challenge expires and limits failed attempts."],

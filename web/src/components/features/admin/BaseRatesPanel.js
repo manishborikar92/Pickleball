@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, Card, FormAlert } from "@/components/shared";
+import { Button, Card, FormAlert, useToast } from "@/components/shared";
 import { previewPrice, reloadBaseRates, saveBaseRate } from "@/lib/actions/adminPricing";
 import { isTimedDiscount } from "@/lib/schemas/admin-pricing";
 import { pricingLocalDateTime } from "@/lib/pricingDates";
@@ -13,6 +13,7 @@ const money = (amount) => rupees.format(amount);
 const rateMessage = "Enter ₹0.01 to ₹99,999,999.99 with at most two decimal places.";
 
 export function BaseRatesPanel({ initialData, venue }) {
+  const beginConfirmation = useToast();
   const [data, setData] = useState(initialData);
   const [notice, setNotice] = useState(null);
   const [pending, run] = useTransition();
@@ -32,6 +33,8 @@ export function BaseRatesPanel({ initialData, venue }) {
   }
 
   function save(row, amount) {
+    if (pending) return;
+    const showSuccess = beginConfirmation();
     setNotice(null);
     setPreview(null);
     run(async () => {
@@ -43,7 +46,7 @@ export function BaseRatesPanel({ initialData, venue }) {
       }
       setData({ rows: rows.map((item) => item.court_id === row.court_id ? result.data : item) });
       closeEditor();
-      setNotice({ type: "success", message: `${row.court_name} saved at ${money(result.data.amount)} per slot.` });
+      showSuccess(`Base rate saved at ${money(result.data.amount)} per slot.`);
     });
   }
 
@@ -63,7 +66,6 @@ export function BaseRatesPanel({ initialData, venue }) {
       <section aria-labelledby="pricing-rates" className="grid gap-4" aria-busy={pending}>
         <h2 id="pricing-rates" tabIndex={-1} ref={fallbackFocus} className="text-lg font-bold">Base rates</h2>
         <p className="text-sm text-muted">Each slot costs the same regardless of duration. Changes apply to new quotes.</p>
-        {!editor && <FormAlert type={notice?.type} message={notice?.message} />}
         {data.error && <div className="grid gap-3">
           <FormAlert message={data.error} />
           <Button type="button" variant="secondary" disabled={pending} onClick={reload}>Retry base rates</Button>

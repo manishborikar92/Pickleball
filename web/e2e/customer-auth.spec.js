@@ -76,7 +76,7 @@ test("dedicated login resends, recovers, onboards and renews the browser session
     await page.getByLabel("Verification code").fill("111111");
     const resend = page.getByRole("button", { name: "Resend Code", exact: true });
     await resend.evaluate((button) => { button.click(); button.click(); });
-    await expect(page.getByRole("status")).toContainText("Verification code resent.");
+    await expect(page.getByRole("status").filter({ hasText: "Verification code resent." })).toBeVisible();
     await expect(page.getByLabel("Verification code")).toHaveValue("");
     await expect(page.getByRole("button", { name: /Resend Code in/ })).toBeDisabled();
     expect(await otpCount(request, fixture, 0)).toBe(2);

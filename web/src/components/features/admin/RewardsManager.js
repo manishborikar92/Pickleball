@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { Check, ChevronDown, Gift, Loader2, Plus, Search, Ticket, Trash2 } from "lucide-react";
 
-import { Badge, Button, Card, EmptyState, FormAlert, FormField, Input, Select, Textarea } from "@/components/shared";
+import { Badge, Button, Card, EmptyState, FormAlert, FormField, Input, Select, Textarea, useToast } from "@/components/shared";
 import { StatusBadge } from "@/components/shared/Table";
 import { InstancesPanel } from "./InstancesPanel";
 import { rewardMechanismSchema } from "@/lib/schemas";
@@ -231,13 +231,17 @@ function MechanismCard({ mechanism, venueId, timezone }) {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  const beginConfirmation = useToast();
 
   function handleToggleActive() {
+    if (isPending) return;
+    const showSuccess = beginConfirmation();
     setError("");
     startTransition(async () => {
       const result = await setRewardMechanismActiveAction(venueId, mechanism.id, !mechanism.isActive, mechanism.updatedAt)
         .catch(() => ({ ok: false, error: { message: "Refresh to check the configuration before retrying." } }));
       if (!result.ok) setError(result.error.message);
+      else showSuccess(mechanism.isActive ? "Reward mechanism paused." : "Reward mechanism activated.");
     });
   }
 
@@ -318,6 +322,7 @@ function toSchemaInput(form) {
  * authoritatively inside the server action.
  */
 function MechanismEditor({ venueId, timezone, mechanism, onDone, onCancel }) {
+  const beginConfirmation = useToast();
   const isEdit = Boolean(mechanism);
   const [form, setForm] = useState(() => ({
     name: mechanism?.name || "Post-Booking Scratch Card",
@@ -365,6 +370,8 @@ function MechanismEditor({ venueId, timezone, mechanism, onDone, onCancel }) {
 
   function handleSubmit(event) {
     event.preventDefault();
+    if (isPending) return;
+    const showSuccess = beginConfirmation();
     setError("");
 
     const input = {
@@ -389,6 +396,7 @@ function MechanismEditor({ venueId, timezone, mechanism, onDone, onCancel }) {
       const result = await saveRewardMechanism(venueId, mechanism?.id, input, revision)
         .catch(() => ({ ok: false, error: { message: "Refresh to check the configuration before retrying." } }));
       if (result.ok) {
+        showSuccess(isEdit ? "Reward mechanism saved." : "Reward mechanism created.");
         onDone(result.data);
       } else {
         setError(result.error.message);

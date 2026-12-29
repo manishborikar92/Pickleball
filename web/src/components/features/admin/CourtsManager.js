@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { Button, Card, FormAlert } from "@/components/shared";
+import { Button, Card, FormAlert, useToast } from "@/components/shared";
 import { reloadCourts, saveCourt } from "@/lib/actions/adminOperations";
 import { courtStatuses } from "@/lib/schemas/admin-operations";
 import { ManagerSurface } from "./ManagerSurface";
@@ -31,7 +31,7 @@ function courtEditorState(court) {
 export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
   const [pending, startTransition] = useTransition();
   const { editor, setEditor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending, visibleCourtButton);
-  const [success, setSuccess] = useState("");
+  const beginConfirmation = useToast();
   const [savedCourts, setSavedCourts] = useState({});
   const [error, setError] = useState(null);
   const busy = useRef(false);
@@ -51,6 +51,7 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
   function submit(event) {
     event.preventDefault();
     if (busy.current) return;
+    const showSuccess = beginConfirmation();
     const { court, draft } = editor;
     const fields = { name: draft.name.trim(), surface_type: draft.surface_type.trim() || null, status: draft.status };
     const current = { name: court.name, surface_type: court.surfaceType || null, status: court.status };
@@ -61,7 +62,7 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
       if (!result.ok) return setError(result.error);
       rememberCourt(result.data);
       closeEditor({ focusSection: activeOnly && result.data.status !== "active" });
-      setSuccess("Court details saved.");
+      showSuccess("Court details saved.");
     });
   }
 
@@ -112,7 +113,6 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
     disclosure: disclosure(court.id),
     action: (event) => {
       if (toggleEditor(event, courtEditorState(court))) {
-        setSuccess("");
         setError(null);
       }
     },
@@ -129,7 +129,6 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
             </div>
           ))}
         </dl>
-        <FormAlert type="success" message={success} />
         <nav ref={fallbackFocus} tabIndex={-1} aria-label="Court operations" className="horizontal-nav items-center gap-3 text-sm">
           {activeOnly && <Button href="/admin/courts" variant="secondary" onNavigate={guardNavigation}>Show all courts</Button>}
           {canSchedule && <Link className="text-accent underline" href="/admin/schedule?tab=hours" onNavigate={guardNavigation}>Weekly hours</Link>}

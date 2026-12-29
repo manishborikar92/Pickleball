@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectConfirmation } from "./confirmation.js";
 import { capture } from "./guide-capture.js";
 import { COOKIE_NAMES } from "../src/config/auth.config.js";
 
@@ -48,7 +49,7 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await page.getByLabel("Closes at", { exact: false }).fill("23:59");
   await capture(page, "hours", page.getByRole("form", { name: "Add operating hours" }));
   await page.getByRole("button", { name: "Save operating hours" }).click();
-  await expect(page.getByRole("status")).toContainText("Operating hours saved.");
+  await expectConfirmation(page, "Operating hours saved.");
   await expect(addHours).toBeFocused();
   const template = page.getByRole("listitem").filter({ hasText: fixture.courtName });
   const editHours = template.getByRole("button", { name: "Edit hours" });
@@ -116,7 +117,7 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await page.screenshot({ path: test.info().outputPath("date-exception-mobile.png"), animations: "disabled", fullPage: true });
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Save exception" }).click();
-  await expect(page.getByRole("status")).toContainText("Exception saved.");
+  await expectConfirmation(page, "Exception saved.");
   await expect(newException).toHaveCount(0);
   await expect(page.getByRole("listitem").filter({ hasText: "Court surface inspection" })).toBeVisible();
   const publicSlots = async (date) => {
@@ -182,7 +183,7 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await expect(deleteException).toBeFocused();
   await deleteException.click();
   await confirmation.getByRole("button", { name: "Confirm deletion" }).click();
-  await expect(page.getByRole("status")).toContainText("Exception deleted.");
+  await expectConfirmation(page, "Exception deleted.");
   await expect(page.getByRole("heading", { name: "Date exceptions", exact: true })).toBeFocused();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("available");
 

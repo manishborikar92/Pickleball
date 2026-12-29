@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAdminConfirmation } from "./AdminConfirmDialog";
 import { Check, Copy } from "lucide-react";
 
-import { Button } from "@/components/shared";
+import { Button, useToast } from "@/components/shared";
 import { DataTable, StatusBadge } from "@/components/shared/Table";
 import { expireRewardInstanceAction, readIssuedRewards, redeemVoucherAction } from "@/lib/actions/rewardsAdmin";
 import { formatRewardDateShort } from "@/lib/rewardDates";
@@ -146,14 +146,16 @@ function InstanceActions({ row }) {
   const { confirm, dialog } = useAdminConfirmation();
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  const beginConfirmation = useToast();
 
-  function run(action) {
+  function run(action, message) {
+    if (isPending) return;
+    const showSuccess = beginConfirmation();
     setError("");
     startTransition(async () => {
       const result = await action().catch(() => ({ ok: false, error: { message: "Refresh to check the result." } }));
-      if (!result.ok) {
-        setError(result.error.message);
-      }
+      if (!result.ok) setError(result.error.message);
+      else showSuccess(message);
     });
   }
 
@@ -169,7 +171,7 @@ function InstanceActions({ row }) {
             type="button"
             variant="secondary"
             disabled={isPending}
-            onClick={() => confirm("Redeem voucher", row.voucherCode + " · " + row.prizeLabel, () => run(() => redeemVoucherAction(row.venueId, row.id)))}
+            onClick={() => confirm("Redeem voucher", row.voucherCode + " · " + row.prizeLabel, () => run(() => redeemVoucherAction(row.venueId, row.id), "Voucher redeemed."))}
             className="min-h-0 px-3 py-1.5 text-xs"
           >
             {isPending ? "…" : "Redeem"}
@@ -180,7 +182,7 @@ function InstanceActions({ row }) {
             type="button"
             variant="ghost"
             disabled={isPending}
-            onClick={() => confirm("Expire reward", row.userName + " will lose the ability to reveal this card.", () => run(() => expireRewardInstanceAction(row.venueId, row.id)))}
+            onClick={() => confirm("Expire reward", row.userName + " will lose the ability to reveal this card.", () => run(() => expireRewardInstanceAction(row.venueId, row.id), "Reward expired."))}
             className="min-h-0 px-3 py-1.5 text-xs"
           >
             {isPending ? "…" : "Expire"}

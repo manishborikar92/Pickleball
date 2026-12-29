@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectConfirmation } from "./confirmation.js";
 import { capture } from "./guide-capture.js";
 import { COOKIE_NAMES } from "../src/config/auth.config.js";
 
@@ -108,6 +109,7 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await field.fill("600.25");
   await rate.getByRole("button", { name: "Save rate" }).click();
   await expect(rate).toContainText("₹600.25 per slot");
+  await expectConfirmation(page, "Base rate saved at ₹600.25 per slot.");
   await expect(trigger).toBeFocused();
   await expect(preview).not.toContainText("Effective price per slot");
   await staleRate.getByLabel("₹ per slot").fill("700");
@@ -150,12 +152,14 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
     await page.setViewportSize({ width: 390, height: 844 });
   }
   await editor.getByRole("button", { name: "Save coupon" }).click();
-  await expect(coupons.getByRole("status")).toHaveText("Coupon created.");
+  await expectConfirmation(page, "Coupon created.");
   await expect(coupons.getByRole("listitem").filter({ hasText: online })).toContainText("Active");
   await coupons.getByRole("button", { name: `Deactivate ${online}` }).click();
   await expect(coupons.getByRole("button", { name: `Activate ${online}` })).toBeVisible();
+  await expectConfirmation(page, "Coupon deactivated.");
   await coupons.getByRole("button", { name: `Activate ${online}` }).click();
   await expect(coupons.getByRole("button", { name: `Deactivate ${online}` })).toBeVisible();
+  await expectConfirmation(page, "Coupon activated.");
   editor = await couponEditor(cash, "100", "flat");
   if (process.env.ADMIN_GUIDE_CAPTURE === "1") {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -259,7 +263,7 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await button(secondRule, "Delete rule").click();
   await confirm.click();
   await expect(row(secondRule)).toHaveCount(0);
-  await expect(rules.getByRole("status")).toHaveText("Adjustment deleted.");
+  await expectConfirmation(page, "Adjustment deleted.");
 
   const endpoint = `http://127.0.0.1:5501/api/v1/admin/venues/${fixture.venueId}/pricing-rules`;
   const headers = { Authorization: `Bearer ${fixture.manager.token}` };

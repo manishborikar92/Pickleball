@@ -10,11 +10,11 @@
 
 | Classification | Count | Scope Notes |
 |---|---:|---|
-| **Approved Admin Dashboard Work (Active Scope)** | **4** | Gaps 1.4, 3.4–3.5 and 10.1, tracked in items 26–29 in Section 4 |
+| **Approved Admin Dashboard Work (Active Scope)** | **3** | Gaps 1.4 and 3.4–3.5, tracked in items 27–29 in Section 4 |
 | **Approved UI Follow-Up (Issues 7–9)** | **3** | Gaps 10.2–10.4, tracked in items 32–34 in Section 4 |
 | **Deferred Feature Work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
 | **Explicitly Deferred / Planned / External Ops** | **17** | Items 1–17 in Section 4 |
-| **Total Outstanding Items** | **32** | Items 30 and 31 are complete and retained for traceability |
+| **Total Outstanding Items** | **31** | Items 26, 30 and 31 are complete and retained for traceability |
 
 ---
 
@@ -22,7 +22,7 @@
 
 ### 2.1 Scope and Tracking
 
-Section 3 retains the original gap identifiers for cross-references. Five earlier admin dashboard items and three UI items remain open. Gap 5.4 is complete. Approval covers the direction and audit documentation for issues 7–9. Implementation requires review and explicit approval of the implementation plan. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
+Section 3 retains the original gap identifiers for cross-references. Three admin dashboard items and three UI items remain open. Gaps 4.4, 5.4 and 10.1 are complete. Approval covers the direction and audit documentation for issues 7–9. Implementation requires review and explicit approval of the implementation plan. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
 
 * **Implemented admin workflows** — Overview links use matching booking groups. Schedule and pricing editors check revisions. Rewards supports configuration windows. Notifications shows the transport mode and filters dispatch activity by type and status. See [`ADR-017`](../adrs/ADR-017-admin-workflows.md).
 * **Completed administrator documentation** — Administration → Documentation provides 25 searchable topics with control references and 43 authenticated screenshots. The guide follows current venue permissions and includes the access and recovery flows. See [`ADR-018`](../adrs/ADR-018-admin-documentation.md).
@@ -50,7 +50,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 ## 3. Feature Implementation Register
 
-The approved current scope covers Gaps 1.4, 3.4–3.5, 4.4 and 10.1–10.4. Booking-page restrictions apply to issues 7–9. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
+The remaining approved scope covers Gaps 1.4, 3.4–3.5 and 10.2–10.4. Booking-page restrictions apply to issues 7–9. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
 
 ### 3.1 Admin Authentication and User Management
 
@@ -219,16 +219,15 @@ The approved current scope covers Gaps 1.4, 3.4–3.5, 4.4 and 10.1–10.4. Book
 
 ### 3.10 Shared UI Feedback and Input Controls
 
-#### Gap 10.1: Accessible Toast Feedback for Admin and Customer Workflows — Missing
+#### Gap 10.1: Accessible Toast Feedback for Admin and Customer Workflows — Complete
 
 * **Source documentation references** — [`03-UI-UX-SPECIFICATION.md`](../product/03-UI-UX-SPECIFICATION.md), [`ADR-WEB-current-web-architecture.md`](../adrs/ADR-WEB-current-web-architecture.md) and [`ADR-011`](../adrs/ADR-011-notifications-module.md) for the separate outbound notification workflow.
 * **Documented requirement** — Provide one accessible toast host for short action confirmations, starting with admin workflows. Keep validation, recovery actions, revision conflicts, OTP prompts, payment outcomes and page-level errors visible in context.
-* **Current implementation status** — **Missing** (shared toast host). The shared `FormAlert` already provides inline accessibility roles for errors and status messages.
-* **Existing implementation** — Admin feedback is handled within bookings and walk-ins, schedule and court edits, pricing and coupons, invitations and account management, customer credits and phone changes, rewards, and notification settings. Customer feedback is handled within sign-in and onboarding, profile, booking and checkout, reviews, and rewards. The Notifications dashboard manages outbound dispatch. See [`Form.js`](../../web/src/components/shared/Form.js) and [root layout](../../web/src/app/layout.js).
-* **Remaining gap** — Add the shared host and use it for suitable admin confirmations, especially when an editor closes or a list refreshes. Extend it to suitable customer-facing confirmations after the admin rollout is verified.
-* **Functional verification** — Test that success produces one accessible announcement and survives the expected editor close or list refresh. Exercise dismissal, keyboard focus, repeated submissions, field errors and failed actions. Verify that validation and recovery messages remain visible where operators need them before extending the pattern to customer workflows.
-* **Required before-and-after screenshots** — Capture the same successful save and inline validation scenarios before implementation and after the change at matching desktop and mobile viewports. Use synthetic records, mask personal data, label the route, role, viewport and scenario, and attach the pairs to the review.
-* **Finalization** — Remove duplicate confirmation messages from actions moved to the toast host. Rerun the affected UI regressions, including confirmation that OTP, payment and page-level feedback remain in context, and record the results and any remaining limitations for this gap.
+* **Current implementation status** — **Complete**. The root [toast host](../../web/src/components/shared/Toast.js) serves short admin confirmations and customer profile saves. The shared `FormAlert` provides inline accessibility roles for errors and status messages.
+* **Existing implementation** — Toasts confirm court and schedule edits, pricing and coupon changes, account changes, customer wallet credits and verified phone changes, reward administration, delivery settings and profile saves. Booking cash and cancellation settlement, invitation delivery details, OTP, checkout, reviews, reward outcomes, validation and recovery remain visible in context. The Notifications dashboard manages outbound dispatch. See [`Form.js`](../../web/src/components/shared/Form.js) and [root layout](../../web/src/app/layout.js).
+* **Functional verification** — Admin browser verification passed before customer integration. The final build passed 135 web unit tests, 276 backend unit and injected-route tests, 62 PostgreSQL tests, 16 application browser tests and 10 public browser tests. Chromium exposed one polite, atomic confirmation for representative saves. Browser checks covered editor closure, list refresh, repeated submissions, keyboard dismissal, focus restoration, and contextual failures, OTP and payment feedback. The owner waived the spoken screen-reader check.
+* **Required before-and-after screenshots** — The implementation review includes eight matched screenshot pairs covering successful saves and inline validation on `/admin/courts` as Super Admin and `/dashboard/profile` as Customer at 1440×900 and 390×844. The browser used synthetic records and masked phone data.
+* **Finalization** — Removed duplicate account and credit confirmations and superseded inline success banners. Updated the protected operator guide and its wallet and phone captures. The existing API and database contracts support the new frontend behavior.
 * **Dependencies / relevant areas** — `web/src/components/shared/`, `web/src/components/features/` and [root layout](../../web/src/app/layout.js).
 * **Priority / severity** — **Unassigned**.
 
@@ -281,7 +280,7 @@ The approved current scope covers Gaps 1.4, 3.4–3.5, 4.4 and 10.1–10.4. Book
 
 ## 4. Outstanding Work, Planned Follow-Up, and External Setup
 
-These **32 outstanding items** cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Items 26–29 reference the remaining approved admin dashboard gaps. Items 30–31 record completed booking and pricing work. Items 32–34 cover the approved UI direction for issues 7–9. The booking observations in Section 2.3 are for separate review.
+These **31 outstanding items** cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Items 27–29 reference the remaining approved admin dashboard gaps. Items 26, 30 and 31 record completed feedback, booking and pricing work. Items 32–34 cover the approved UI direction for issues 7–9. The booking observations in Section 2.3 are for separate review.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Outstanding Work |
 |---|---|---|---|---|---|
@@ -310,7 +309,7 @@ These **32 outstanding items** cover deferred work, approved follow-up, and pend
 | 23 | **Media** | R2 integration and dynamic court image uploads | Deferred (Gap 9.1) | [Product overview](../product/01-PROJECT-OVERVIEW.md) §2, [database schema](../specs/01-DATABASE-SCHEMA.md) `courts` | Configure R2 and add court image replacement. Review photo uploads are tracked in item 10. |
 | 24 | **Booking UI** | Customer choice to apply wallet credits at checkout | Deferred (Gap 6.1) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §§2.2–2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 7.2 | Allow customers to opt out of applying wallet credits. |
 | 25 | **Booking UI** | Independent booking-time confirmation and waiver-policy acknowledgement controls | Deferred (Gap 6.2) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 6.3 | Require separate booking-time and policy acknowledgements with the full session time in the confirmation text. |
-| 26 | **UI Feedback** | Shared accessible toasts | Approved Follow-Up (Gap 10.1) | [Gap 10.1](#gap-101-accessible-toast-feedback-for-admin-and-customer-workflows--missing) | Start with admin confirmations and retain contextual feedback for validation and recovery. |
+| 26 | **UI Feedback** | Shared accessible toasts | Completed (Gap 10.1) | [Gap 10.1](#gap-101-accessible-toast-feedback-for-admin-and-customer-workflows--complete) | Admin confirmations and customer profile saves use one host. Validation and recovery remain in context. |
 | 27 | **Customer Management** | Venue-scoped customer directory | Approved Follow-Up (Gap 1.4) | [Gap 1.4](#gap-14-venue-scoped-customer-directory-adminusers--missing) | Add search, filters, and pagination for Managers and Super Admins. Retain Staff phone lookup. |
 | 28 | **Schedule / Booking UI** | Availability explanations and modified-hours validation | Approved Follow-Up (Gap 3.4) | [Gap 3.4](#gap-34-schedule-exception-status-and-effective-hours-in-booking-ui--partially-implemented) | Explain closures and effective hours in the existing layout, and validate that the modified window fits a full slot. |
 | 29 | **Courts** | Active and Offline statuses | Approved Scope Change (Gap 3.5) | [Gap 3.5](#gap-35-admin-court-status-simplification-active-and-offline--approved-scope-change) | Remove Maintenance and retain the existing reservation conflict checks. |

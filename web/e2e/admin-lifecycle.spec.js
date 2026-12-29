@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectConfirmation } from "./confirmation.js";
 import { capture } from "./guide-capture.js";
 
 const fixtureApi = "http://127.0.0.1:5501/api/v1/__test";
@@ -52,6 +53,7 @@ test("manage locked accounts and customer credits and verify a replacement phone
   await account.getByRole("button", { name: "Unlock", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(account).toContainText("active");
+  await expectConfirmation(page, "Account unlocked.");
   await page.getByRole("tab", { name: "Customers", exact: true }).click();
   await page.getByLabel("Customer phone").fill(phone);
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -66,17 +68,22 @@ test("manage locked accounts and customer credits and verify a replacement phone
   await page.getByRole("button", { name: "Issue credit", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText("Browser service credit", { exact: true })).toBeVisible();
+  await expectConfirmation(page, "Wallet credit issued.");
+  await page.getByRole("button", { name: "Dismiss confirmation" }).click();
   await capture(page, "credit-posted", page.getByRole("tabpanel", { name: "Wallet" }));
   await page.getByText("Change customer phone", { exact: true }).click();
   await page.getByLabel("New phone number").fill(newPhone);
   await page.getByRole("button", { name: "Send verification code" }).click();
   await expect(page.getByLabel("Code sent to the new number")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Verification code sent to the new phone." })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Dismiss confirmation" })).toHaveCount(0);
   await capture(page, "phone", page.locator("details").filter({ hasText: "Change customer phone" }), [page.getByLabel("New phone number")]);
   await page.getByLabel("Code sent to the new number").fill("123456");
   await page.getByRole("button", { name: "Verify and update phone" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText(`${newPhone} · Verified`)).toBeVisible();
-  await capture(page, "phone-updated", page.getByText("Customer phone updated.", { exact: true }));
+  const updated = await expectConfirmation(page, "Customer phone updated.");
+  await capture(page, "phone-updated", updated.locator(".."));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("tab", { name: /^bookings$/i }).click({ timeout: 10000 });
   await expect(page.getByRole("table")).toBeVisible();
@@ -121,7 +128,9 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   await expect(invitation.getByRole("combobox", { name: "Role" })).toHaveValue(role);
   const resend = page.getByRole("article").filter({ hasText: browserEmail }).getByRole("button", { name: "Resend link" });
   await resend.click();
-  await expect(page.getByText("Invitation request completed.", { exact: true }).first()).toBeVisible();
+  const delivery = page.getByRole("status").filter({ hasText: /existing invitation/i });
+  await expect(delivery).toHaveCount(1);
+  await expect(delivery).toBeVisible();
   expect((await getLink(request, role, "activate")) === firstActivation).toBe(true);
   expect((await request.post(fixtureApi + "/invitation-cooldown")).ok()).toBe(true);
   await resend.click();
@@ -144,7 +153,7 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   if (role === "staff") await capture(admin, "activation", admin.getByRole("heading", { name: "Set your admin password" }).locator(".."));
   await fillNewPassword(admin, initialPassword);
   await admin.getByRole("button", { name: "Activate account" }).click();
-  await expect(admin.getByRole("status")).toContainText("Your account is active");
+  await expect(admin.getByRole("status").filter({ hasText: "Your account is active" })).toBeVisible();
   if (process.env.ADMIN_DESKTOP_AUDIT !== "1") {
     await admin.getByRole("link", { name: "Back to admin sign-in" }).click();
     await signIn(admin, browserEmail, initialPassword);
@@ -156,13 +165,13 @@ async function exerciseLifecycle(page, browser, request, role, browserEmail) {
   if (role === "staff") await capture(admin, "recovery", admin.getByRole("heading", { name: "Recover your admin account" }).locator(".."));
   await admin.getByLabel(/^Admin email/).fill(browserEmail);
   await admin.getByRole("button", { name: "Send reset link" }).click();
-  await expect(admin.getByRole("status")).toContainText("If that email belongs");
+  await expect(admin.getByRole("status").filter({ hasText: "If that email belongs" })).toBeVisible();
   const reset = await getLink(request, role, "reset-password");
   await admin.goto(reset);
   if (role === "staff") await capture(admin, "reset", admin.getByRole("heading", { name: "Reset your admin password" }).locator(".."));
   await fillNewPassword(admin, resetPassword);
   await admin.getByRole("button", { name: "Reset password" }).click();
-  await expect(admin.getByRole("status")).toContainText("Your password was reset");
+  await expect(admin.getByRole("status").filter({ hasText: "Your password was reset" })).toBeVisible();
   await admin.goto(reset);
   await fillNewPassword(admin, changedPassword);
   await admin.getByRole("button", { name: "Reset password" }).click();

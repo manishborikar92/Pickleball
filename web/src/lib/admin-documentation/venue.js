@@ -43,7 +43,7 @@ export const venue = {
     steps: [
       "Open Courts. Review the Active, Maintenance and Offline counts. Sort by court, surface, environment or status. Use Show all courts if you arrived from Active Courts.",
       "Select Edit on the court. Change the name, surface or status. Environment is displayed for reference.",
-      "Choose Save changes or Cancel. A court moved out of Active disappears from the active-only list.",
+      "Choose Save changes or Cancel. A successful save closes the editor and displays Court details saved. A court moved out of Active disappears from the active-only list.",
       "To reopen it, edit the court and select Active. Existing schedules and date exceptions apply again.",
     ],
     fields: [

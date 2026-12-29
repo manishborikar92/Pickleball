@@ -62,7 +62,7 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
   const actionColumns = [...columns, {
     key: "action", label: "Actions", render: (_, row) => {
       if (canCancel && row.cancellation_credit != null) {
-        return <Button variant="secondary" onClick={() => setCancellation(row)}>Cancel booking</Button>;
+        return <Button variant="secondary" onClick={() => { setSuccess(""); setCancellation(row); }}>Cancel booking</Button>;
       }
       return null;
     },
@@ -95,7 +95,7 @@ function BookingPanel({ tabs, activeTab, venue, today, rows, pagination, query, 
         <FormAlert type="success" message={success} />
         {activeTab === "walk-in" ? (
           <AdminReservationForm key={formVersion} venueId={venue.id} timezone={venue.timezone}
-            today={today} onSuccess={onWalkInSuccess} onClose={closeWalkIn}
+            today={today} onSuccess={onWalkInSuccess} onClose={closeWalkIn} onAttempt={() => setSuccess("")}
             pending={reservationPending} run={runReservation} />
         ) : (
           <>

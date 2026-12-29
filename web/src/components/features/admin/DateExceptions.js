@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, FormAlert } from "@/components/shared";
+import { Button, Card, FormAlert, useToast } from "@/components/shared";
 import { deleteScheduleException, reloadScheduleException, saveScheduleException } from "@/lib/actions/adminOperations";
 import { exceptionChanges, exceptionDraft, exceptionInput, rebaseExceptionDraft } from "@/lib/dateExceptions";
 import { exceptionSchema } from "@/lib/schemas/admin-operations";
@@ -29,17 +29,15 @@ function describeException(row, courts) {
 export function DateExceptions({ calendar, exceptions, pagination, query, filterError }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [success, setSuccess] = useState("");
   const { editor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending);
 
   function openEditor(event, row = null, remove = false) {
     const key = remove ? "delete:" + row.id : "exception:" + (row?.id ?? "new");
-    if (toggleEditor(event, { key, row, remove })) setSuccess("");
+    toggleEditor(event, { key, row, remove });
   }
 
-  function onSaved(message) {
+  function onSaved() {
     closeEditor({ focusSection: editor.remove });
-    setSuccess(message);
     router.refresh();
   }
 
@@ -55,7 +53,6 @@ export function DateExceptions({ calendar, exceptions, pagination, query, filter
 
   return (
     <div className="min-w-0 space-y-5 md:min-h-0 md:overflow-y-auto md:pr-2">
-      <FormAlert type="success" message={success} />
       <Card className="grid gap-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="exceptions" ref={fallbackFocus} tabIndex={-1} className="text-lg font-bold">Date exceptions</h2>
@@ -125,6 +122,7 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
   const router = useRouter();
   const { courts, today, venue_id: venueId } = calendar;
   const { remove } = editor;
+  const beginConfirmation = useToast();
   const [row, setRow] = useState(editor.row);
   const [draft, setDraft] = useState(() => exceptionDraft(editor.row, today));
   const [error, setError] = useState(null);
@@ -163,6 +161,7 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
   function submit(event) {
     event.preventDefault();
     if (needsReview || busy.current) return;
+    const showSuccess = beginConfirmation();
     let input;
     if (!remove) {
       const parsed = exceptionSchema.safeParse(exceptionInput(draft));
@@ -181,7 +180,8 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
       const result = remove ? await deleteScheduleException(venueId, row.id, row.updated_at)
         : await saveScheduleException(venueId, row?.id, input);
       if (result.ok) {
-        onSaved(remove ? "Exception deleted." : "Exception saved.");
+        showSuccess(remove ? "Exception deleted." : "Exception saved.");
+        onSaved();
       } else {
         setError(result.error);
         if (row && (result.error.code === "STALE_ADMIN_EDIT" || result.error.status === 404)) {

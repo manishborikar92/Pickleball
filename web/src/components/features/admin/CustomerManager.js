@@ -3,7 +3,7 @@
 import { AdminTabs } from "./AdminTabs";
 import { useAdminConfirmation } from "./AdminConfirmDialog";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, Card, FormAlert, FormField, Input, Textarea } from "@/components/shared";
+import { Button, Card, FormAlert, FormField, Input, Textarea, useToast } from "@/components/shared";
 import { Currency, StatusBadge } from "@/components/shared/Table";
 import { TablePagination } from "@/components/shared/Table/TablePagination";
 import { getCustomerHistory, issueCustomerCredit, searchCustomers, updateCustomerPhone } from "@/lib/actions/admin-users";
@@ -45,7 +45,6 @@ function CustomerDetails({ customer, venue, onChange }) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState(null);
   const [bookingId, setBookingId] = useState("");
-  const [creditMessage, setCreditMessage] = useState(null);
   const key = `${kind}:${page}:${revision}`;
   const canCredits = venue.permissions.includes("issue_credits");
   useEffect(() => {
@@ -64,7 +63,7 @@ function CustomerDetails({ customer, venue, onChange }) {
     {!response && <p role="status" className="text-muted">Loading {kind}…</p>}
     {response && !response.ok && <><FormAlert message={response.error.message} /><Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>Retry</Button></>}
     {response?.ok && <>
-      {kind === "wallet" && <><p className="text-lg">Global wallet balance <Currency value={response.data.meta.balance} /></p><FormAlert type="success" message={creditMessage} /><CreditForm customer={customer} venue={venue} bookingId={bookingId} refresh={() => { setBookingId(""); setCreditMessage("Wallet credit issued."); setPage(1); setRevision((value) => value + 1); }} /></>}
+      {kind === "wallet" && <><p className="text-lg">Global wallet balance <Currency value={response.data.meta.balance} /></p><CreditForm customer={customer} venue={venue} bookingId={bookingId} refresh={() => { setBookingId(""); setPage(1); setRevision((value) => value + 1); }} /></>}
       <HistoryTable kind={kind} rows={response.data.data} onCredit={canCredits ? id => { setBookingId(id); setKind("wallet"); setPage(1); } : null} />
       {pagination?.total > 0 && <TablePagination page={pagination.page} pageSize={pagination.limit} totalCount={pagination.total} onPageChange={setPage} />}
     </>}
@@ -81,9 +80,12 @@ function HistoryTable({ kind, rows, onCredit }) {
 }
 
 function CopyBooking({ id }) {
+  const beginConfirmation = useToast();
   const [message, setMessage] = useState("");
   return <><Button variant="ghost" onClick={async () => {
-    try { await navigator.clipboard.writeText(id); setMessage("Copied"); }
+    const showSuccess = beginConfirmation();
+    setMessage("");
+    try { await navigator.clipboard.writeText(id); showSuccess("Booking ID copied."); }
     catch { setMessage(id); }
   }}>Copy ID</Button><span role="status">{message}</span></>;
 }
@@ -91,10 +93,12 @@ function CopyBooking({ id }) {
 function CreditForm({ customer, venue, refresh, bookingId }) {
   const { confirm, dialog } = useAdminConfirmation();
   const [pending, start] = useTransition();
+  const beginConfirmation = useToast();
   const [feedback, setFeedback] = useState(null);
   const retry = useRef(null);
   function submit(event) {
     event.preventDefault();
+    if (pending) return;
     const form = event.currentTarget;
     const fields = Object.fromEntries(new FormData(form));
     const input = { ...fields, ...(fields.booking_id ? {} : { booking_id: undefined }) };
@@ -102,12 +106,18 @@ function CreditForm({ customer, venue, refresh, bookingId }) {
       + " for " + fields.reason + (fields.booking_id ? " · Booking " + fields.booking_id : ""), () => issue(input, form));
   }
   function issue(input, form) {
+    const showSuccess = beginConfirmation();
+    setFeedback(null);
     const fingerprint = JSON.stringify(input);
     if (retry.current?.fingerprint !== fingerprint) retry.current = { fingerprint, key: crypto.randomUUID() };
     start(async () => {
       const result = await issueCustomerCredit(venue.venueId, customer.id, retry.current.key, input).catch(() => fail(null, { message: "The credit result is unavailable. Retry with the same amount and reason to recover it safely." }));
-      setFeedback(result);
-      if (result.ok) { retry.current = null; delete form.dataset.adminDirty; form.reset(); refresh(); }
+      if (!result.ok) return setFeedback(result);
+      retry.current = null;
+      delete form.dataset.adminDirty;
+      form.reset();
+      showSuccess("Wallet credit issued.");
+      refresh();
     });
   }
   return <details open={Boolean(bookingId) || undefined} className="rounded-xl border border-line p-4"><summary className="font-semibold cursor-pointer">Issue manual credit</summary>
@@ -116,7 +126,7 @@ function CreditForm({ customer, venue, refresh, bookingId }) {
       <FormField label="Related booking ID (optional)">{(id) => <Input id={id} name="booking_id" defaultValue={bookingId} />}</FormField>
       <FormField label="Reason (visible to customer)" required>{(id) => <Textarea id={id} name="reason" required maxLength={500} />}</FormField>
     </fieldset><Button type="submit" disabled={pending} className="justify-self-start">{pending ? "Issuing…" : "Issue credit"}</Button>
-      <FormAlert type={feedback?.ok ? "success" : "error"} message={feedback?.ok ? "Wallet credit issued." : feedback?.error?.message} />
+      <FormAlert message={feedback?.error?.message} />
     </form>{dialog}</details>;
 }
 
@@ -124,27 +134,39 @@ function PhoneChangeForm({ customer, venue, onChange }) {
   const { confirm, dialog } = useAdminConfirmation();
   const [newPhone, setNewPhone] = useState("");
   const [challenge, setChallenge] = useState(null);
+  const beginConfirmation = useToast();
   const [feedback, setFeedback] = useState(null);
   const [pending, start] = useTransition();
   function submit(event) {
     event.preventDefault();
+    if (pending) return;
     const form = event.currentTarget;
     const code = new FormData(form).get("otp");
     if (challenge) return confirm("Change customer phone", "Replace " + customer.phone + " with " + newPhone + " and sign the customer out of existing OTP sessions?", () => update(code, form));
     update(code, form);
   }
   function update(code, form) {
+    const showSuccess = beginConfirmation();
+    setFeedback(null);
     start(async () => {
       const result = await updateCustomerPhone(venue.venueId, customer.id, { phone: newPhone, ...(challenge ? { challenge_id: challenge.challenge_id, otp: code } : {}) }, Boolean(challenge)).catch(() => fail(null));
-      setFeedback(result);
-      if (result.ok && challenge) { delete form.dataset.adminDirty; onChange(result.data.data); setChallenge(null); setNewPhone(""); }
-      else if (result.ok) setChallenge(result.data.data);
+      if (!result.ok) return setFeedback(result);
+      if (challenge) {
+        delete form.dataset.adminDirty;
+        onChange(result.data.data);
+        setChallenge(null);
+        setNewPhone("");
+        showSuccess("Customer phone updated.");
+      } else {
+        setChallenge(result.data.data);
+        setFeedback(result);
+      }
     });
   }
   return <details className="rounded-xl border border-line p-4"><summary className="font-semibold cursor-pointer">Change customer phone</summary><form onChange={event => { event.currentTarget.dataset.adminDirty = "true"; }} onSubmit={submit} className="grid gap-3 pt-3"><fieldset disabled={pending} className="grid gap-3 sm:grid-cols-2">
     <FormField label="New phone number" required>{(id) => <Input id={id} type="tel" value={newPhone} onChange={(event) => setNewPhone(event.target.value)} readOnly={Boolean(challenge)} required />}</FormField>
     {challenge && <FormField label="Code sent to the new number" required>{(id) => <Input id={id} name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />}</FormField>}
     </fieldset><div className="flex gap-2 flex-wrap"><Button type="submit" disabled={pending}>{pending ? "Submitting…" : challenge ? "Verify and update phone" : "Send verification code"}</Button>{challenge && <Button type="button" variant="secondary" disabled={pending} onClick={() => { setChallenge(null); setFeedback(null); }}>Start again / resend</Button>}</div>
-    <FormAlert type={feedback?.ok ? "success" : "error"} message={feedback?.ok ? challenge ? "Verification code sent to the new phone." : "Customer phone updated." : feedback?.error?.message} />
+    <FormAlert type={feedback?.ok ? "success" : "error"} message={feedback?.ok ? "Verification code sent to the new phone." : feedback?.error?.message} />
   </form>{dialog}</details>;
 }

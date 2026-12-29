@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, Card, FormAlert } from "@/components/shared";
+import { Button, Card, FormAlert, useToast } from "@/components/shared";
 import { deletePricingRule, reloadPricingList, saveCoupon, savePricingRule } from "@/lib/actions/adminPricing";
 import { adjustmentInput, isTimedDiscount, pricingWeekdays } from "@/lib/schemas/admin-pricing";
 import { pricingDateTimeToIso, pricingLocalDateTime } from "@/lib/pricingDates";
@@ -30,6 +30,7 @@ export function PricingManager({ venue, tabs, activeTab, data, page }) {
 }
 
 function PricingPanel({ kind, initialData, venue, page }) {
+  const beginConfirmation = useToast();
   const { heading, noun, action } = panels[kind];
   const [updated, setUpdated] = useState(null);
   const [now] = useState(() => Date.now());
@@ -48,13 +49,18 @@ function PricingPanel({ kind, initialData, venue, page }) {
   const save = (row, input, editing) => {
     if (busy.current) return;
     busy.current = true;
+    const showSuccess = beginConfirmation();
     setNotice(null);
     run(async () => {
       try {
         const result = await action(venue.id, row?.id ?? null, row ? { ...input, expected_updated_at: row.updated_at } : input, page);
         if (result.ok) {
+          const subject = kind === "coupons" ? "Coupon" : "Adjustment";
+          const change = !row ? "created" : editing ? "saved" : input.is_active ? "activated" : "deactivated";
+          const message = `${subject} ${change}.`;
           setUpdated({ source: initialData, data: result.data });
-          setNotice({ type: "success", message: row ? "Changes saved." : `${kind === "coupons" ? "Coupon" : "Adjustment"} created.` });
+          if (result.data.error) setNotice({ message: message + " Reload the list to see the latest changes." });
+          else showSuccess(message);
           if (editing) closeEditor();
         } else {
           setNotice({ ...result.error, editing });
@@ -77,6 +83,7 @@ function PricingPanel({ kind, initialData, venue, page }) {
   const remove = () => {
     if (busy.current) return;
     busy.current = true;
+    const showSuccess = beginConfirmation();
     const row = deleting;
     setDeleting(null);
     setNotice(null);
@@ -85,7 +92,9 @@ function PricingPanel({ kind, initialData, venue, page }) {
         const result = await deletePricingRule(venue.id, row.id, row.updated_at)
           .catch(() => ({ error: { message: "Could not confirm deletion. Review the latest list before trying again." } }));
         const latest = await refresh();
-        setNotice(result.ok ? { type: "success", message: "Adjustment deleted." } : { ...result.error, deletion: true });
+        if (!result.ok) setNotice({ ...result.error, deletion: true });
+        else if (latest.error) setNotice({ message: "Adjustment deleted. Reload the list to see the latest changes." });
+        else showSuccess("Adjustment deleted.");
         if (latest.pagination && latest.pagination.page !== page) {
           window.history.replaceState(null, "", `/admin/pricing?tab=rules&page=${latest.pagination.page}`);
         }
@@ -112,12 +121,12 @@ function PricingPanel({ kind, initialData, venue, page }) {
           <Button type="button" disabled={pending || Boolean(data.error)} {...disclosure("new")} onClick={(event) => open(event, null)}>Add {noun}</Button>
         </div>
         <p className="text-sm text-muted">{kind === "rules" ? "Higher priority runs first. Each adjustment uses the price after the preceding adjustment." : "Coupon limits and validity are checked again at confirmation."} Changes apply to new quotes.</p>
-        {!notice?.editing && <FormAlert type={notice?.type} message={notice?.message} />}
+        {!notice?.editing && <FormAlert message={notice?.message} />}
         {!notice?.editing && notice?.code === "STALE_ADMIN_EDIT" && !notice.deletion && <Button type="button" variant="secondary"
           onClick={() => window.location.reload()}>Reload latest pricing</Button>}
         {data.error && <div className="flex flex-wrap items-center gap-3">
-          <FormAlert message={data.error} />
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => run(refresh)}>Retry {heading.toLowerCase()}</Button>
+          {!notice && <FormAlert message={data.error} />}
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => { setNotice(null); run(refresh); }}>Retry {heading.toLowerCase()}</Button>
         </div>}
         {editor?.key === "new" && form}
         {!data.error && !data.rows?.length && <p className="text-sm text-muted">No {heading.toLowerCase()} on this page.</p>}

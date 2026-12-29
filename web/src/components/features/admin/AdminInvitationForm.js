@@ -11,6 +11,15 @@ const deliveryMessage = {
   cancelled: "The previous email was cancelled. Use Resend link to issue a new link.",
 };
 
+export function InvitationFeedback({ data }) {
+  return <FormAlert
+    type={["failed", "cancelled"].includes(data.delivery) ? "error" : "success"}
+    message={data.queued
+      ? "Invitation email is queued. The link is valid for 72 hours from issuance."
+      : deliveryMessage[data.delivery] || data.message}
+  />;
+}
+
 export function AdminInvitationForm({ venues, onInvited }) {
   const [state, action, pending] = useActionState(inviteAdminAction, null);
   const form = useRef(null);
@@ -31,6 +40,7 @@ export function AdminInvitationForm({ venues, onInvited }) {
 
   function submit(event) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget, event.nativeEvent.submitter);
     startTransition(() => action(form));
   }
@@ -55,12 +65,7 @@ export function AdminInvitationForm({ venues, onInvited }) {
           </fieldset>
           <p className="text-sm text-muted">Use the account directory to resend a link after five minutes. The replacement invalidates the earlier link.</p>
           <FormAlert message={state?.error?.message} />
-          {state?.ok && <FormAlert
-            type={["failed", "cancelled"].includes(state.data.delivery) ? "error" : "success"}
-            message={state.data.queued
-              ? "Invitation email is queued. The link is valid for 72 hours from issuance."
-              : deliveryMessage[state.data.delivery] || state.data.message}
-          />}
+          {state?.ok && <InvitationFeedback data={state.data} />}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending}>{pending ? "Submitting…" : "Send invitation"}</Button>
           </div>

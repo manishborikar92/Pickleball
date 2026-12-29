@@ -13,7 +13,7 @@ const slotLabel = (slot) => {
 };
 const refreshSlotErrors = new Set(["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST", "INVALID_COURT"]);
 
-export function AdminReservationForm({ venueId, timezone, today, onSuccess, onClose, pending, run }) {
+export function AdminReservationForm({ venueId, timezone, today, onSuccess, onClose, onAttempt, pending, run }) {
   const headingId = useId();
   const request = useRef(null);
   const slotRequest = useRef(0);
@@ -107,7 +107,8 @@ export function AdminReservationForm({ venueId, timezone, today, onSuccess, onCl
 
   const submit = (event) => {
     event.preventDefault();
-    if (!selection) return;
+    if (!selection || busy.current) return;
+    onAttempt();
     const form = new FormData(event.currentTarget);
     const coupon = form.get("coupon_code")?.trim();
     const walkInSelection = {

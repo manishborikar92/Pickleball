@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectConfirmation } from "./confirmation.js";
 import { capture } from "./guide-capture.js";
 
 const api = "http://127.0.0.1:5501/api/v1";
@@ -36,11 +37,20 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     const firstEdit = page.getByRole("button", { name: `Edit ${fixture.first.name}`, exact: true });
     await firstEdit.click();
     await expect(firstEdit).toHaveAttribute("aria-expanded", "true");
+    await page.evaluate(() => {
+      const region = document.querySelector('[role="status"][aria-atomic="true"]');
+      window.confirmations = [];
+      new MutationObserver(() => {
+        if (region.textContent) window.confirmations.push(region.textContent);
+      }).observe(region, { childList: true, characterData: true, subtree: true });
+    });
     await expect(firstEdit.locator("xpath=..").getByRole("form", { name: "Edit court details" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Edit court" })).toBeFocused();
     await editor.getByLabel("Court name").fill("  ");
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.getByText(/too small|at least|characters/i)).toBeVisible();
+    await expect(editor.getByLabel("Court name")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("button", { name: "Dismiss confirmation" })).toHaveCount(0);
     const renamed = `${fixture.first.name} revised`;
     const surface = "H".repeat(50);
     await editor.getByLabel("Court name").fill(renamed);
@@ -64,8 +74,28 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await page.screenshot({ path: test.info().outputPath("inline-court-desktop.png"), animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(editor.getByLabel("Court name")).toHaveValue(renamed);
-    await editor.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status")).toContainText("Court details saved.");
+    await editor.evaluate(form => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await expectConfirmation(page, "Court details saved.");
+    await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeFocused();
+    await expect(editor).toHaveCount(0);
+    expect(await page.evaluate(() => window.confirmations)).toEqual(["Court details saved."]);
+    const cdp = await page.context().newCDPSession(page);
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    const statuses = nodes.filter(node => node.role?.value === "status" &&
+      node.properties?.some(property => property.name === "live" && property.value.value === "polite"));
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0].properties).toContainEqual(expect.objectContaining({
+      name: "atomic", value: expect.objectContaining({ value: true }),
+    }));
+    expect(nodes.filter(node => node.role?.value === "StaticText" && node.name?.value === "Court details saved.")).toHaveLength(1);
+    await cdp.detach();
+    const dismiss = page.getByRole("button", { name: "Dismiss confirmation" });
+    await dismiss.focus();
+    await page.keyboard.press("Escape");
+    await expect(dismiss).toHaveCount(0);
     await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeFocused();
     expect((await getCourt()).surface_type).toBe(surface);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
@@ -93,8 +123,28 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await expect(editor.getByLabel("Surface type")).toHaveValue("Synthetic");
     await editor.getByLabel("Operational status").selectOption("active");
     await editor.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status")).toContainText("Court details saved.");
+    await expectConfirmation(page, "Court details saved.");
+    await dismiss.focus();
+    await page.keyboard.press("Enter");
+    await expect(dismiss).toHaveCount(0);
     expect((await publicCourts()).find(({ court_id }) => court_id === fixture.first.id).court_name).toBe(renamed);
+
+    // Two distinct saves with the same text must each announce once. The
+    // second timer must stay paused during interaction and resume afterward.
+    const editRenamed = page.getByRole("button", { name: `Edit ${renamed}`, exact: true });
+    for (const value of ["Indoor test", "Synthetic"]) {
+      await editRenamed.click();
+      await editor.getByLabel("Surface type").fill(value);
+      await editor.getByRole("button", { name: "Save changes" }).click();
+      await expect(editor).toHaveCount(0);
+      await expectConfirmation(page, "Court details saved.");
+    }
+    await dismiss.hover();
+    await page.waitForTimeout(6200);
+    await expect(dismiss).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(dismiss).toHaveCount(0, { timeout: 8000 });
+    await expect(editRenamed).toBeFocused();
 
     const customerContext = await browser.newContext();
     try {

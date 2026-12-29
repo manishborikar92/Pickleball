@@ -21,7 +21,7 @@ export const notifications = {
     access: "Super Admins with venue management access.",
     steps: [
       "Open Delivery settings. Check the transport mode and the last saved time.",
-      "Use the Booking reminders or Post-session review requests switch. Each change saves immediately. Wait for the On or Off label to update before changing the other switch.",
+      "Use the Booking reminders or Post-session review requests switch. Each change saves immediately. Wait for the confirmation and the updated On or Off label before changing the other switch.",
       "If saving fails, check the current value and retry. Check Activity log after a new confirmation to see eligible notifications.",
     ],
     fields: [

@@ -2,9 +2,9 @@
 
 import { Phone, ShieldCheck, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { Button, Card, FormAlert, Input } from "@/components/shared";
+import { Button, Card, FormAlert, Input, useToast } from "@/components/shared";
 import { updateProfileAction } from "@/lib/actions/auth";
 import { nameSchema } from "@/lib/schemas";
 
@@ -14,23 +14,25 @@ export function ProfileForm({ initialName = "", phone = "" }) {
   const [loading, setLoading] = useState(false);
   const [fieldError, setFieldError] = useState("");
   const [serverError, setServerError] = useState("");
-  const [success, setSuccess] = useState("");
+  const beginConfirmation = useToast();
+  const busy = useRef(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (busy.current) return;
+    const showSuccess = beginConfirmation();
 
     const parsed = nameSchema.safeParse(name);
     if (!parsed.success) {
       setFieldError(parsed.error.issues[0]?.message || "Enter your full name.");
       setServerError("");
-      setSuccess("");
       return;
     }
 
+    busy.current = true;
     setLoading(true);
     setFieldError("");
     setServerError("");
-    setSuccess("");
 
     try {
       const result = await updateProfileAction(parsed.data);
@@ -41,11 +43,12 @@ export function ProfileForm({ initialName = "", phone = "" }) {
 
       const canonicalName = result.data?.name || parsed.data;
       setName(canonicalName);
-      setSuccess("Your profile has been updated.");
+      showSuccess("Your profile has been updated.");
       router.refresh();
     } catch {
       setServerError("Unable to update your profile. Please try again.");
     } finally {
+      busy.current = false;
       setLoading(false);
     }
   }
@@ -115,10 +118,7 @@ export function ProfileForm({ initialName = "", phone = "" }) {
           </div>
         </form>
 
-        <div className="mt-5 space-y-3">
-          <FormAlert type="error" message={serverError} />
-          <FormAlert type="success" message={success} />
-        </div>
+        <FormAlert type="error" message={serverError} className="mt-5" />
       </Card>
 
       <Card className="p-5 sm:p-6 lg:p-8">
