@@ -123,14 +123,14 @@ Both local files are Git-ignored. Local environment initialization creates them 
 | `npm run test:server` / `npm run test:web` | Run one test suite |
 | `npm run build` | Generate Prisma client and compile the Next.js production build |
 | `npm start` | Start both built/configured applications locally |
-| `npm run test:e2e` | Run Playwright workflows with an approved isolated scratch schema and prepared frontend build |
+| `npm run test:e2e` | Run Playwright workflows with local PostgreSQL and a prepared frontend build |
 | `npm run postman:generate` | Regenerate API collections |
 
 When changing `server/prisma/schema.prisma`, use `npm run db:migrate -- --name add_feature --create-only` to draft a migration once shadow database use is permitted in the development environment. Review the SQL before applying it with `npm run db:deploy`, then run `npm run db:generate` to update Prisma Client. Use `db:deploy` in production release pipelines. See the [migration workflow](docs/operations/03-DATABASE-OPERATIONS.md#development-and-production-migration-workflows) for shadow database requirements and SQL review guidance.
 
 Use `--` before options for an underlying command, for example `npm run test:web -- --test-name-pattern=normalize` or `npm run lint:server -- --max-warnings=0`. The combined `test` and `lint` workflows forward options to both packages in sequence. Options to `npm run setup` apply to each `npm ci` step; run `npm ci` in an individual package for location-specific options. Options to `npm run build` apply to the Next.js build after Prisma Client generation. Use `dev:server` for Nodemon options and `dev:web` or `start:web` for Next.js options. Configure the API through environment variables such as `PORT`. API startup, database seeding, Postman generation and local environment initialization accept `--help` for usage and otherwise require no command-line options.
 
-Database-backed tests require the current development database and a verified scratch schema with a restricted login. The default application connection must never be used by mutation fixtures. Set the separately provided `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` for the test process only. The browser test build uses `API_BASE_URL=http://127.0.0.1:5501`. See the [backend](server/README.md#4-testing-instructions), [frontend](web/README.md), and [database operations guide](docs/operations/03-DATABASE-OPERATIONS.md) for the required isolation proof. The application packages retain independent lockfiles, environment files and deployment commands.
+Database-backed tests use `DATABASE_URL` from `server/.env.local`. Run them against a migrated and seeded local development database with synthetic data. Browser fixtures write records and temporarily change the seeded venue. The browser test build uses `API_BASE_URL=http://127.0.0.1:5501`. See the [backend](server/README.md#4-testing-instructions) and [frontend](web/README.md) for test commands. The application packages retain independent lockfiles, environment files and deployment commands.
 
 ---
 

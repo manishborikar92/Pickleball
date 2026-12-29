@@ -39,9 +39,9 @@ PostgreSQL is treated strictly as **external runtime infrastructure**, not as re
 
 ## 2. Local Development Database
 
-The approved local development target is the existing `pickleball_razorpay_dev` database on the loopback PostgreSQL instance. Verify the current container, port, database identity and `server/.env.local` target before any database operation. Preserve the existing connection and PostgreSQL objects outside the application scope.
+The local development target is the database configured in `server/.env.local`. Verify the current container, port, database identity and `server/.env.local` target before any database operation. Preserve the existing connection and PostgreSQL objects outside the application scope.
 
-The completed baseline reset used the existing instance and database. Database-backed application tests use an explicitly approved scratch schema in that database, with synthetic records and a restricted login. Future migration authoring may use a shadow database as described in the migration workflow below.
+Database-backed tests use the migrated and seeded local development database with synthetic records. Prisma may use a shadow database when authoring migrations.
 
 Use the existing operator-managed container lifecycle and storage. The normal application must have a usable PostgreSQL connection.
 
@@ -52,10 +52,10 @@ Use the existing operator-managed container lifecycle and storage. The normal ap
 ### Database URL Specification
 For local development, the backend and Prisma read missing database configuration from the ignored `server/.env.local`:
 ```ini
-DATABASE_URL=postgresql://<POSTGRES_USER>:<POSTGRES_PASSWORD>@localhost:5432/pickleball_razorpay_dev?sslmode=disable
+DATABASE_URL=postgresql://<POSTGRES_USER>:<POSTGRES_PASSWORD>@localhost:5432/<POSTGRES_DATABASE>?sslmode=disable
 ```
 
-Both use the shared [backend loader](../../server/src/config/load-environment.js). Explicit process variables take precedence. If backend `NODE_ENV` is unset or `development`, the loader reads the local file relative to the server package. In `test`, `staging`, and `production` it skips the local file. Prisma 7 obtains its datasource from `prisma.config.ts`, which invokes that loader. Client generation and schema validation do not require a database connection. Migration and seed commands require the intended target connection.
+Both use the shared [backend loader](../../server/src/config/load-environment.js). Explicit process variables take precedence. If backend `NODE_ENV` is unset or `development`, the loader reads the local file relative to the server package. Test mode reads only `DATABASE_URL` from the local file. Staging and production skip it. Prisma 7 obtains its datasource from `prisma.config.ts`, which invokes that loader. Client generation and schema validation do not require a database connection. Migration and seed commands require the intended target connection.
 
 For staging and production, set the backend `NODE_ENV` and `DATABASE_URL` in the deployment platform or secret manager before running either migrations or the API. Use a distinct database connection and credentials for each deployment. Keep `NODE_ENV` and the other deployment variables consistent between migration, initialization and API processes. Install development dependencies for release build and migration stages with `npm ci --include=dev`, because npm otherwise omits them by default in production and Prisma CLI is a development dependency.
 
@@ -94,7 +94,7 @@ If a database uses a private or internal CA, trust is established without compro
 
 The starting migration is a single consolidated baseline that includes all application models, enums, indexes, foreign keys, SQL checks, both active booking protections, payment/coupon/refund integrity constraints and extension requirements.
 
-The baseline at `server/prisma/migrations/20261220120000_baseline/migration.sql` was verified against the historical migration chain in a restricted scratch schema and successfully applied to `pickleball_razorpay_dev` following the approved in-place reset. The existing development database is initialized and ready for normal forward migrations.
+The baseline at `server/prisma/migrations/20261220120000_baseline/migration.sql` was verified against the historical migration chain. Apply the baseline and forward migrations with the normal Prisma workflow.
 
 ### Initial database setup
 
@@ -137,11 +137,11 @@ The admin revision migration adds `updated_at` to existing schedule exceptions, 
 
 Run `npm run db:deploy` from the repository root (or `npm run prisma:deploy` from `server/`) as a coordinated release or CI/CD step, using the intended deployment database connection. The command applies pending committed migrations in order, records their results in the Prisma migration ledger, and requires no shadow database. Provision the intended target database in advance and verify the connection, because Prisma can create a missing target database. Generate Prisma Client separately during the build, and run the seed separately when first-time initialization is required. Use the development migration command exclusively in development. [Prisma migrate deploy](https://www.prisma.io/docs/cli/v7/migrate/deploy).
 
-### Database-backed test isolation
+### Database-backed tests
 
-Tests receive a separately supplied `TEST_DATABASE_URL` using a restricted login (the existing `pickleball_user` or an explicitly approved temporary `pickleball_<scratch-schema>` login) and an authorized `TEST_DATABASE_SCHEMA` matching `cleanup_verify_*`. Database-backed npm test commands load optional `.env.scratch` followed by committed synthetic `.env.test`; injected process values take precedence over the files, and the later test file controls overlapping file settings. Keep `.env.scratch` limited to the restricted test connection and schema. Every pooled test connection checks actual database name, schema and search path, the login identity, and the absence of privileges to read, write or create application objects in `public`, including column-level grants. The test Prisma adapter is schema-qualified and raw SQL uses the same scratch search path. Create a short-lived restricted role only when explicitly authorized and remove it after testing. Do not widen application grants to bypass the checks. Verify scratch schema ownership, scope and dependencies before teardown. Test data must be synthetic, and real provider credentials must be absent.
+Database and browser suites use the normal local `DATABASE_URL` with synthetic records and provider fakes. They can edit the seeded venue and delete fixture records during teardown. Run them only on the local development database without real customer or booking data.
 
-The `20261229120000_remove_court_blocks` migration deletes retired ledger entries and their audit events, then removes the obsolete enum values. It rebuilds both slot overlap protections, the customer request-key index and the coupon rejection check against the current enums. Apply it with `npm run db:deploy` before starting the matching API and web build. Use the restricted test schema and synthetic cash, gateway and wallet records for database tests.
+The `20261229120000_remove_court_blocks` migration deletes retired ledger entries and their audit events, then removes the obsolete enum values. It rebuilds both slot overlap protections, the customer request-key index and the coupon rejection check against the current enums. Apply it with `npm run db:deploy` before starting the matching API and web build.
 
 ## 5. Backup and recovery
 
@@ -296,11 +296,10 @@ Inspect the actual database/container/storage identity before recovery. Preserve
 - `server/prisma/migrations/migration_lock.toml`
 - `server/src/lib/prisma.js`
 - `server/.env.example`
-- `server/.env.test` (synthetic test settings)
 - `docs/operations/03-DATABASE-OPERATIONS.md`
 
 ### What Must NEVER Be Committed
-- `server/.env.local` and any other private environment file, including `.env.scratch`
+- `server/.env.local` and any other private environment file
 - Deployment credentials and secret-manager exports
 - `/backups/` or any `.sql` / `.dump` data files
 - Root `docker-compose.yml` or database infrastructure manifests

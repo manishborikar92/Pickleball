@@ -16,7 +16,7 @@ See the [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md)
 
 ### 1.2 Environment Discrepancies
 - **Local OTP Provider**: Sandbox mode uses the deterministic code `123456` and returns it in the backend send response; test mode uses `OTP_TEST_CODE`. These modes simulate OTP delivery without calling Meta. Live resend delivery requires production WhatsApp provider configuration and an authorized delivery check.
-- **Test database**: Mocked route tests work with the database health probe disabled. PostgreSQL-backed suites require a proven scratch schema within the existing development database, with a restricted login and synthetic rows.
+- **Test database**: Mocked route tests work with the database health probe disabled. PostgreSQL-backed suites use the initialized local development database and synthetic fixtures.
 
 ---
 
@@ -39,7 +39,7 @@ The Prisma adapter now serializes relation reads and other statements per transa
 ### 2.2 Frontend Tests (`web/tests/`)
 - **Framework**: Node.js native test runner for pure logic (RBAC, Zod schemas — including the reward
   mechanism editor's, normalizers, booking engine, the checkout service, review-status resolvers, and notifications schemas/normalizers).
-- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, server-backed My Bookings pagination and filtering, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against an approved isolated scratch schema in the existing development database. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state.
+- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, server-backed My Bookings pagination and filtering, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against the local development database with synthetic records. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state.
 - **Execution Command**:
   ```bash
   cd web/

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { scratchTransaction, rejectsConstraint } from '../helpers/scratch-transaction.js';
+import { testTransaction, rejectsConstraint } from '../helpers/postgres-transaction.js';
 
 test('baseline prevents duplicate coupon redemption and invalid terminal rejection state', async (t) => {
-  const client = await scratchTransaction(t);
+  const client = await testTransaction(t);
   const { rows: [{ id: user }] } = await client.query("INSERT INTO users (name,updated_at) VALUES ('Synthetic player',now()) RETURNING id");
   const { rows: [{ id: venue }] } = await client.query("INSERT INTO venues (name,slug,address,city,timezone,rollover_time,updated_at) VALUES ('Test',$1,'Test','Nagpur','UTC','08:00',now()) RETURNING id", [randomUUID()]);
   const { rows: [{ id: coupon }] } = await client.query("INSERT INTO coupons (code,discount_type,discount_value) VALUES ($1,'flat',100) RETURNING id", [randomUUID().slice(0,12)]);

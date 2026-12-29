@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { scratchTransaction, rejectsConstraint } from '../helpers/scratch-transaction.js';
+import { testTransaction, rejectsConstraint } from '../helpers/postgres-transaction.js';
 
 test('baseline enforces normalized admin identity, token expiry and one open token per purpose', async (t) => {
-  const client = await scratchTransaction(t);
+  const client = await testTransaction(t);
   const { rows: [{ id: user }] } = await client.query("INSERT INTO users (name,updated_at) VALUES ('Synthetic',now()) RETURNING id");
   const credential = (email) => client.query("INSERT INTO admin_credentials(user_id,email,status,updated_at) VALUES($1,$2,'active',now()) RETURNING id", [user, email]);
   await rejectsConstraint(client, () => credential('Mixed@example.com'), { code: '23514', constraint: 'admin_credentials_normalized_email' });

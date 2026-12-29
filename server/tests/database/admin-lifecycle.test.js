@@ -68,6 +68,7 @@ test('admin invitation, activation, recovery and forced change enforce the lifec
   assert.equal(loginResult.status, 200);
   assert.equal((await invite({ address: email('unauthorized'), access: accessOf(loginResult) })).status, 403);
   now = new Date(now.getTime() + 1);
+  const recoveryRequestedAt = now;
   const forgotten = await Promise.all([email('unknown'), adminEmail, adminEmail].map((address) => (
     client.post(authPath('forgot-password')).send({ email: address })
   )));
@@ -76,6 +77,11 @@ test('admin invitation, activation, recovery and forced change enforce the lifec
   assert.deepEqual(forgotten[1].body, forgotten[2].body);
   await lifecycle.dispatch();
   assert.equal(deliveries.length, 3);
+  const cancelled = await prisma.adminAuthEmail.findMany({
+    where: { createdAt: recoveryRequestedAt, tokenId: null, status: 'cancelled' }, select: { id: true },
+  });
+  assert.equal(cancelled.length, 1);
+  t.after(() => prisma.adminAuthEmail.delete({ where: { id: cancelled[0].id } }));
   const reset = emailLink(deliveries[2].payload);
   assert.equal(reset.pathname, '/admin/reset-password');
   const resetToken = reset.searchParams.get('token');

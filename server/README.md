@@ -42,17 +42,17 @@ For the full platform, follow the [root quick start](../README.md#4-local-develo
 | Mode | Source |
 | --- | --- |
 | Development or unset `NODE_ENV` | Injected process variables first, then `server/.env.local` for missing values |
-| Test | Explicit `server/.env.test`, optional restricted `server/.env.scratch`, and test-process variables |
+| Test | `DATABASE_URL` from `server/.env.local`, with explicit process settings taking precedence |
 | Staging | Deployment-injected variables with backend `NODE_ENV=staging` |
 | Production | Deployment-injected variables with backend `NODE_ENV=production` |
 
-The API and Prisma use the same [local environment loader](src/config/load-environment.js). The local file is resolved relative to the server package, so startup, maintenance tools and Prisma commands use the same configuration regardless of the invoking directory. Existing process variables, including intentionally empty ones, take precedence. Local file loading is disabled in test, staging and production modes. Backend Node test processes require `NODE_ENV=test` and fail if an inherited mode conflicts. Keep `NODE_ENV=development` in the local file and select deployed modes through the process environment before starting the API or running Prisma commands.
+The API and Prisma use the same [local environment loader](src/config/load-environment.js). The local file is resolved relative to the server package, so startup, maintenance tools and Prisma commands use the same configuration regardless of the invoking directory. Existing process variables, including intentionally empty ones, take precedence. Automated tests load only the local database URL. Staging and production skip the local file. Node’s backend test runner defaults to test mode. Keep `NODE_ENV=development` in the local file and select deployed modes through the process environment before starting the API or running Prisma commands.
 
-Keep real local credentials in the ignored `server/.env.local`. Use `.env.example` as the versioned configuration reference. `.env.test` contains synthetic test settings, and `.env.scratch` is optional, private and restricted to database-backed test processes. Store production and staging credentials separately in the deployment platform's secret store. Set `DATABASE_URL` on migration jobs as well as the deployed API. Client generation and schema validation can run without database credentials.
+Keep real local credentials in the ignored `server/.env.local`. Use `.env.example` as the versioned configuration reference. Store production and staging credentials separately in the deployment platform's secret store. Set `DATABASE_URL` on migration jobs as well as the deployed API. Client generation and schema validation can run without database credentials.
 
 ### 3.2 Initialize Database
 
-The verified baseline has been applied to the existing `pickleball_razorpay_dev` database. Use the following commands when initializing an explicitly configured empty application schema. For routine updates to an initialized development database, run `prisma:deploy` and `prisma:generate`.
+Use the following commands when initializing the empty local application database configured in `.env.local`. For routine updates to an initialized development database, run `prisma:deploy` and `prisma:generate`.
 
 ```bash
 npm run prisma:deploy
@@ -90,11 +90,11 @@ To run all unit and integration tests:
 npm run test
 ```
 
-`npm run test:pure` runs unit tests and HTTP route tests with injected dependencies. `npm run test:database` runs the isolated PostgreSQL suites serially; it requires the approved restricted connection and scratch schema. The optional ignored `.env.scratch` file can provide `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` only for these test processes.
+`npm run test:pure` runs unit tests and HTTP route tests with injected dependencies. `npm run test:database` runs the PostgreSQL suites serially using the configured local development database.
 
 Use `npm run test:unit` or `npm run test:integration` for one database-independent suite. The shared test launcher discovers the selected `.test.js` files and forwards Node test options before the file paths on all supported Node versions. For example, `npm run test:pure -- --test-name-pattern=pricing` filters by test name. The full and database suites enforce serial execution.
 
-The full suite includes PostgreSQL-backed tests. Use the existing development database `pickleball_razorpay_dev` with a separately authorized scratch schema and a verified restricted login (`pickleball_user` or an explicitly authorized temporary role matching `pickleball_<scratch-schema>`). Set `TEST_DATABASE_URL` and `TEST_DATABASE_SCHEMA` explicitly in the test process. A verified scratch connection checks the database, schema, login, search path and absence of access to application tables in `public` on every connection. Apply the baseline and all forward migrations, then initialize synthetic data only in the scratch schema before running mutations. The test entry points load `.env.test` explicitly, and the backend loader skips `.env.local` in test processes. Admin email and notifications use test/dry-run transports.
+Apply the migrations and seed the local development database before running the full suite. Database and browser fixtures write synthetic records and can temporarily change the seeded venue. Use a local database without real customer or booking data. Automated tests use local fakes for provider interactions.
 
 Customer OTP tests cover the 30-second send cooldown, retry metadata, latest-code verification, concurrent sends and consumption on PostgreSQL, and linked admin identity isolation. The generated Auth Postman collection validates resend timing and the customer scope on verification. Test mode uses the configured deterministic OTP without live WhatsApp delivery.
 
@@ -102,13 +102,13 @@ Admin operations tests cover calendar changes, date/court exception filters, ven
 
 `admin-booking-transitions.test.js` covers overview capture-cohort revenue, venue isolation, settlement credit, cancellation replay, Date Exception capacity, and notification invalidation. For Postman cancellation, set `bookingId` to an upcoming confirmed or walk-in booking and reuse the UUID submission key only for an identical retry.
 
-Prisma uses `src/lib/transaction-pg.js` for both normal and restricted test connections. Each transaction queues its statements, savepoints and final release in order on its own client. Independent pool queries and separate transactions remain concurrent. To trace driver warnings, run the database suite with `NODE_OPTIONS=--trace-deprecation`. The transaction tests cover ordered execution, error propagation, rollback and connection reuse.
+Prisma uses `src/lib/transaction-pg.js` for application and test connections. Each transaction queues its statements, savepoints and final release in order on its own client. Independent pool queries and separate transactions remain concurrent. To trace driver warnings, run the database suite with `NODE_OPTIONS=--trace-deprecation`. The transaction tests cover ordered execution, error propagation, rollback and connection reuse.
 
-The dashboard database tests in `tests/database/user-booking-pagination.test.js` use the restricted scratch schema for owner-scoped booking groups, overview and ledger reads. Deploy web and API changes together because wallet history now uses `GET /api/v1/users/me/wallet/transactions` and reward lists are paginated. No dashboard migration is required.
+The dashboard database tests in `tests/database/user-booking-pagination.test.js` cover owner-scoped booking groups, overview and ledger reads. Deploy web and API changes together because wallet history now uses `GET /api/v1/users/me/wallet/transactions` and reward lists are paginated. No dashboard migration is required.
 
-Pricing tests use the same verified scratch schema. `admin-base-rates.test.js` covers rate validation, permissions, concurrent edits, missing-rate repair, audit rollback, preview parity, hold preservation and database constraints. In Postman, set `courtId` and `baseRateUpdatedAt` from the base-rate list before PUT. For a missing row, send JSON null as `expected_updated_at`. Set `slotDate` and the local start time to preview one slot. `admin-pricing.test.js` covers venue access, coupon and rule CRUD, and CLI parity. `coupon-redemption.test.js` checks wallet, cash and Razorpay confirmation, including racing confirmations and rollback. `coupon-redemption-constraints.test.js` verifies current redemption uniqueness and terminal rejection constraints. In Postman, set `couponId` or `pricingRuleId` from the create response before exercising PATCH. For pricing rule DELETE, set `pricingRuleId` and `pricingRuleUpdatedAt` from the latest rule list. A successful deletion returns 204 and records the previous definition in the audit log. Add the next eligible `coupon_code` to the booking or walk-in example to exercise redemption. Use the discounted walk-in quote as `amount_paid`.
+`admin-base-rates.test.js` covers rate validation, permissions, concurrent edits, missing-rate repair, audit rollback, preview parity, hold preservation and database constraints. In Postman, set `courtId` and `baseRateUpdatedAt` from the base-rate list before PUT. For a missing row, send JSON null as `expected_updated_at`. Set `slotDate` and the local start time to preview one slot. `admin-pricing.test.js` covers venue access, coupon and rule CRUD, and CLI parity. `coupon-redemption.test.js` checks wallet, cash and Razorpay confirmation, including racing confirmations and rollback. `coupon-redemption-constraints.test.js` verifies current redemption uniqueness and terminal rejection constraints. In Postman, set `couponId` or `pricingRuleId` from the create response before exercising PATCH. For pricing rule DELETE, set `pricingRuleId` and `pricingRuleUpdatedAt` from the latest rule list. A successful deletion returns 204 and records the previous definition in the audit log. Add the next eligible `coupon_code` to the booking or walk-in example to exercise redemption. Use the discounted walk-in quote as `amount_paid`.
 
-Customer booking pagination is covered by `user-booking-pagination.test.js` in the scratch database suite, including histories exceeding 20 bookings, status-filtered totals, stable ordering, owner isolation and out-of-range pages. `users-repository-pagination.test.js` verifies reconciliation when the matching collection changes between the count and row reads. The Users Postman collection has optional `status`, `page`, and `limit` parameters on the current-user bookings request.
+Customer booking pagination is covered by `user-booking-pagination.test.js` in the PostgreSQL suite, including histories exceeding 20 bookings, status-filtered totals, stable ordering, owner isolation and out-of-range pages. `users-repository-pagination.test.js` verifies reconciliation when the matching collection changes between the count and row reads. The Users Postman collection has optional `status`, `page`, and `limit` parameters on the current-user bookings request.
 
 ### 4.2 Coverage
 To run database-independent tests with code coverage metrics:
@@ -116,7 +116,7 @@ To run database-independent tests with code coverage metrics:
 npm run test:pure -- --experimental-test-coverage
 ```
 
-With the authorized scratch schema available, use `npm test -- --experimental-test-coverage` to include the PostgreSQL suite.
+With the local database initialized, use `npm test -- --experimental-test-coverage` to include the PostgreSQL suite.
 
 ---
 

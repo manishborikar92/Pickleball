@@ -42,7 +42,7 @@ The current product remains JavaScript with JSDoc documentation. Optional `check
 
 ## ADR-W008 — Testing
 
-Current tests use the native Node.js runner and Playwright. Component test expansion, CI, and additional performance instrumentation remain deferred. Real database-backed fixtures require the approved isolated scratch schema and restricted synthetic credentials.
+Current tests use the native Node.js runner and Playwright. Component test expansion, CI, and additional performance instrumentation remain deferred. Database-backed fixtures use the initialized local development database configured in `server/.env.local`.
 
 ## ADR-W009 — Module boundaries
 

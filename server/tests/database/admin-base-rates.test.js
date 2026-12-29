@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import request from 'supertest';
 import { createAdminOperationsFixture, dateOffset } from '../helpers/admin-operations-fixture.js';
-import { rejectsConstraint, scratchTransaction } from '../helpers/scratch-transaction.js';
+import { rejectsConstraint, testTransaction } from '../helpers/postgres-transaction.js';
 import { createAdminPricingRepository } from '../../src/modules/venues/admin-pricing.repository.js';
 import { createAdminPricingService } from '../../src/modules/venues/admin-pricing.service.js';
 
@@ -199,7 +199,7 @@ test('new quotes and walk-ins use the edited rate while a hold retains its origi
 });
 
 test('database enforces one positive base price per court', async (t) => {
-  const db = await scratchTransaction(t);
+  const db = await testTransaction(t);
   const { rows: [court] } = await db.query('SELECT court_id FROM base_prices LIMIT 1');
   const insert = (amount) => db.query('INSERT INTO base_prices (court_id,amount,updated_at) VALUES ($1,$2,now())', [court.court_id, amount]);
   await rejectsConstraint(db, () => insert(500), { code: '23505', constraint: 'base_prices_court_id_key' });

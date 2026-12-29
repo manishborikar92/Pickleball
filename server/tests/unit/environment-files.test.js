@@ -3,6 +3,7 @@ import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { buildConfig } from '../../src/config/env.js';
 import { loadBackendEnvironment } from '../../src/config/load-environment.js';
 
 function fixture(t, contents) {
@@ -30,18 +31,44 @@ test('backend local environment fills only missing development variables', (t) =
   });
 });
 
-test('backend test, staging, and production modes skip local credentials', (t) => {
+test('backend tests load only the local database URL and keep explicit overrides', (t) => {
+  const file = fixture(t, 'NODE_ENV=development\nDATABASE_URL=local-fixture\nRAZORPAY_KEY_SECRET=unused-fixture\n');
+  const env = { NODE_TEST_CONTEXT: 'child' };
+  loadBackendEnvironment({ env, file });
+  assert.deepEqual(env, { NODE_TEST_CONTEXT: 'child', NODE_ENV: 'test', DATABASE_URL: 'local-fixture' });
+
+  const override = { NODE_ENV: 'test', DATABASE_URL: 'injected-fixture' };
+  loadBackendEnvironment({ env: override, file });
+  assert.deepEqual(override, { NODE_ENV: 'test', DATABASE_URL: 'injected-fixture' });
+  assert.throws(
+    () => loadBackendEnvironment({ env: { NODE_TEST_CONTEXT: 'child', NODE_ENV: 'production' }, file }),
+    /Backend tests require NODE_ENV=test/,
+  );
+});
+
+test('backend staging and production modes skip local credentials', (t) => {
   const file = fixture(t, 'NODE_ENV=development\nDATABASE_URL=local-fixture\nLOCAL_ONLY=fixture\n');
 
-  for (const NODE_ENV of ['test', 'staging', 'production']) {
+  for (const NODE_ENV of ['staging', 'production']) {
     const env = { NODE_ENV, DATABASE_URL: 'injected-fixture' };
     loadBackendEnvironment({ env, file });
     assert.deepEqual(env, { NODE_ENV, DATABASE_URL: 'injected-fixture' });
   }
 
-  const env = { NODE_TEST_CONTEXT: 'child' };
-  assert.throws(() => loadBackendEnvironment({ env, file }), /Backend tests require NODE_ENV=test/);
-  assert.deepEqual(env, { NODE_TEST_CONTEXT: 'child' });
+});
+
+test('environment validation names invalid fields without including their values', (t) => {
+  for (const key of ['DATABASE_URL', 'RAZORPAY_KEY_ID']) {
+    const original = process.env[key];
+    const restore = () => {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    };
+    t.after(restore);
+    process.env[key] = 'invalid-configuration-fixture';
+    assert.throws(() => buildConfig(), { message: `Invalid environment configuration: ${key} is invalid` });
+    restore();
+  }
 });
 
 test('missing local file is allowed and cannot activate a non-development mode', (t) => {

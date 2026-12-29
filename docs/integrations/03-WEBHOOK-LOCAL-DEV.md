@@ -13,7 +13,7 @@ Razorpay ──signed callback──▶ Hookdeck ──tunnel──▶ localhost
 | Requirement | Details |
 | --- | --- |
 | Node.js | Use the version specified in the server package |
-| Running API | Explicitly approved local test API connected to an isolated scratch schema, default port 5000 |
+| Running API | Local API using the database and port configured in `server/.env.local` |
 | Hookdeck CLI | [Installation instructions](https://hookdeck.com/docs/cli#installation) |
 | Razorpay Test Mode | Test API keypair and an independent webhook secret in the ignored `server/.env.local` |
 
@@ -44,7 +44,7 @@ hookdeck --hookdeck-config .env.hookdeck.toml login
 ## 3. Start the webhook tunnel
 
 ```bash
-hookdeck --hookdeck-config .env.hookdeck.toml listen 5000 pickleball-razorpay-test --path /api/v1/payments/webhooks/razorpay --no-healthcheck
+hookdeck --hookdeck-config .env.hookdeck.toml listen 5000 "<source-name>" --path /api/v1/payments/webhooks/razorpay --no-healthcheck
 ```
 
 Hookdeck prints the public Source URL and forwards to `http://localhost:5000/api/v1/payments/webhooks/razorpay`. Use a connection without transformations so the original request bytes and signature headers reach the API.

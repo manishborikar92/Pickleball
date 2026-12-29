@@ -10,7 +10,6 @@ logs/
 # Env Files
 .env*
 !.env.example
-!/server/.env.test
 
 # Server-specific Ignores
 

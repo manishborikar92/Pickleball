@@ -3,13 +3,13 @@ import dotenv from 'dotenv';
 
 const localEnvFile = new URL('../../.env.local', import.meta.url);
 
-// The deployment environment selects the mode before any local file is read.
-// Keep test and deployment processes independent of developer credentials.
 export function loadBackendEnvironment({ env = process.env, file = localEnvFile } = {}) {
+  if (env.NODE_TEST_CONTEXT) env.NODE_ENV ??= 'test';
   if (env.NODE_TEST_CONTEXT && env.NODE_ENV !== 'test') {
-    throw new Error('Backend tests require NODE_ENV=test. Use the backend test scripts with their synthetic configuration.');
+    throw new Error('Backend tests require NODE_ENV=test');
   }
-  if ((env.NODE_ENV ?? 'development') !== 'development') return;
+  const mode = env.NODE_ENV ?? 'development';
+  if (mode !== 'development' && mode !== 'test') return;
 
   let values;
   try {
@@ -23,7 +23,12 @@ export function loadBackendEnvironment({ env = process.env, file = localEnvFile 
     throw new Error('Set NODE_ENV=development in the backend local environment file. Select staging or production through the process environment.');
   }
 
-  // An explicit process value, including an empty value, always wins.
+  // Automated tests use the local database without loading provider credentials.
+  if (mode === 'test') {
+    if (values.DATABASE_URL !== undefined) env.DATABASE_URL ??= values.DATABASE_URL;
+    return;
+  }
+
   for (const [key, value] of Object.entries(values)) {
     if (env[key] === undefined) env[key] = value;
   }

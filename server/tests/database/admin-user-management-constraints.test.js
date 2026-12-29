@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { scratchTransaction, rejectsConstraint } from '../helpers/scratch-transaction.js';
+import { testTransaction, rejectsConstraint } from '../helpers/postgres-transaction.js';
 
 test('baseline enforces manual credit replay uniqueness and notification source consistency', async (t) => {
-  const client = await scratchTransaction(t);
+  const client = await testTransaction(t);
   const { rows: [user] } = await client.query("INSERT INTO users (name,updated_at) VALUES ('Synthetic customer',now()) RETURNING id");
   const { rows: [admin] } = await client.query("INSERT INTO users(name,updated_at) VALUES ('Synthetic administrator',now()) RETURNING id");
   const { rows: [venue] } = await client.query("INSERT INTO venues(name,slug,address,city,timezone,rollover_time,updated_at) VALUES ('Test',$1,'Test','Nagpur','UTC','08:00',now()) RETURNING id", [randomUUID()]);

@@ -21,7 +21,6 @@ const envSchema = Joi.object({
   JWT_AUDIENCE: Joi.string().allow('').default('baseline-web'),
   REFRESH_COOKIE_DOMAIN: Joi.string().hostname().allow('').default(''),
   DATABASE_URL: Joi.string().uri({ scheme: ['postgresql', 'postgres'] }).allow('').default(''),
-  DATABASE_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
   OTP_MODE: Joi.string().valid('sandbox', 'test', 'production').default('sandbox'),
   OTP_TEST_CODE: Joi.string().pattern(/^\d{6}$/).default('123456'),
   OTP_TTL_SECONDS: Joi.number().integer().positive().default(5 * 60),
@@ -95,8 +94,7 @@ export const buildConfig = (overrides = {}) => {
   });
 
   if (error) {
-    const message = error.details.map((detail) => detail.path[0]?.startsWith('RAZORPAY_')
-      ? `${detail.path[0]} is invalid` : detail.message).join('; ');
+    const message = error.details.map(({ path }) => `${path.join('.')} is invalid`).join('; ');
     throw new Error(`Invalid environment configuration: ${message}`);
   }
 
@@ -161,7 +159,7 @@ export const buildConfig = (overrides = {}) => {
       || !parseCsv(value.ALLOWED_ORIGINS).includes(url.origin)) {
       throw new Error('Admin email requires FRONTEND_BASE_URL to be a trusted HTTPS origin');
     }
-    if (!(value.NODE_ENV === 'test' ? value.DATABASE_ENABLED : value.DATABASE_URL) || !value.RESEND_API_KEY || !value.ADMIN_AUTH_EMAIL_FROM
+    if (!value.DATABASE_URL || !value.RESEND_API_KEY || !value.ADMIN_AUTH_EMAIL_FROM
       || !value.ADMIN_AUTH_OUTBOX_KEY || value.NODE_ENV === 'test') {
       throw new Error('Resend mode requires database, sender, API key and outbox key configuration outside test');
     }
@@ -207,12 +205,12 @@ export const buildConfig = (overrides = {}) => {
       outboxKey: value.ADMIN_AUTH_OUTBOX_KEY,
     },
     database: {
-      enabled: value.NODE_ENV === 'test' ? value.DATABASE_ENABLED : true,
+      enabled: value.NODE_ENV !== 'test',
       url: value.DATABASE_URL || undefined,
       provider: 'postgresql',
     },
     otp: {
-      mode: value.OTP_MODE,
+      mode: value.NODE_ENV === 'test' ? 'test' : value.OTP_MODE,
       testCode: value.OTP_TEST_CODE,
       ttlSeconds: value.OTP_TTL_SECONDS,
       maxAttempts: value.OTP_MAX_ATTEMPTS,

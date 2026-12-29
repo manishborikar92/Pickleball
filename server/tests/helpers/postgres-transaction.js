@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { ScratchClient } from '../../src/lib/scratch-database.js';
+import pg from 'pg';
+import config from '../../src/config/env.js';
 
-export async function scratchTransaction(t) {
-  const client = new ScratchClient();
+export async function testTransaction(t) {
+  const connectionString = config.database.url;
+  if (!connectionString) throw new Error('DATABASE_URL is required for database tests');
+  const client = new pg.Client({ connectionString });
   await client.connect();
   t.after(async () => { await client.query('ROLLBACK'); await client.end(); });
   await client.query('BEGIN');

@@ -14,7 +14,7 @@ Use this guide to configure the Dashboard and local API for a Razorpay Test Mode
 | Key Secret from the same Test Mode keypair | `RAZORPAY_KEY_SECRET` in `server/.env.local` |
 | Independent webhook secret generated below | `RAZORPAY_WEBHOOK_SECRET` in `server/.env.local` and **Secret** in the Test Mode webhook form |
 
-Keep local credentials in `server/.env.local`. For deployed staging, supply that environment's Test Mode credentials through the API service's secret store. Use the checked-in `.env.example` files as templates and keep copies of the credentials out of `server/.env.test`, frontend files, chat, screenshots, and tracked files.
+Keep local credentials in `server/.env.local`. For deployed staging, supply that environment's Test Mode credentials through the API service's secret store. Use the checked-in `.env.example` files as templates and keep copies of the credentials out of frontend files, chat, screenshots, and tracked files.
 
 ## 2. Configure the Test Mode webhook
 
@@ -23,7 +23,7 @@ Keep local credentials in `server/.env.local`. For deployed staging, supply that
    ```powershell
    Set-Location server
    hookdeck --hookdeck-config .env.hookdeck.toml login
-   hookdeck --hookdeck-config .env.hookdeck.toml listen 5000 pickleball-razorpay-test --path /api/v1/payments/webhooks/razorpay --no-healthcheck
+   hookdeck --hookdeck-config .env.hookdeck.toml listen 5000 "<source-name>" --path /api/v1/payments/webhooks/razorpay --no-healthcheck
    ```
 
    Copy the **public Source URL** exactly as Hookdeck prints it. Hookdeck forwards it to `http://localhost:5000/api/v1/payments/webhooks/razorpay`. Keep the source and destination available for the browser test. Use a connection without transformations so the original Razorpay body and signature headers reach the API. If you already have a public test API or direct tunnel, use its HTTPS URL ending in `/api/v1/payments/webhooks/razorpay`. [Hookdeck signature forwarding](https://hookdeck.com/docs/use-cases/ai-agents/how-to-verify-incoming-webhooks) · [Razorpay local webhook testing](https://razorpay.com/docs/webhooks/validate-test/)

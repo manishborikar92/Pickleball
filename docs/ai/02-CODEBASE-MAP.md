@@ -31,7 +31,7 @@ The platform has a private root npm package for development orchestration and in
 │   ├── src/                       # Source files
 │   │   ├── config/                # Shared development-only local env loader and validated runtime settings
 │   │   ├── core/                  # Lifecycle hooks
-│   │   ├── lib/                   # Prisma client and restricted scratch-test connection guard
+│   │   ├── lib/                   # Prisma client and PostgreSQL transaction adapter
 │   │   ├── middleware/            # Rate limiting, auth, logging guards
 │   │   └── modules/               # Domain-driven backend modules
 │   │       ├── auth/              # Customer OTP & admin password logic
@@ -44,7 +44,7 @@ The platform has a private root npm package for development orchestration and in
 │   │       ├── rewards/           # Reward engine: issuance, reveal, vouchers, mechanisms, moderation
 │   │       ├── users/             # User profile, wallet, and history
 │   │       └── venues/            # Venues, courts, and availability
-│   └── tests/                     # Node.js unit, injected HTTP integration and isolated PostgreSQL tests
+│   └── tests/                     # Node.js unit, injected HTTP integration and PostgreSQL tests
 └── web/                           # Next.js 16 App Router Frontend
     └── src/
         ├── app/                   # Next.js Page routes (grouped by domain) — routing/composition only

@@ -51,6 +51,6 @@ Other deferred items (including Redis, WebSockets/SSE, SMS fallback, inbound sup
 
 ## Known Residual Risks
 
-- The single baseline has passed catalog equivalence and scratch deployment. The authorized development reset and post-reset checks are recorded in [database operations](../operations/03-DATABASE-OPERATIONS.md). Empty-schema initialization requires the explicitly designated private bootstrap admin configuration.
+- The single baseline has passed catalog equivalence and an isolated verification deployment. The authorized development reset and post-reset checks are recorded in [database operations](../operations/03-DATABASE-OPERATIONS.md). Empty-schema initialization requires the explicitly designated private bootstrap admin configuration.
 - Admin lifecycle tests exercise a simulated email transport. See the setup guide for the remaining live delivery and rollout checks.
 - `npm audit` reports moderate vulnerabilities in the current dependency tree; they should be reviewed before production hardening.

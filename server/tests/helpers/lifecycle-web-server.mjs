@@ -1,12 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-process.env.DATABASE_ENABLED = 'false';
 process.env.NODE_ENV = 'test';
-process.env.OTP_MODE = 'test';
-process.env.OTP_TEST_CODE = '123456';
-process.env.ADMIN_AUTH_EMAIL_MODE = 'disabled';
-process.env.NOTIFICATIONS_TRANSPORT_MODE = 'dry_run';
-process.env.BOOKING_TAX_RATE = '0';
 process.env.LOG_LEVEL = 'error';
 
 const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecycle-fixture.js');
@@ -16,6 +10,10 @@ const operations = await createAdminOperationsFixture({ primaryVenue: true });
 const operationsAdmin = await operations.person('manager');
 const operationsCourt = await operations.court(`Browser Operations Court ${randomUUID().slice(0, 8)}`, { withSchedule: false });
 const auditRoot = process.env.ADMIN_DESKTOP_AUDIT === '1' ? await operations.person('super_admin') : null;
+const originalNotificationSettings = auditRoot && await operations.prisma.notificationSetting.findUnique({
+  where: { venueId: operations.venue.id },
+  select: { remindersEnabled: true, reviewRequestsEnabled: true, updatedBy: true, updatedAt: true },
+});
 let lifecycleClockOffset = 0;
 let pricing;
 let courtManagement;
@@ -275,6 +273,12 @@ const fixture = await createAdminLifecycleFixture({
           where: { email: { in: Object.values(auditEmails) } }, select: { userId: true },
         });
         const actors = [auditRoot.user.id, ...accounts.map(({ userId }) => userId)];
+        const editedSettings = { venueId: operations.venue.id, updatedBy: auditRoot.user.id };
+        if (originalNotificationSettings) {
+          await prisma.notificationSetting.updateMany({ where: editedSettings, data: originalNotificationSettings });
+        } else {
+          await prisma.notificationSetting.deleteMany({ where: editedSettings });
+        }
         await prisma.booking.deleteMany({ where: { venueId: operations.venue.id, createdBy: { in: actors } } });
         await prisma.scheduleException.deleteMany({ where: { venueId: operations.venue.id, createdBy: { in: actors } } });
         await prisma.rewardMechanism.deleteMany({
