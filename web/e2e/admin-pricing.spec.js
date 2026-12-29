@@ -35,11 +35,20 @@ test("deleting the last rule on a page refreshes the list after a lost response"
   await rules.getByRole("button", { name: /Delete rule/ }).click();
   const dialog = page.getByRole("dialog", { name: "Delete rule" });
   // Let the server complete the write, then drop its response before the browser sees it.
-  await page.route("**/admin/pricing**", async route => {
-    if (route.request().method() !== "POST") return route.continue();
-    await route.fetch();
-    await route.abort("connectionreset");
-  }, { times: 1 });
+  const pricingRoute = "**/admin/pricing**";
+  const dropActionResponse = async route => {
+    const action = route.request();
+    if (action.method() !== "POST") return route.continue();
+    try {
+      await request.fetch(action.url(), {
+        method: action.method(), headers: await action.allHeaders(), data: action.postDataBuffer(), maxRedirects: 0,
+      });
+    } finally {
+      await route.abort("connectionreset");
+      await page.unroute(pricingRoute, dropActionResponse);
+    }
+  };
+  await page.route(pricingRoute, dropActionResponse);
   await dialog.getByRole("button", { name: "Delete rule" }).click();
   await expect(rules.getByRole("alert")).toContainText("Could not confirm deletion");
   await expect(rules.getByRole("listitem")).toHaveCount(20);

@@ -29,7 +29,6 @@ test('admin calendar and reservations enforce venue permissions and commit opera
   const foreignSchedule = await prisma.schedule.findFirstOrThrow({ where: { courtId: foreignCourt.id } });
   const dates = { today, tomorrow: dateOffset(today, 1), later: dateOffset(today, 21) };
   const selection = (courtId, date, ...starts) => ({ court_ids: [courtId], slot_date: date, slot_start_times: starts });
-  const block = (courtId, date, ...starts) => ({ ...selection(courtId, date, ...starts), reason: 'Maintenance' });
   const walkIn = () => ({
     ...selection(court.id, today, '11:00'),
     player_name: 'Walk-In Player', player_phone: fixture.newPhone(), payment_method: 'cash', amount_paid: 500,
@@ -164,14 +163,13 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
   });
 
-  await t.test('customer holds, court blocks and calendar edits cannot claim the same court time', async () => {
+  await t.test('customer holds, walk-ins and calendar edits cannot claim the same court time', async () => {
     const input = selection(second.id, today, '13:00');
     const candidates = await Promise.all([
       auth(http.post(`${api}/bookings/hold`), customer).send({ ...input, venue_id: venue.id }),
-      mutation(http.post(`${base}/bookings/block`), staff).send({ ...input, reason: 'Service' }),
       mutation(http.post(`${base}/bookings/walk-in`), staff).send({ ...walkIn(), ...input }),
     ]);
-    assert.deepEqual(candidates.map(({ status }) => status).sort(), [201, 409, 409]);
+    assert.deepEqual(candidates.map(({ status }) => status).sort(), [201, 409]);
     assert.equal(await prisma.bookingSlot.count({ where: { courtId: second.id, slotDate: toDateValue(today), slotStartTime: timeValue('13:00') } }), 1);
     const exception = { exception_date: dates.tomorrow, exception_type: 'closed', court_id: second.id };
     const [edit, book] = await Promise.all([
@@ -179,16 +177,6 @@ test('admin calendar and reservations enforce venue permissions and commit opera
       auth(http.post(`${api}/bookings/hold`), customer).send({ ...selection(second.id, dates.tomorrow, '14:00'), venue_id: venue.id }),
     ]);
     assert.deepEqual([edit.status, book.status].sort(), [201, 409]);
-    const longRange = await mutation(http.post(`${base}/bookings/block`), staff).send(block(second.id, dates.later, '14:00')).expect(201);
-    const { id } = longRange.body.data;
-    const saved = await prisma.booking.findUniqueOrThrow({ where: { id }, include: { payments: true, notifications: true, slots: true } });
-    assert.equal(saved.userId, staff.user.id);
-    assert.equal(saved.createdBy, staff.user.id);
-    assert.equal(saved.payments.length + saved.notifications.length, 0);
-    assert.equal(saved.slots[0].status, 'admin_block');
-    await auth(http.get(`${api}/bookings/${id}`), staff).expect(404);
-    const list = await auth(http.get(`${base}/bookings`), staff).query({ court_id: second.id, status: 'admin_block', from: dates.later }).expect(200);
-    assert.deepEqual(list.body.data.map((row) => row.id), [id]);
   });
 
   await t.test('an independent connection rejects differently aligned active intervals', async () => {
@@ -198,11 +186,11 @@ test('admin calendar and reservations enforce venue permissions and commit opera
       const slotEndTime = timeValue(end);
       const booking = await tx.booking.create({ data: {
         venueId: venue.id, userId: manager.user.id, slotDate, sessionStartTime: slotStartTime, sessionEndTime: slotEndTime,
-        sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1, baseAmount: 0, totalAmount: 0,
-        status: 'admin_block', bookingType: 'admin_block',
+        sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1, baseAmount: 500, totalAmount: 500,
+        status: 'walk_in', bookingType: 'walk_in',
       } });
       await tx.bookingSlot.create({ data: {
-        bookingId: booking.id, courtId: court.id, slotDate, slotStartTime, slotEndTime, status: 'admin_block', unitPrice: 0,
+        bookingId: booking.id, courtId: court.id, slotDate, slotStartTime, slotEndTime, status: 'walk_in', unitPrice: 500,
       } });
     });
     const results = await Promise.allSettled([create('16:00', '17:00'), create('16:30', '17:30')]);
@@ -227,7 +215,7 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     const slot = { courtId: court.id, slotDate, slotStartTime, slotEndTime, unitPrice: 500 };
     await prisma.bookingSlot.create({ data: { ...slot, bookingId: expired.id, status: 'pending_payment' } });
     const phone = fixture.newPhone();
-    await assert.rejects(repository.withReservation(venue.id, (tx) => repository.createAdminReservation({
+    await assert.rejects(repository.withReservation(venue.id, (tx) => repository.createWalkIn({
       tx, booking: { ...baseBooking, status: 'walk_in', bookingType: 'walk_in' },
       slotUnits: [{ ...slot, status: 'walk_in' }], player: { name: 'Rollback Player', phone }, currency: 'INR', now: new Date(),
     })), /Test reward failure/);
@@ -235,12 +223,12 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: expired.id } })).status, 'pending_payment');
     assert.equal(await prisma.walletTransaction.count({ where: { bookingId: expired.id } }), 0);
     assert.equal(await prisma.bookingSlot.count({ where: { courtId: court.id, slotDate, slotStartTime } }), 1);
-    await mutation(http.post(`${base}/bookings/block`), staff).send(block(court.id, today, '16:00')).expect(201);
+    await mutation(http.post(`${base}/bookings/walk-in`), staff).send({ ...walkIn(), ...selection(court.id, today, '16:00') }).expect(201);
     assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: expired.id } })).status, 'expired');
     assert.equal(await prisma.walletTransaction.count({ where: { bookingId: expired.id } }), 1);
   });
 
-  await t.test('a late Razorpay payment racing an admin block never resurrects the hold or duplicates a credit', async () => {
+  await t.test('a late Razorpay payment racing a walk-in never resurrects the hold or duplicates a credit', async () => {
     const payer = await fixture.person(null, 'customer_otp');
     await prisma.user.update({ where: { id: payer.user.id }, data: { walletCredits: 250 } });
     const checkout = { ...selection(court.id, today, '18:00'), venue_id: venue.id };
@@ -261,7 +249,7 @@ test('admin calendar and reservations enforce venue permissions and commit opera
       bookingId, paymentId: payment.id, clock: () => new Date(),
       capture: { orderId, id: `pay_${ref}`, currency: 'INR', amount: 25000, method: 'upi', refundedAmount: 0 },
     });
-    const blocked = mutation(http.post(`${base}/bookings/block`), staff).send(block(court.id, today, '18:00')).expect(201);
+    const blocked = mutation(http.post(`${base}/bookings/walk-in`), staff).send({ ...walkIn(), ...selection(court.id, today, '18:00') }).expect(201);
     await Promise.all([paid, blocked]);
     assert.equal(await prisma.refund.count({ where: { paymentId: payment.id, status: 'queued' } }), 1);
     await prisma.refund.deleteMany({ where: { paymentId: payment.id } });

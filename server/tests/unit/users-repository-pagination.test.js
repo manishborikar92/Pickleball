@@ -15,7 +15,7 @@ function bookingRows(length) {
 
 test('booking counts and rows use one repeatable snapshot even if the live collection changes', async () => {
   for (const [total, page, rowCount] of [[17, 4, 2], [20, 4, 5], [0, 1, 0], [21, Number.MAX_SAFE_INTEGER, 0]]) {
-    const expectedWhere = { userId: 'user-1', status: 'completed', bookingType: { not: 'admin_block' } };
+    const expectedWhere = { userId: 'user-1', status: 'completed' };
     const calls = [];
     let live = bookingRows(total);
     const repository = createUsersRepository({ prisma: {

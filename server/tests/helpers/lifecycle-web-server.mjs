@@ -293,21 +293,21 @@ const fixture = await createAdminLifecycleFixture({
       });
       router.post('/__test/admin-audit/booking-pages', async (_req, res) => {
         const staff = await prisma.adminCredential.findUniqueOrThrow({ where: { email: auditEmails.staff } });
-        const block = await prisma.booking.findFirstOrThrow({
-          where: { venueId: operations.venue.id, createdBy: staff.userId, bookingType: 'admin_block' },
+        const walkIn = await prisma.booking.findFirstOrThrow({
+          where: { venueId: operations.venue.id, createdBy: staff.userId, bookingType: 'walk_in' },
           include: { slots: true },
         });
         await prisma.$transaction(Array.from({ length: 21 }, (_, index) => {
-          const slotDate = new Date(`${dateOffset(operations.today, index + 3)}T00:00:00.000Z`);
+          const slotDate = new Date(`${dateOffset(operations.today, index + 1)}T00:00:00.000Z`);
           const slotStartTime = timeValue('17:00');
           const slotEndTime = timeValue('18:00');
           return prisma.booking.create({ data: {
-            venueId: block.venueId, userId: block.userId, createdBy: staff.userId, slotDate,
+            venueId: walkIn.venueId, userId: walkIn.userId, createdBy: staff.userId, slotDate,
             sessionStartTime: slotStartTime, sessionEndTime: slotEndTime, sessionDurationMins: 60,
-            courtCount: 1, slotUnitCount: 1, status: 'admin_block', bookingType: 'admin_block',
-            baseAmount: 0, totalAmount: 0, notes: `Desktop test page row ${index + 1}`,
+            courtCount: 1, slotUnitCount: 1, status: 'cancelled', bookingType: 'walk_in',
+            baseAmount: 500, totalAmount: 500, notes: `Desktop test page row ${index + 1}`,
             slots: { create: {
-              courtId: block.slots[0].courtId, slotDate, slotStartTime, slotEndTime, status: 'admin_block', unitPrice: 0,
+              courtId: walkIn.slots[0].courtId, slotDate, slotStartTime, slotEndTime, status: 'cancelled', unitPrice: 500,
             } },
           } });
         }));

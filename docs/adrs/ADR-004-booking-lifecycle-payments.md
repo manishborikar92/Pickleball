@@ -16,7 +16,7 @@ The original database guard is a **PostgreSQL partial unique index**:
 ```sql
 CREATE UNIQUE INDEX "booking_slots_no_double_book"
 ON "booking_slots" ("court_id", "slot_date", "slot_start_time")
-WHERE "status" IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block');
+WHERE "status" IN ('pending_payment', 'confirmed', 'walk_in');
 ```
 This constraint is evaluated atomically in database transactions at hold time. Conflicting concurrent inserts throw a `P2002` unique constraint violation, which the service layer catches and maps into structured `SLOTS_UNAVAILABLE` errors.
 

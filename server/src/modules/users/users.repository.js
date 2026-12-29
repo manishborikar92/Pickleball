@@ -96,7 +96,7 @@ async function groupedBookings(db, { userId, group, status, page, limit }) {
         (b.slot_date + (b.session_end_time <= b.session_start_time)::int + b.session_end_time)
           AT TIME ZONE v.timezone AS ends_at
       FROM bookings b JOIN venues v ON v.id = b.venue_id
-      WHERE b.user_id = ${userId}::uuid AND b.booking_type <> 'admin_block'
+      WHERE b.user_id = ${userId}::uuid
         ${status ? Prisma.sql`AND b.status::text = ${status}` : Prisma.empty}
     ), filtered AS (SELECT * FROM sessions WHERE ${predicate})
     SELECT count(*)::int AS total, ARRAY(
@@ -164,10 +164,10 @@ export const createUsersRepository = ({ prisma } = {}) => {
     async getMyOverview({ userId }) {
       const [upcoming, completed, pending, wallet, recent, holds] = await Promise.all([
         this.getMyBookings({ userId, group: 'upcoming', limit: 4 }),
-        db().booking.count({ where: { userId, bookingType: { not: 'admin_block' }, status: 'completed' } }),
+        db().booking.count({ where: { userId, status: 'completed' } }),
         db().rewardInstance.count({ where: { userId, status: 'pending', expiresAt: { gt: new Date() } } }),
         this.getMyWallet({ userId }),
-        db().booking.findMany({ where: { userId, bookingType: { not: 'admin_block' } },
+        db().booking.findMany({ where: { userId },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 4, include: summaryInclude() }),
         db().booking.findMany({
           where: { userId, status: 'pending_payment', bookingType: 'online', expiresAt: { gt: new Date() } },
@@ -198,7 +198,6 @@ export const createUsersRepository = ({ prisma } = {}) => {
       }
       const where = {
         userId,
-        bookingType: { not: 'admin_block' },
         ...(status ? { status } : {}),
       };
       // Keep the total, page and included relations on one snapshot.

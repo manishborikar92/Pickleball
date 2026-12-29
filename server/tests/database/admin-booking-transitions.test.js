@@ -11,7 +11,7 @@ const auth = (call, person) => call.auth(person.token, { type: 'bearer' });
 const mutation = (call, person, key = randomUUID()) => auth(call, person).set('Idempotency-Key', key);
 const api = '/api/v1';
 
-test('venue overview, cancellation and block release preserve the live calendar and ledger', async (t) => {
+test('venue overview and cancellation preserve the live calendar and ledger', async (t) => {
   const fixture = await createAdminOperationsFixture();
   let other;
   t.after(async () => {
@@ -56,7 +56,6 @@ test('venue overview, cancellation and block release preserve the live calendar 
   const cancel = (id, admin = manager, key = randomUUID(), reason = 'Facility closure') => (
     mutation(http.post(`${base}/bookings/${id}/cancel`), admin, key).send({ reason })
   );
-  const release = (id, admin = staff) => auth(http.post(`${base}/bookings/${id}/release`), admin);
   const overview = async () => (await auth(http.get(`${base}/overview`), manager).expect(200)).body.data;
   const refund = (payment, amount, status = 'processed') => prisma.refund.create({ data: {
     paymentId: payment.id, razorpayPaymentId: payment.razorpayPaymentId,
@@ -95,9 +94,7 @@ test('venue overview, cancellation and block release preserve the live calendar 
     assert.equal(booked.body.meta.pagination.page, 3);
     assert.equal((await list({ group: 'live_holds' })).body.meta.pagination.total, data.stats.pending_holds);
     assert.equal((await list({ booking_type: 'walk_in' })).body.data.length, 1);
-    await auth(http.get(base + '/bookings'), manager).query({ group: 'past_blocks', status: 'confirmed' }).expect(400);
     await auth(http.get(base + '/bookings'), manager).query({ booking_type: 'walk_in', status: 'confirmed' }).expect(400);
-    await auth(http.get(base + '/bookings'), manager).query({ booking_type: 'admin_block', status: 'completed' }).expect(400);
   });
 
   await t.test('cash cancellation is atomic, idempotent and voids booking messages', async () => {
@@ -171,23 +168,30 @@ test('venue overview, cancellation and block release preserve the live calendar 
     await auth(http.post(`${api}/admin/venues/${other.venue.id}/bookings/${booking.id}/cancel`), manager).set('Idempotency-Key', randomUUID()).send({ reason: 'Closure' }).expect(403);
   });
 
-  await t.test('block release restores availability and rejects duplicate releases and wrong booking categories', async () => {
-    const block = await mutation(http.post(`${base}/bookings/block`), staff).send({
-      ...selection(second.id, tomorrow, '12:00'), reason: 'Maintenance',
+  await t.test('court-specific timed exceptions and venue-wide closures reduce capacity', async () => {
+    const baseline = await overview();
+    const create = (input) => http.post(base + '/exceptions').send({ exception_date: today, ...input });
+    const timed = { court_id: second.id, exception_type: 'blocked', open_time: '16:15', close_time: '16:45' };
+    await auth(create(timed), staff).expect(403);
+    const exception = (await auth(create(timed), manager).expect(201)).body.data;
+    const changed = await overview();
+    assert.equal(changed.stats.capacity_court_minutes, baseline.stats.capacity_court_minutes - 60);
+    assert.equal(changed.stats.reserved_court_minutes, baseline.stats.reserved_court_minutes);
+    assert.equal(await available(second.id, today, '16:00'), 'blocked');
+    assert.notEqual(await available(court.id, today, '16:00'), 'blocked');
+    await auth(http.delete(base + '/exceptions/' + exception.id), manager)
+      .query({ expected_updated_at: exception.updated_at }).expect(204);
+    assert.equal((await overview()).stats.capacity_court_minutes, baseline.stats.capacity_court_minutes);
+
+    const closedDate = dateOffset(today, 2);
+    const closed = await auth(http.post(base + '/exceptions'), manager).send({
+      court_id: null, exception_date: closedDate, exception_type: 'closed',
     }).expect(201);
-    const id = block.body.data.id;
-    assert.equal(await available(second.id, tomorrow, '12:00'), 'blocked');
-    await cancel(id).expect(409);
-    await release(id, player).expect(403);
-    const results = await Promise.all([release(id), release(id)]);
-    assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
-    assert.equal(await available(second.id, tomorrow, '12:00'), 'available');
-    const stored = await prisma.booking.findUniqueOrThrow({ where: { id }, include: { slots: true } });
-    assert.equal(stored.status, 'cancelled');
-    assert.ok(stored.slots.every(({ status }) => status === 'cancelled'));
-    assert.equal(await prisma.walletTransaction.count({ where: { bookingId: id } }), 0);
-    const nonBlock = (await createBooking({ start: '18:00', end: '19:00', credits: 500, gateway: 'wallet' })).booking;
-    await release(nonBlock.id).expect(409);
+    const publicResponse = await http.get(api + '/venues/' + venue.id + '/availability').query({ date: closedDate }).expect(200);
+    assert.ok(publicResponse.body.data.courts.length >= 2);
+    assert.ok(publicResponse.body.data.courts.every(({ slots }) => slots.length === 0));
+    await auth(http.delete(base + '/exceptions/' + closed.body.data.id), manager)
+      .query({ expected_updated_at: closed.body.data.updated_at }).expect(204);
   });
 
   await t.test('voiding a claimed notification prevents retry resurrection', async () => {

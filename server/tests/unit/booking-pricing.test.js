@@ -113,16 +113,13 @@ test('pricing calculates 0 tax when taxRate is 0', () => {
   assert.equal(quote.price_breakdown.total, 500);
 });
 
-test('configured base rates must be positive and precise, while admin blocks cost zero', () => {
+test('configured base rates must be positive and precise', () => {
   const service = createBookingPricingService({ taxRate: 0 });
   const selection = { slotDate: '2026-06-18', slotStartTime: '09:00' };
   for (const amount of [0, -1, 0.001, 100000000, NaN, Infinity, null, 'bad']) {
     assert.throws(() => service.calculateUnitPrice({ ...selection, court: { ...courtOne, basePrice: { amount } } }),
       (error) => error.details.code === 'INVALID_PRICE_CONFIGURATION');
   }
-  const block = service.buildQuote({ kind: 'admin_block', courts: [{ ...courtOne, basePrice: null }],
-    slotDate: selection.slotDate, slotStartTimes: [selection.slotStartTime] });
-  assert.equal(block.price_breakdown.total, 0);
   assert.throws(() => service.calculateUnitPrice({ ...selection, court: { id: courtOne.id, price: 500 } }),
     (error) => error.details.code === 'INVALID_PRICE_CONFIGURATION');
 });

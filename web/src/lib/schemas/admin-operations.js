@@ -83,40 +83,32 @@ export const adminWalkInSchema = z.strictObject({
   payment_method: z.literal("cash"),
   notes: note.optional(),
 });
-export const adminBlockSchema = z.strictObject({ ...selectionFields, reason: note });
 export const cancelAdminBookingSchema = z.strictObject({ reason: note.refine((value) => !value.includes("\0"), "Enter a valid reason.") });
-export const adminBookingKind = z.enum(["walk_in", "admin_block"]);
-export const bookingStatuses = ["pending_payment", "confirmed", "completed", "cancelled", "expired", "walk_in", "admin_block"];
+export const bookingStatuses = ["pending_payment", "confirmed", "completed", "cancelled", "expired", "walk_in"];
 
 export function bookingFilterOptions(group, type) {
-  const types = ["online", "walk_in", "admin_block"].filter(value =>
-    (group === "all" || value !== "admin_block") && (group !== "live_holds" || value === "online"));
+  const types = group === "live_holds" ? ["online"] : ["online", "walk_in"];
   const statuses = bookingStatuses.filter(status => {
     if (group === "live_holds") return false;
     if (group === "booked_sessions" && !["confirmed", "completed", "walk_in"].includes(status)) return false;
-    if (status === "admin_block" && group !== "all") return false;
-    if (type === "admin_block") return ["cancelled", "admin_block"].includes(status);
     if (type === "walk_in") return ["cancelled", "completed", "walk_in"].includes(status);
-    if (type === "online") return !["walk_in", "admin_block"].includes(status);
+    if (type === "online") return status !== "walk_in";
     return true;
   });
   return { types, statuses };
 }
 
-export function bookingFilters(params, tab) {
-  const blocks = tab === "blocks";
+export function bookingFilters(params) {
   const query = {};
-  const choices = blocks ? ["active_blocks", "released_blocks", "past_blocks", "all"]
-    : ["customer", "booked_sessions", "live_holds", "all"];
-  const group = params.group || (blocks ? "active_blocks" : "customer");
+  const choices = ["booked_sessions", "live_holds", "all"];
+  const group = params.group || "all";
   const invalid = () => ({ query, filterError: "Check the booking filters or clear them to start again." });
   if (!choices.includes(group)) return invalid();
   if (group !== "all") query.group = group;
-  if (blocks && group === "all") query.booking_type = "admin_block";
   for (const [key, validator] of Object.entries({
     from: adminDate, to: adminDate, court_id: venueIdSchema,
     page: z.string().regex(/^[1-9]\d{0,5}$/), limit: z.string().regex(/^(?:[1-9]\d?|100)$/),
-    ...(!blocks && { status: z.enum(bookingStatuses), booking_type: z.enum(["online", "walk_in", "admin_block"]) }),
+    status: z.enum(bookingStatuses), booking_type: z.enum(["online", "walk_in"]),
   })) {
     if (params[key] === undefined || params[key] === "") continue;
     if (!validator.safeParse(params[key]).success) return invalid();
@@ -125,10 +117,8 @@ export function bookingFilters(params, tab) {
   if (query.from && query.to && query.to < query.from) {
     return { query, filterError: "Choose an end date on or after the start date." };
   }
-  if (!blocks) {
-    const { types, statuses } = bookingFilterOptions(group, query.booking_type);
-    if (query.booking_type && !types.includes(query.booking_type)) return invalid();
-    if (query.status && !statuses.includes(query.status)) return invalid();
-  }
+  const { types, statuses } = bookingFilterOptions(group, query.booking_type);
+  if (query.booking_type && !types.includes(query.booking_type)) return invalid();
+  if (query.status && !statuses.includes(query.status)) return invalid();
   return { query, filterError: "" };
 }

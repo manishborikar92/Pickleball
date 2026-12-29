@@ -26,7 +26,7 @@ export async function requireManagementPermission(db, principal, venueId, permis
 export async function requireCustomerGlobalPermission(tx, { principal, venueId, userId, permission, clock = () => new Date() }) {
   await requireManagementPermission(tx, principal, venueId, permission, clock());
   const bookings = await tx.booking.findMany({
-    where: { userId, bookingType: { not: 'admin_block' } },
+    where: { userId },
     distinct: ['venueId'], select: { venueId: true },
   });
   const credits = await tx.walletTransaction.findMany({

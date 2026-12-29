@@ -27,7 +27,7 @@ Model notifications as a **first-class, self-contained module** (`server/src/mod
 
 ### Scheduling (planner) — inside the confirm transaction
 
-A `createNotificationPlannerService` is injected into the bookings repository (an optional `notificationPlanner` param on `createDefaultBookingsService`, defaulting to `createDefaultNotificationPlanner()`) and called inside confirmation and walk-in transactions, immediately after the reward-issuance hook. It computes the session-start UTC (`getBookingStartUtc`) and session-end UTC (`getBookingEndUtc`, overnight-aware) from `booking.slotDate` + session times + `venue.timezone`, and inserts outbox rows in the same transaction. Duplicate confirm signals are absorbed by `UNIQUE (booking_id, type)`. Targets already in the past, expired bookings and administrative blocks produce no new rows.
+A `createNotificationPlannerService` is injected into the bookings repository (an optional `notificationPlanner` param on `createDefaultBookingsService`, defaulting to `createDefaultNotificationPlanner()`) and called inside confirmation and walk-in transactions, immediately after the reward-issuance hook. It computes the session-start UTC (`getBookingStartUtc`) and session-end UTC (`getBookingEndUtc`, overnight-aware) from `booking.slotDate` + session times + `venue.timezone`, and inserts outbox rows in the same transaction. Duplicate confirm signals are absorbed by `UNIQUE (booking_id, type)`. Targets already in the past and expired bookings produce no new rows.
 
 ### Delivery (dispatcher) — the outbox + a scheduler job
 

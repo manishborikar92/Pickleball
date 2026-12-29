@@ -13,7 +13,6 @@ export const topics = [
   { id: "bookings", title: "Booking list", page: "bookings", tab: "list", terms: "filter online payment hold sessions" },
   { id: "cancellation", title: "Cancel a booking", page: "bookings", tab: "list", permission: "issue_credits", terms: "settlement wallet refund reason" },
   { id: "walk-in", title: "Walk-in booking", page: "bookings", tab: "walk-in", terms: "cash player mobile promo code quote payment" },
-  { id: "blocks", title: "Court blocks", page: "bookings", tab: "blocks", terms: "release reserve interval unavailable event" },
   { id: "customers", title: "Customers", page: "users", tab: "customers", terms: "phone search booking history rewards copy id" },
   { id: "credits", title: "Wallet and manual credits", page: "users", tab: "customers", permission: "issue_credits", terms: "issue credit balance ledger debit booking id" },
   { id: "phone", title: "Change customer phone", page: "users", tab: "customers", permission: "manage_courts", terms: "mobile verification otp number" },

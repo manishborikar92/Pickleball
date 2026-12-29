@@ -132,14 +132,3 @@ test('a free booking cancels and replays with audit provenance and no zero ledge
   assert.equal(state().ledger.length, 0);
   assert.equal(state().audit.length, 1);
 });
-
-test('release of an ongoing block is atomic and duplicate release is rejected', async () => {
-  const { repo, state } = fixture({ status: 'admin_block', bookingType: 'admin_block', amount: 0 });
-  const release = { ...context, clock: () => new Date('2026-12-21T05:00:00Z') };
-  const result = await repo.releaseAdminBlock(release);
-  assert.equal(result.released_slot_count, 2);
-  assert.equal(state().booking.status, 'cancelled');
-  assert.deepEqual(state().booking.slots.map(({ status }) => status), ['cancelled', 'cancelled']);
-  assert.equal(state().ledger.length, 0);
-  await assert.rejects(repo.releaseAdminBlock(release), (error) => error.details.code === 'INVALID_BLOCK_STATE');
-});

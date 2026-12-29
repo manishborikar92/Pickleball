@@ -7,11 +7,6 @@ export const isCancellableBooking = (booking) => (
   || (booking.bookingType === 'walk_in' && booking.status === 'walk_in')
 );
 
-export const canReleaseBlock = (booking, timezone, now) => (
-  booking.bookingType === 'admin_block' && booking.status === 'admin_block'
-  && now < getBookingEndUtc(booking, timezone)
-);
-
 export function cancellationCredit(booking) {
   const invalid = () => new ConflictError('Booking settlement requires review before cancellation', {
     code: 'CANCELLATION_SETTLEMENT_CONFLICT',
@@ -57,6 +52,5 @@ export function bookingActions(booking, now, { calculateCredit = true } = {}) {
     session_start_at: start.toISOString(),
     session_end_at: end.toISOString(),
     cancellation_credit: credit,
-    can_release: canReleaseBlock(booking, timezone, now),
   };
 }

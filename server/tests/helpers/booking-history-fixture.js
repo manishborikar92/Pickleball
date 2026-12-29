@@ -25,7 +25,6 @@ export async function createBookingHistoryFixture(app) {
       // Two completed reservations share the same calendar date and start time.
       bookings.push(await createBooking(customer.user.id, status, index === 5 ? 4 : index, status === 'walk_in' ? 'walk_in' : 'online'));
     }
-    const block = await createBooking(customer.user.id, 'admin_block', 45, 'admin_block');
     const otherBooking = await createBooking(other.user.id, 'completed', 46);
     const config = { prizes: [{ id: 'p1', label: 'Test prize', type: 'no_prize', probability: 1 }] };
     const mechanism = await prisma.rewardMechanism.create({ data: { venueId: venue.id, name: 'History reward', type: 'scratch_card', config } });
@@ -37,7 +36,7 @@ export async function createBookingHistoryFixture(app) {
     } });
     await prisma.review.create({ data: { userId: customer.user.id, bookingId: bookings[23].id, venueId: venue.id, rating: 5 } });
     const sorted = bookings.toSorted((a, b) => b.slotDate - a.slotDate || a.id.localeCompare(b.id));
-    return { ...scope, customer, other, empty, sorted, block, otherBooking, rewardBooking, reviewedBooking: bookings[23] };
+    return { ...scope, customer, other, empty, sorted, otherBooking, rewardBooking, reviewedBooking: bookings[23] };
   } catch (error) {
     await scope.cleanUp();
     throw error;

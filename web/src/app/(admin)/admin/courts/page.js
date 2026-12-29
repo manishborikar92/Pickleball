@@ -10,7 +10,7 @@ async function CourtsContent({ session, searchParams }) {
   const courts = await getAdminCourts(venue.id);
   const status = (await searchParams).status;
   return <CourtsManager venueId={venue.id} courts={courts} activeOnly={status === "active"}
-    canSchedule={venuePermission(session, venue.id, "edit_schedule")} canBlock={venuePermission(session, venue.id, "manage_bookings")} />;
+    canSchedule={venuePermission(session, venue.id, "edit_schedule")} />;
 }
 
 export default async function CourtsPage({ searchParams }) {

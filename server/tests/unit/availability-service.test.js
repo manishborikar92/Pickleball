@@ -92,9 +92,7 @@ test('an available slot with a missing or invalid rate fails the venue response 
       await assert.rejects(service.getAvailability({ ...input, kind }), (error) =>
         error.details.code === 'INVALID_PRICE_CONFIGURATION' && error.details.court_id === courts[1].id);
     }
-    for (const kind of ['admin_block', 'overview']) {
-      assert.equal((await service.getAvailability({ ...input, kind })).courts.length, 2);
-    }
+    assert.equal((await service.getAvailability({ ...input, kind: 'overview' })).courts.length, 2);
   }
   const closed = createService({ courts: [courts[0], { ...courts[1], basePrice: null }], schedules: [schedules[0]] });
   assert.equal((await closed.getAvailability({ venueId: venue.id, date: '2026-06-18' })).courts[1].slots.length, 0);

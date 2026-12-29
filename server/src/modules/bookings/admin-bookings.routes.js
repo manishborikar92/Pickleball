@@ -7,8 +7,8 @@ import { Permissions } from '../../shared/auth-constants.js';
 import { venueAdminParams } from '../venues/admin-calendar.validators.js';
 import { classifyCouponInput } from '../venues/coupons.js';
 import {
-  adminAvailabilityQuery, adminBookingListQuery, adminBookingParams, adminRequestKey, createAdminBlockSchema,
-  cancelAdminBookingSchema, createWalkInSchema, releaseAdminBlockSchema, walkInPreviewSchema,
+  adminAvailabilityQuery, adminBookingListQuery, adminBookingParams, adminRequestKey,
+  cancelAdminBookingSchema, createWalkInSchema, walkInPreviewSchema,
 } from './admin-bookings.validators.js';
 
 export const createAdminBookingsRouter = ({
@@ -27,10 +27,10 @@ export const createAdminBookingsRouter = ({
     if (key.error) throw new BadRequestError('Supply a UUID Idempotency-Key header', { code: 'INVALID_IDEMPOTENCY_KEY' });
     return key.value;
   };
-  const create = (kind) => asyncHandler(async (req, res) => {
-    const result = await bookingsService.createAdminBooking({
+  const createWalkIn = asyncHandler(async (req, res) => {
+    const result = await bookingsService.createWalkIn({
       ...req.validated.params, input: req.validated.body, actorId: req.auth.subject, principal: req.auth,
-      requestId: req.id, requestKey: requestKey(req), kind,
+      requestId: req.id, requestKey: requestKey(req),
     });
     res.status(result.replay ? 200 : 201).json(ApiResponse.success(result.booking));
   });
@@ -44,10 +44,9 @@ export const createAdminBookingsRouter = ({
     });
     res.json(ApiResponse.paginated(rows, pagination));
   }));
-  router.get('/bookings/availability', ...base, validate(adminAvailabilityQuery, 'query'),
-    (req, res, next) => (req.validated.query.kind === 'walk_in' ? canWalkIn : canManage)(req, res, next),
+  router.get('/bookings/availability', ...base, canWalkIn, validate(adminAvailabilityQuery, 'query'),
     asyncHandler(async (req, res) => {
-      const availability = await bookingsService.getAdminAvailability({ ...req.validated.params, ...req.validated.query });
+      const availability = await bookingsService.getWalkInAvailability({ ...req.validated.params, date: req.validated.query.date });
       res.json(ApiResponse.success(availability));
     }),
   );
@@ -56,19 +55,12 @@ export const createAdminBookingsRouter = ({
       res.json(ApiResponse.success(await bookingsService.previewWalkIn({ ...req.validated.params, input: req.validated.body })));
     }),
   );
-  router.post('/bookings/walk-in', ...base, canWalkIn, validate(createWalkInSchema, 'body', classifyCouponInput), create('walk_in'));
-  router.post('/bookings/block', ...base, canManage, validate(createAdminBlockSchema), create('admin_block'));
+  router.post('/bookings/walk-in', ...base, canWalkIn, validate(createWalkInSchema, 'body', classifyCouponInput), createWalkIn);
   router.post('/bookings/:id/cancel', authMiddleware, validate(adminBookingParams, 'params'), canManage, canCredit,
     validate(cancelAdminBookingSchema), asyncHandler(async (req, res) => {
       res.json(ApiResponse.success(await bookingsService.cancelAdminBooking({
         ...req.validated.params, principal: req.auth, requestId: req.id,
         requestKey: requestKey(req), reason: req.validated.body.reason,
-      })));
-    }));
-  router.post('/bookings/:id/release', authMiddleware, validate(adminBookingParams, 'params'), canManage,
-    validate(releaseAdminBlockSchema), asyncHandler(async (req, res) => {
-      res.json(ApiResponse.success(await bookingsService.releaseAdminBlock({
-        ...req.validated.params, principal: req.auth, requestId: req.id,
       })));
     }));
   return router;

@@ -14,8 +14,7 @@ import { serializeModerationInstance } from '../rewards/rewards.service.js';
 import { serializeBookingSummary, serializeWalletTransaction } from './users.repository.js';
 import { issueAdministrativeWalletCredit } from './wallet-credit.js';
 
-const bookingScope = (venueId) => ({ venueId, bookingType: { not: 'admin_block' } });
-const customerScope = (venueId) => ({ deletedAt: null, phone: { not: null }, bookings: { some: bookingScope(venueId) } });
+const customerScope = (venueId) => ({ deletedAt: null, phone: { not: null }, bookings: { some: { venueId } } });
 const profile = (user) => ({ id: user.id, name: user.name, phone: user.phone, phone_verified: user.isPhoneVerified });
 const duplicatePhone = () => new ConflictError('Phone number already belongs to an account', { code: 'PHONE_ALREADY_EXISTS' });
 const invalidChallenge = () => new BadRequestError('Verification code is invalid or expired', { code: 'INVALID_PHONE_VERIFICATION' });
@@ -46,7 +45,7 @@ export function createAdminUsersService({ config, prisma, otpProvider = createOt
     async bookings(context) {
       await authority(db(), context, Permissions.MANAGE_BOOKINGS);
       await customer(db(), context);
-      const where = { ...bookingScope(context.venueId), userId: context.id, ...(context.query.status ? { status: context.query.status } : {}) };
+      const where = { venueId: context.venueId, userId: context.id, ...(context.query.status ? { status: context.query.status } : {}) };
       const { skip, limit, pagination } = buildPagination(context.query, await db().booking.count({ where }));
       const rows = await db().booking.findMany({ where, include: bookingInclude, orderBy: [{ slotDate: 'desc' }, { sessionStartTime: 'desc' }, { id: 'desc' }], skip, take: limit });
       return { rows: rows.map(serializeBookingSummary), pagination };
@@ -84,7 +83,7 @@ export function createAdminUsersService({ config, prisma, otpProvider = createOt
           if (replay.userId !== id || !replay.amount.equals(amount) || replay.reason !== input.reason || replay.bookingId !== (input.booking_id ?? null)) throw new ConflictError('Submission key was used for another credit', { code: 'IDEMPOTENCY_KEY_REUSED' });
           return { replay: true, entry: walletEntry(replay) };
         }
-        if (input.booking_id && !await tx.booking.findFirst({ where: { ...bookingScope(venueId), id: input.booking_id, userId: id }, select: { id: true } })) throw new NotFoundError('Booking not found');
+        if (input.booking_id && !await tx.booking.findFirst({ where: { venueId, id: input.booking_id, userId: id }, select: { id: true } })) throw new NotFoundError('Booking not found');
         const entry = await issueAdministrativeWalletCredit(tx, {
           user, amount, bookingId: input.booking_id, reason: input.reason, venueId, actorId: principal.subject, requestKey,
         });

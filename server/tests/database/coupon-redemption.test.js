@@ -95,7 +95,6 @@ test('checkout and walk-ins redeem coupons atomically and return typed eligibili
   assert.equal(cashUsage.userId, (await prisma.user.findUniqueOrThrow({ where: { phone } })).id);
   assert.equal(await prisma.payment.count({ where: { bookingId: booking.id, amount: 350, gateway: 'cash' } }), 1);
   await preview(cashCoupon.code, undefined, '13:00').expect(400).expect(error('COUPON_LIMIT_REACHED'));
-  await keyed(http.post(`${base}/block`), staff).send({ ...walkInSelection, reason: 'Block' }).expect(400);
 
   const walletCoupon = await makeCoupon({ discountType: 'flat', discountValue: 100 });
   await prisma.user.update({ where: { id: customer.user.id }, data: { walletCredits: 400 } });

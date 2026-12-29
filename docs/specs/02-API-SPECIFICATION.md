@@ -444,13 +444,13 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `GET /users/me/overview`
 
-*Protected, onboarding required.* The authenticated customer receives `upcoming_count`, `completed_count`, `pending_reward_count` (unexpired), `wallet_balance`, up to four booking summaries each in `upcoming_bookings` and `recent_bookings` (newest created first), and up to two unexpired online payment holds in `active_holds` (`id`, `expires_at`, `venue`, soonest expiry first). Administrative blocks are excluded.
+*Protected, onboarding required.* The authenticated customer receives `upcoming_count`, `completed_count`, `pending_reward_count` (unexpired), `wallet_balance`, up to four booking summaries each in `upcoming_bookings` and `recent_bookings` (newest created first), and up to two unexpired online payment holds in `active_holds` (`id`, `expires_at`, `venue`, soonest expiry first).
 
 ---
 
 ### `GET /users/me/bookings`
 
-*Protected; onboarding required.* Returns a page of non-administrative-block bookings for the authenticated user, ordered by reservation date and session start time descending, then booking ID ascending.
+*Protected; onboarding required.* Returns a page of bookings for the authenticated user, ordered by reservation date and session start time descending, then booking ID ascending.
 
 **Query params:** Optional `status` (`pending_payment`, `confirmed`, `completed`, `expired`, `cancelled`, `walk_in`), `page` (positive safe integer, default 1), and `limit` (1–100, default 20). When supplied, `status` filters both the returned bookings and the total.
 
@@ -634,7 +634,7 @@ Optional `group` intersects with `status` before pagination. `upcoming` returns 
 
 **`unit_price`** is the per-slot price for that specific court at that time (base + modifiers), pre-calculated. Only present when `status = 'available'`. The frontend uses these to show live price totals as selections are made, while `/bookings/price-preview` provides the authoritative server-side total before holding.
 
-**`status` values:** `available`, `booked` (confirmed/walk-in), `pending` (locked by another user's 10-minute hold), `blocked` (admin block), `past` (slots whose start time has already passed for the same day).
+**`status` values:** `available`, `booked` (confirmed/walk-in), `pending` (locked by another user's 10-minute hold), `blocked` (timed Date Exception), `past` (slots whose start time has already passed for the same day).
 
 **Notes:**
 - Only dates within the advance booking window are returned with slot data.
@@ -1097,7 +1097,7 @@ PATCH requires `expected_updated_at` (the previous `updated_at` UTC ISO timestam
 }
 ```
 
-Maintenance and offline courts cannot accept new holds, walk-ins or administrative blocks. A transition to either status returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Existing administrative blocks, completed or cancelled bookings and expired holds do not prevent closure. Reactivation requires a valid base rate and restores eligibility under the existing calendar. A missing or invalid rate returns `409 INVALID_PRICE_CONFIGURATION`. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
+Maintenance and offline courts cannot accept new holds or walk-ins. A transition to either status returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Completed or cancelled bookings and expired holds do not prevent closure. Reactivation requires a valid base rate and restores eligibility under the existing calendar. A missing or invalid rate returns `409 INVALID_PRICE_CONFIGURATION`. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
 
 ### Pricing Management
 
@@ -1133,15 +1133,13 @@ For deletion, pass the observed revision as `?expected_updated_at=2026-12-27T09:
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
 | `GET` | `/admin/venues/:venueId/bookings` | `manage_bookings` | List bookings with `from`, `to`, `status`, `court_id`, `booking_type`, `group`, `page`, and `limit` |
-| `GET` | `/admin/venues/:venueId/bookings/availability` | `walk_in_entry` or `manage_bookings` | List slots for `date` and `kind=walk_in\|admin_block` |
+| `GET` | `/admin/venues/:venueId/bookings/availability` | `walk_in_entry` | List slots for `date` and `kind=walk_in` |
 | `POST` | `/admin/venues/:venueId/bookings/walk-in/price-preview` | `walk_in_entry` | Quote selected slots using venue pricing, optional `coupon_code` and `player_phone`, and tax |
 | `POST` | `/admin/venues/:venueId/bookings/walk-in` | `walk_in_entry` | Record a walk-in, its cash payment, and optional `coupon_code` redemption |
-| `POST` | `/admin/venues/:venueId/bookings/block` | `manage_bookings` | Block slots with zero price |
 | `POST` | `/admin/venues/:venueId/bookings/:id/cancel` | `manage_bookings` and `issue_credits` | Cancel an upcoming customer booking and issue the settlement as wallet credit |
-| `POST` | `/admin/venues/:venueId/bookings/:id/release` | `manage_bookings` | Release an active administrative court block |
 | `GET` | `/admin/venues/:venueId/overview` | `manage_bookings` | Venue-local overview analytics and today's activity |
 
-The administrative booking list accepts `booking_type` (`online`, `walk_in`, `admin_block`). Omit `group` for all records. `customer` excludes blocks, `booked_sessions` covers confirmed, walk-in and completed customer sessions, and `live_holds` selects unexpired pending payments across dates. `active_blocks` selects unreleased blocks ending after the venue-local current time, `past_blocks` selects ended unreleased blocks and `released_blocks` selects cancelled blocks. Block groups exclude additional type and status filters. `live_holds` accepts only the optional `online` type and excludes status filters. `booked_sessions` accepts `confirmed`, `walk_in` and `completed` statuses. A status must match the selected type. Court blocks accept `admin_block` or `cancelled`, walk-ins accept `walk_in`, `completed` or `cancelled`, and online bookings accept `pending_payment`, `confirmed`, `completed`, `expired` or `cancelled`. Filtered counts and rows share a snapshot. The last available page is returned when the requested page exceeds the result set.
+The administrative booking list accepts `booking_type` (`online`, `walk_in`). Omit `group` for all bookings. `booked_sessions` covers confirmed, walk-in and completed sessions. `live_holds` selects unexpired pending payments across dates, accepts only the optional `online` type and excludes status filters. `booked_sessions` accepts `confirmed`, `walk_in` and `completed` statuses. A status must match the selected type. Walk-ins accept `walk_in`, `completed` or `cancelled`. Online bookings accept `pending_payment`, `confirmed`, `completed`, `expired` or `cancelled`. Filtered counts and rows share a snapshot. The last available page is returned when the requested page exceeds the result set.
 
 **Walk-in body:**
 ```json
@@ -1157,9 +1155,9 @@ The administrative booking list accepts `booking_type` (`online`, `walk_in`, `ad
 }
 ```
 
-Recording a walk-in commits a `booking:walk_in_created` audit event for the customer alongside the booking and payment. An idempotent replay does not create a second event. Walk-ins use the venue's current day, with a slot in progress eligible if time remains and its interval is free. A block uses the same `court_ids`, `slot_date`, and `slot_start_times` selection with a required `reason` of up to 500 characters. Both operations accept up to eight courts and twelve identical consecutive time intervals. Blocks can use unstarted slots outside the customer window.
+Recording a walk-in commits a `booking:walk_in_created` audit event for the customer alongside the booking and payment. An idempotent replay does not create a second event. Walk-ins use the venue's current day, with a slot in progress eligible if time remains and its interval is free. The selection accepts up to eight courts and twelve identical consecutive time intervals.
 
-For either creation endpoint send a v4 UUID in `Idempotency-Key`. A new write returns `201` and the booking summary. A replay of the equivalent request by the same actor at that venue returns the existing booking with `200`. A changed payload for the same key returns `409 IDEMPOTENCY_KEY_REUSED`. An occupied interval returns `409 SLOT_NOT_AVAILABLE` or `SLOTS_UNAVAILABLE`. Cash received must match the quote in minor units. A mismatch returns `409 CASH_QUOTE_CHANGED` with `expected_amount` and `currency`.
+To record a walk-in, send a v4 UUID in `Idempotency-Key`. A new write returns `201` and the booking summary. A replay of the equivalent request by the same actor at that venue returns the existing booking with `200`. A changed payload for the same key returns `409 IDEMPOTENCY_KEY_REUSED`. An occupied interval returns `409 SLOT_NOT_AVAILABLE` or `SLOTS_UNAVAILABLE`. Cash received must match the quote in minor units. A mismatch returns `409 CASH_QUOTE_CHANGED` with `expected_amount` and `currency`.
 
 **Cancel body:**
 ```json
@@ -1170,15 +1168,15 @@ For either creation endpoint send a v4 UUID in `Idempotency-Key`. A new write re
 
 Cancellation requires a v4 UUID `Idempotency-Key`, a trimmed nonempty reason of up to 500 characters, and authority to issue credits across the customer's associated venues. The server determines the credit from the recorded settlement, including redeemed wallet funds and deducting processed refunds. Confirmed online and walk-in bookings are eligible strictly before local session start. The parent, slots, positive wallet credit, audit and scheduled notification voiding commit together. Successful cancellation and equivalent replay return `200` with `booking_id`, `status`, `released_slot_count`, `credit_issued`, nullable `wallet_transaction_id`, `currency` and `replay`. A free booking has zero credit and no wallet transaction. Conflicts return `409 INVALID_BOOKING_STATE`, `BOOKING_ALREADY_STARTED`, `CANCELLATION_SETTLEMENT_CONFLICT`, `WALLET_LIMIT_EXCEEDED` or `IDEMPOTENCY_KEY_REUSED`. Automatic customer cancellation notices remain deferred.
 
-Release accepts an empty body and returns `200` with `booking_id`, `booking_type: "admin_block"`, `status: "cancelled"` and `released_slot_count`. The block must still have status `admin_block` and its session must not have ended. Past intervals remain subject to the public availability rules. Duplicate releases and ineligible blocks return `409 INVALID_BLOCK_STATE`; inconsistent slot states return `409 INVALID_BOOKING_STATE`. Both mutations follow the shared venue/calendar lock and standard `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` conventions.
+Walk-in creation and cancellation take the shared venue calendar lock and follow the standard `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` conventions.
 
-The administrative booking list includes venue currency, UTC `session_start_at` and `session_end_at`, nullable `cancellation_credit` (present as a number only when the booking, settlement and credit authority are eligible), and `can_release`.
+The administrative booking list includes venue currency, UTC `session_start_at` and `session_end_at`, and nullable `cancellation_credit` (present as a number only when the booking, settlement and credit authority are eligible).
 
-**Overview response:** `200` with `venue` (id, name, timezone, currency), venue-local `date`, `as_of` UTC timestamp, `stats` (`revenue_today`, nullable `utilization` percent, `pending_holds`, `active_courts`, `booking_count`, `capacity_court_minutes`, `reserved_court_minutes`), `courts`, `court_grid` and `bookings` using administrative booking summaries. The grid includes `available`, `past`, `pending`, `blocked` and `booked`. Revenue is the venue-local capture cohort plus cash minus associated processed refunds. Pending holds include all unexpired venue holds. Utilization and booking count include confirmed, walk-in and completed customer reservations. A missing or inactive venue returns `404`; ambiguous calendar configuration returns `409 INVALID_CALENDAR_CONFIGURATION`. See [Business Logic §10.3](../product/02-BUSINESS-LOGIC.md#103-basic-admin-reporting-launch).
+**Overview response:** `200` with `venue` (id, name, timezone, currency), venue-local `date`, `as_of` UTC timestamp, `stats` (`revenue_today`, nullable `utilization` percent, `pending_holds`, `active_courts`, `booking_count`, `capacity_court_minutes`, `reserved_court_minutes`), `courts`, `court_grid` and `bookings` using administrative booking summaries. The grid includes `available`, `past`, `pending`, `blocked` and `booked`. Revenue is the venue-local capture cohort plus cash minus associated processed refunds. Pending holds include all unexpired venue holds. Utilization and booking count include confirmed, walk-in and completed customer reservations. Full closures and timed Date Exceptions reduce operating capacity. A missing or inactive venue returns `404`; ambiguous calendar configuration returns `409 INVALID_CALENDAR_CONFIGURATION`. See [Business Logic §10.3](../product/02-BUSINESS-LOGIC.md#103-basic-admin-reporting-launch).
 
 ### User Management
 
-Implemented under `/admin/venues/:venueId`. The `:id` is the global user UUID. An unrestricted admin-password session and the listed database permission are required. Customer lookup matches a normalized phone exactly and requires non-block booking history at the venue. Booking/reward reads are scoped to that venue; global wallet and phone operations require authority across all associated venues.
+Implemented under `/admin/venues/:venueId`. The `:id` is the global user UUID. An unrestricted admin-password session and the listed database permission are required. Customer lookup matches a normalized phone exactly and requires booking history at the venue. Booking/reward reads are scoped to that venue; global wallet and phone operations require authority across all associated venues.
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|

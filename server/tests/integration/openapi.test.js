@@ -152,7 +152,6 @@ test('OpenAPI JSON covers every built-in HTTP route', async () => {
     'GET /api/v1/admin/venues/{venueId}/courts',
     'GET /api/v1/admin/venues/{venueId}/overview',
     'POST /api/v1/admin/venues/{venueId}/bookings/{id}/cancel',
-    'POST /api/v1/admin/venues/{venueId}/bookings/{id}/release',
     'PATCH /api/v1/admin/venues/{venueId}/courts/{courtId}',
     'POST /api/v1/bookings/price-preview',
     'POST /api/v1/bookings/hold',

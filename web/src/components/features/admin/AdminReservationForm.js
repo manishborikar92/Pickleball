@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, Card, FormAlert } from "@/components/shared";
-import { createAdminReservation, getAdminSlots, previewWalkIn } from "@/lib/actions/adminOperations";
+import { createWalkIn, getWalkInSlots, previewWalkIn } from "@/lib/actions/adminOperations";
 import { getOperationalRange, getOperationalSlots } from "@/lib/adminSlotSelection";
 import { OperationsField } from "./OperationsFields";
 import { isCouponError } from "@/lib/couponFeedback";
@@ -13,17 +13,12 @@ const slotLabel = (slot) => {
 };
 const refreshSlotErrors = new Set(["SLOT_NOT_AVAILABLE", "SLOTS_UNAVAILABLE", "INCOMPATIBLE_SLOT_GRIDS", "SLOT_IN_PAST", "INVALID_COURT"]);
 
-export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess, onClose, pending, run, availabilityRevision }) {
-  const walkIn = kind === "walk_in";
+export function AdminReservationForm({ venueId, timezone, today, onSuccess, onClose, pending, run }) {
   const headingId = useId();
-  const heading = useRef(null);
-  useEffect(() => { if (!walkIn) heading.current?.focus(); }, [walkIn]);
   const request = useRef(null);
   const slotRequest = useRef(0);
   const busy = useRef(false);
-  const [date, setDate] = useState(today);
-  const [loaded, setLoaded] = useState(null);
-  const availability = loaded?.revision === availabilityRevision ? loaded.data : null;
+  const [availability, setAvailability] = useState(null);
   const [selected, setSelected] = useState([]);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -35,7 +30,7 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   const range = getOperationalRange(slots, start);
   const rangeEnd = range.findIndex((slot) => slot.end_time === end);
   const selection = rangeEnd < 0 ? null : {
-    court_ids: selected, slot_date: date, slot_start_times: range.slice(0, rangeEnd + 1).map((slot) => slot.start_time),
+    court_ids: selected, slot_date: today, slot_start_times: range.slice(0, rangeEnd + 1).map((slot) => slot.start_time),
   };
   const fieldError = (name) => error?.fieldErrors?.[name]?.[0];
   const currency = (amount) => new Intl.NumberFormat("en-IN", { style: "currency", currency: quote?.currency || "INR" }).format(amount);
@@ -56,17 +51,17 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   };
 
   const applyAvailability = useCallback((data) => {
-    setLoaded({ data, revision: availabilityRevision });
+    setAvailability(data);
     setSelected(previous => previous.filter(id => data.courts.some(court => court.court_id === id)));
-  }, [availabilityRevision]);
+  }, []);
 
   const loadSlots = async () => {
-    setLoaded(null);
+    setAvailability(null);
     setStart("");
     setEnd("");
     setQuote(null);
     const revision = ++slotRequest.current;
-    const result = await getAdminSlots(venueId, kind, date);
+    const result = await getWalkInSlots(venueId, today);
     if (revision !== slotRequest.current) return false;
     if (!result.ok) {
       setError(result.error);
@@ -77,12 +72,11 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
   };
 
   useEffect(() => {
-    if (!date || date < today) return;
     const revision = ++slotRequest.current;
     let active = true;
     const timer = setTimeout(async () => {
       if (revision !== slotRequest.current) return;
-      const result = await getAdminSlots(venueId, kind, date).catch(() => ({ ok: false, error: { message: "Could not load slots. Retry." } }));
+      const result = await getWalkInSlots(venueId, today).catch(() => ({ ok: false, error: { message: "Could not load slots. Retry." } }));
       if (!active || revision !== slotRequest.current) return;
       if (result.ok) {
         applyAvailability(result.data);
@@ -91,12 +85,12 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
         setQuote(null);
         setError(null);
       } else {
-        setLoaded(null);
+        setAvailability(null);
         setError(result.error);
       }
     }, 100);
     return () => { active = false; clearTimeout(timer); };
-  }, [venueId, kind, date, today, applyAvailability]);
+  }, [venueId, today, applyAvailability]);
 
   const handleReservationError = async (failure) => {
     if (isCouponError(failure.code)) setQuote(null);
@@ -116,33 +110,33 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
     if (!selection) return;
     const form = new FormData(event.currentTarget);
     const coupon = form.get("coupon_code")?.trim();
-    const walkInSelection = walkIn ? {
+    const walkInSelection = {
       ...selection, player_phone: form.get("player_phone"), ...(coupon ? { coupon_code: coupon } : {}),
-    } : null;
+    };
     const amountPaid = Number(form.get("amount_paid"));
-    if (walkIn && quote && amountPaid !== Number(quote.price_breakdown.total)) {
+    if (quote && amountPaid !== Number(quote.price_breakdown.total)) {
       const message = "Cash received must match the amount due.";
       setError({ fieldErrors: { amount_paid: [message] } });
       return;
     }
     execute(async () => {
-      if (walkIn && !quote) {
+      if (!quote) {
         const result = await previewWalkIn(venueId, walkInSelection);
         if (result.ok) setQuote(result.data);
         else await handleReservationError(result.error);
         return;
       }
       const notes = form.get("notes")?.trim();
-      const data = walkIn ? {
+      const data = {
         ...walkInSelection, player_name: form.get("player_name"),
         payment_method: "cash", amount_paid: amountPaid,
         ...(notes ? { notes } : {}),
-      } : { ...selection, reason: form.get("reason") };
+      };
       const payload = JSON.stringify(data);
       if (request.current?.payload !== payload) request.current = { payload, key: crypto.randomUUID() };
-      const result = await createAdminReservation(venueId, kind, request.current.key, data);
+      const result = await createWalkIn(venueId, request.current.key, data);
       if (result.ok) {
-        onSuccess(walkIn ? "Walk-in and cash payment recorded." : "Court slots blocked.", result.data);
+        onSuccess("Walk-in and cash payment recorded.");
       } else if (result.error.code === "CASH_QUOTE_CHANGED") {
         const refreshed = await previewWalkIn(venueId, walkInSelection);
         if (refreshed.ok) {
@@ -160,23 +154,17 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
 
   return (
     <Card className="grid gap-4 p-5 sm:p-6">
-      <h2 id={headingId} ref={heading} tabIndex={-1} className="text-lg font-bold">{walkIn ? "Record walk-in" : "Block court slots"}</h2>
+      <h2 id={headingId} className="text-lg font-bold">Record walk-in</h2>
       <FormAlert message={error?.message} />
       <form onSubmit={submit} aria-labelledby={headingId} onChange={event => { event.currentTarget.dataset.adminDirty = "true"; }}>
         <fieldset disabled={pending} className="grid gap-4">
           <div className="flex flex-wrap items-end gap-3">
-            <OperationsField label={`Date · ${timezone}`} type="date" value={date} min={today} max={walkIn ? today : undefined} readOnly={walkIn} required
-              onChange={(event) => {
-                slotRequest.current++;
-                setDate(event.target.value); setError(null); setLoaded(null); setStart(""); setEnd(""); setQuote(null);
-              }}
-            />
-            <Button type="button" variant="secondary" disabled={!date || date < today} onClick={() => execute(loadSlots)}>
+            <OperationsField label={`Date · ${timezone}`} type="date" value={today} min={today} max={today} readOnly required />
+            <Button type="button" variant="secondary" onClick={() => execute(loadSlots)}>
               Refresh slots
             </Button>
           </div>
-          {!availability && !error && date && date >= today && <p role="status">Loading slots…</p>}
-          {date && date < today && <p role="alert" className="text-danger">Choose today or a later date.</p>}
+          {!availability && !error && <p role="status">Loading slots…</p>}
           {availability && !courts.length && <p className="text-sm text-muted" role="status">No active courts are available.</p>}
           {courts.length > 0 && (
             <fieldset>
@@ -210,27 +198,23 @@ export function AdminReservationForm({ venueId, timezone, today, kind, onSuccess
               </OperationsField>
             </div>
           )}
-          {selection && <p className="text-sm font-medium">{date} · {start}–{end} · {courts.filter(court => selected.includes(court.court_id)).map(court => court.court_name).join(", ")}</p>}
-          {walkIn ? (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <OperationsField label="Player name" name="player_name" autoComplete="off" required maxLength={100} error={fieldError("player_name")} />
-                <OperationsField label="Player mobile number" name="player_phone" type="tel" autoComplete="off" required maxLength={20} error={fieldError("player_phone")} onChange={() => { setQuote(null); setError(null); }} />
-              </div>
-              <OperationsField label="Promo code" name="coupon_code" autoComplete="off" maxLength={50} error={fieldError("coupon_code")} onChange={() => { setQuote(null); setError(null); }} />
-              <OperationsField as="textarea" label="Booking notes" name="notes" maxLength={500} rows={2} error={fieldError("notes")} />
-              {quote && (
-                <div className="grid gap-2">
-                  <p role="status" className="font-semibold">Cash due {currency(quote.price_breakdown.total)}</p>
-                  {quote.price_breakdown.coupon_discount > 0 && <p className="text-sm text-muted">Promo discount {currency(quote.price_breakdown.coupon_discount)}</p>}
-                  <OperationsField label="Cash received" name="amount_paid" type="number" min="0" max="99999999.99" step="0.01" required error={fieldError("amount_paid")} />
-                </div>
-              )}
-            </>
-          ) : <OperationsField as="textarea" label="Reason" name="reason" maxLength={500} rows={2} required error={fieldError("reason")} />}
+          {selection && <p className="text-sm font-medium">{today} · {start}–{end} · {courts.filter(court => selected.includes(court.court_id)).map(court => court.court_name).join(", ")}</p>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <OperationsField label="Player name" name="player_name" autoComplete="off" required maxLength={100} error={fieldError("player_name")} />
+            <OperationsField label="Player mobile number" name="player_phone" type="tel" autoComplete="off" required maxLength={20} error={fieldError("player_phone")} onChange={() => { setQuote(null); setError(null); }} />
+          </div>
+          <OperationsField label="Promo code" name="coupon_code" autoComplete="off" maxLength={50} error={fieldError("coupon_code")} onChange={() => { setQuote(null); setError(null); }} />
+          <OperationsField as="textarea" label="Booking notes" name="notes" maxLength={500} rows={2} error={fieldError("notes")} />
+          {quote && (
+            <div className="grid gap-2">
+              <p role="status" className="font-semibold">Cash due {currency(quote.price_breakdown.total)}</p>
+              {quote.price_breakdown.coupon_discount > 0 && <p className="text-sm text-muted">Promo discount {currency(quote.price_breakdown.coupon_discount)}</p>}
+              <OperationsField label="Cash received" name="amount_paid" type="number" min="0" max="99999999.99" step="0.01" required error={fieldError("amount_paid")} />
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!selection || pending}>
-              {pending ? "Working…" : walkIn && !quote ? "Review cash total" : walkIn ? "Record walk-in and cash" : "Confirm block"}
+              {pending ? "Working…" : quote ? "Record walk-in and cash" : "Review cash total"}
             </Button>
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           </div>

@@ -68,13 +68,14 @@ test("court patches validate nullable surfaces, revisions and partial updates", 
   assert.equal(normalizeCourt({ id: "court", surface_type: null }).updatedAt, undefined);
 });
 
-test("booking tabs select their own groups and reject contradictory filters", () => {
-  assert.deepEqual(bookingFilters({}, "blocks").query, { group: "active_blocks" });
-  assert.deepEqual(bookingFilters({ group: "all" }, "blocks").query, { booking_type: "admin_block" });
-  assert.deepEqual(bookingFilters({}, "list").query, { group: "customer" });
-  assert.ok(bookingFilters({ group: "live_holds", status: "confirmed" }, "list").filterError);
-  assert.ok(bookingFilters({ page: ["1", "2"] }, "list").filterError);
-  assert.ok(bookingFilters({ group: "all", booking_type: "walk_in", status: "confirmed" }, "list").filterError);
+test("booking filters cover live holds, booked sessions and retired values", () => {
+  assert.deepEqual(bookingFilters({}).query, {});
+  assert.deepEqual(bookingFilters({ group: "booked_sessions" }).query, { group: "booked_sessions" });
+  assert.ok(bookingFilters({ group: "active_blocks" }).filterError);
+  assert.ok(bookingFilters({ booking_type: "admin_block" }).filterError);
+  assert.ok(bookingFilters({ group: "live_holds", status: "confirmed" }).filterError);
+  assert.ok(bookingFilters({ page: ["1", "2"] }).filterError);
+  assert.ok(bookingFilters({ group: "all", booking_type: "walk_in", status: "confirmed" }).filterError);
   assert.deepEqual(bookingFilterOptions("live_holds", "").types, ["online"]);
-  assert.deepEqual(bookingFilterOptions("all", "admin_block").statuses, ["cancelled", "admin_block"]);
+  assert.deepEqual(bookingFilterOptions("all", "walk_in").statuses, ["completed", "cancelled", "walk_in"]);
 });

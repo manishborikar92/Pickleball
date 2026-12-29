@@ -23,7 +23,7 @@ The platform is divided into two primary execution boundaries designed for secur
 - **Administrative navigation**. The venue assignment determines visible tabs. The page loads the selected panel and uses the shared venue DAL for administrative reads and actions. ADR-017 covers configuration revisions, transaction-level audit events and booking groups.
 - **Administrator documentation**. The protected guide at `/admin/documentation` filters topics and screenshots by venue permissions before rendering. Search runs locally on the permitted index. The Next.js image handler verifies the session and topic access again. See [ADR-018](../adrs/ADR-018-admin-documentation.md).
 - **Administrative identity management**: Venue-qualified account and customer APIs use current admin-password sessions, database permissions, scoped queries and transactional audit events. Global wallet/phone/credential changes require authority across associated venues (ADR-016). The operator UI uses server-only `adminVenueRequest()` through validated Server Actions.
-- **Administrative booking operations**: The venue-scoped overview uses a repeatable-read snapshot and the effective calendar for reporting. Cancellation and block release take the shared venue lock and booking lock; all affected slot states, applicable wallet credit and notification voiding, and administrative audit records commit together.
+- **Administrative booking operations**: The venue-scoped overview uses a repeatable-read snapshot and the effective calendar for reporting. Cancellation takes the shared venue and booking locks. Slot state changes, applicable wallet credit, notification voiding and the administrative audit record commit together.
 - **Prisma PostgreSQL client**: Interacts with the database via Prisma client models. Database indexing and model associations (e.g., mapping user permissions contextualized to venue roles) are managed dynamically through the Prisma ORM.
 
 ---
@@ -67,11 +67,11 @@ When a customer attempts to secure a court booking, the system coordinates avail
         │                       │                      │                      │
 ```
 
-1. **Availability Generation**: The venue calendar applies weekly hours and daily exceptions, then marks intervals occupied by confirmed bookings, active holds, walk-ins and administrative blocks.
+1. **Availability Generation**: The venue calendar applies weekly hours and daily exceptions, then marks intervals occupied by confirmed bookings, active holds, and walk-ins.
 2. **Atomic Hold Acquisition**: When slots are requested, the Express backend writes booking slot instances in a single database transaction. Concurrency safety is enforced by a PostgreSQL partial unique index:
-   `CREATE UNIQUE INDEX "booking_slots_no_double_book" ON "booking_slots" ("court_id", "slot_date", "slot_start_time") WHERE "status" IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block');`
+   `CREATE UNIQUE INDEX "booking_slots_no_double_book" ON "booking_slots" ("court_id", "slot_date", "slot_start_time") WHERE "status" IN ('pending_payment', 'confirmed', 'walk_in');`
    The GiST exclusion constraint also rejects different-start overlaps. Reservation writes verify the current calendar under a shared venue lock, while calendar edits take the conflicting lock. See [ADR-014](../adrs/ADR-014-admin-calendar-consistency.md).
-   Court status updates use the same edit lock and synchronize with relevant pending booking locks before checking active commitments. Maintenance and offline courts are excluded from availability. Reactivation requires a valid base rate and retains schedules and administrative blocks.
+   Court status updates use the same edit lock and synchronize with relevant pending booking locks before checking active commitments. Maintenance and offline courts are excluded from availability. Reactivation requires a valid base rate and retains schedules and Date Exceptions.
    Pricing operators can set a positive per-slot base rate and preview adjustments and tax for any local start time. The booking engine prices customer and cash quotes. Existing holds retain their stored amounts.
    Coupon redemption uses a separate coupon row lock during confirmation. Usage records, booking state, and related payment and outbox entries commit together. See [ADR-015](../adrs/ADR-015-venue-pricing-and-coupon-redemption.md).
    If any slot is already locked in an active state, the transaction fails, and the system reports the conflicting units. If free, a temporary hold is written (status `pending_payment` with a 10-minute TTL).

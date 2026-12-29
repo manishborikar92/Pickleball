@@ -23,7 +23,6 @@ test('overview counts interval intersections, excludes closed capacity, and reta
     bookingSlots: [
       slot('a', '08:30', '10:00', 'completed'),
       slot('a', '09:30', '10:30', 'confirmed'),
-      slot('a', '10:30', '11:00', 'admin_block'),
       slot('b', '08:00', '08:30', 'walk_in'),
       slot('b', '10:00', '10:30', 'pending_payment', new Date(now.getTime() + 60000)),
       slot('b', '11:00', '11:30', 'pending_payment', now),
@@ -32,7 +31,7 @@ test('overview counts interval intersections, excludes closed capacity, and reta
   };
   const bookings = [
     { bookingType: 'online', status: 'completed' }, { bookingType: 'walk_in', status: 'walk_in' },
-    { bookingType: 'admin_block', status: 'admin_block' }, { bookingType: 'online', status: 'cancelled' },
+    { bookingType: 'online', status: 'cancelled' },
   ];
   const result = buildAdminOverview({ context, date, revenue: 415, pending: 1, bookings, now, serializeBooking: (row) => row });
   assert.deepEqual(result.stats, {
@@ -45,7 +44,7 @@ test('overview counts interval intersections, excludes closed capacity, and reta
   assert.equal(second.find(({ start_time }) => start_time === '09:00').status, 'blocked');
   assert.equal(second.find(({ start_time }) => start_time === '10:00').status, 'pending');
   assert.equal(second.find(({ start_time }) => start_time === '11:00').status, 'available');
-  assert.equal(result.bookings.length, 4);
+  assert.equal(result.bookings.length, 3);
 });
 
 test('zero capacity is distinct from zero utilization', () => {
@@ -55,6 +54,10 @@ test('zero capacity is distinct from zero utilization', () => {
   data.context.courts.push(court('a'));
   data.context.schedules.push(schedule('a', 60));
   assert.equal(buildAdminOverview(data).stats.utilization, 0);
+  data.context.scheduleExceptions.push({ exceptionDate: date, exceptionType: 'closed' });
+  const closed = buildAdminOverview(data).stats;
+  assert.equal(closed.capacity_court_minutes, 0);
+  assert.equal(closed.utilization, null);
 });
 
 test('overview queries use a single snapshot, local timestamp bounds, capture cohort and live parent holds', async () => {
@@ -111,12 +114,9 @@ test('cancellation returns the settled value including prior wallet funds and ne
   assert.throws(() => cancellationCredit(pending), /settlement/);
 });
 
-test('booking action eligibility is strictly before local start, with blocks releasable until end', () => {
+test('booking action eligibility is strictly before local start', () => {
   const booking = settled();
   assert.equal(bookingActions(booking, new Date('2026-12-21T04:29:59.999Z')).cancellation_credit, 1000);
   assert.equal(bookingActions(booking, new Date('2026-12-21T04:30:00Z')).cancellation_credit, null);
   assert.equal(bookingActions({ ...booking, status: 'completed' }, now).cancellation_credit, null);
-  const block = settled({ bookingType: 'admin_block', status: 'admin_block', payments: [] });
-  assert.equal(bookingActions(block, new Date('2026-12-21T05:00:00Z')).can_release, true);
-  assert.equal(bookingActions(block, new Date('2026-12-21T05:30:00Z')).can_release, false);
 });

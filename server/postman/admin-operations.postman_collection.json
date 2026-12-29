@@ -1068,7 +1068,7 @@
       }
     },
     {
-      "name": "Read slots for an admin booking",
+      "name": "Read walk-in slots",
       "request": {
         "method": "GET",
         "header": [],
@@ -1228,64 +1228,6 @@
       }
     },
     {
-      "name": "Block court slots",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json",
-            "type": "text"
-          },
-          {
-            "key": "Idempotency-Key",
-            "value": "{{idempotencyKey}}",
-            "type": "text"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/bookings/block",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "venues",
-            ":venueId",
-            "bookings",
-            "block"
-          ],
-          "variable": [
-            {
-              "key": "venueId",
-              "value": "{{venueId}}"
-            }
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"court_ids\": [\n    \"{{courtId}}\"\n  ],\n  \"slot_date\": \"{{slotDate}}\",\n  \"slot_start_times\": [\n    \"11:00\"\n  ],\n  \"reason\": \"Court maintenance\"\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessToken}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
       "name": "Cancel an upcoming booking and issue wallet credit",
       "request": {
         "method": "POST",
@@ -1335,49 +1277,6 @@
               "language": "json"
             }
           }
-        },
-        "auth": {
-          "type": "bearer",
-          "bearer": [
-            {
-              "key": "token",
-              "value": "{{accessToken}}",
-              "type": "string"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Release an administrative court block",
-      "request": {
-        "method": "POST",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/bookings/:id/release",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "admin",
-            "venues",
-            ":venueId",
-            "bookings",
-            ":id",
-            "release"
-          ],
-          "variable": [
-            {
-              "key": "venueId",
-              "value": "{{venueId}}"
-            },
-            {
-              "key": "id",
-              "value": "{{bookingId}}"
-            }
-          ]
         },
         "auth": {
           "type": "bearer",

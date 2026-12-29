@@ -10,7 +10,7 @@ import { VENUE } from "@/config/venue.config";
 import { normalizeCourt } from "@/lib/normalizers";
 import { ok, fail } from "@/lib/actions/result";
 import {
-  adminBlockSchema, adminBookingKind, adminDate, adminWalkInPreviewSchema, adminWalkInSchema,
+  adminDate, adminWalkInPreviewSchema, adminWalkInSchema,
   cancelAdminBookingSchema, courtPatchSchema, createHoursSchema, exceptionSchema, updateHoursSchema, venueIdSchema,
 } from "@/lib/schemas/admin-operations";
 
@@ -87,13 +87,13 @@ export async function deleteScheduleException(venueId, id, expected) {
   return request({ venueId, permission: "edit_schedule", path: `/exceptions/${id}?expected_updated_at=${encodeURIComponent(expected)}`, method: "DELETE", refreshPath: "/admin/schedule" });
 }
 
-export async function getAdminSlots(venueId, kind, date) {
-  if (!adminBookingKind.safeParse(kind).success || !adminDate.safeParse(date).success) {
+export async function getWalkInSlots(venueId, date) {
+  if (!adminDate.safeParse(date).success) {
     return fail(null, { message: "Select a valid booking date." });
   }
-  const query = new URLSearchParams({ date, kind });
+  const query = new URLSearchParams({ date, kind: "walk_in" });
   return request({
-    venueId, permission: kind === "walk_in" ? "walk_in_entry" : "manage_bookings",
+    venueId, permission: "walk_in_entry",
     path: `/bookings/availability?${query}`,
   });
 }
@@ -105,15 +105,14 @@ export async function previewWalkIn(venueId, input) {
   });
 }
 
-export async function createAdminReservation(venueId, kind, idempotencyKey, input) {
-  if (!adminBookingKind.safeParse(kind).success || !venueIdSchema.safeParse(idempotencyKey).success) {
+export async function createWalkIn(venueId, idempotencyKey, input) {
+  if (!venueIdSchema.safeParse(idempotencyKey).success) {
     return fail(null, { message: "Invalid booking submission." });
   }
-  const walkIn = kind === "walk_in";
   const result = await request({
-    venueId, idempotencyKey, permission: walkIn ? "walk_in_entry" : "manage_bookings",
-    method: "POST", path: walkIn ? "/bookings/walk-in" : "/bookings/block",
-    schema: walkIn ? adminWalkInSchema : adminBlockSchema, input, refreshPath: "/admin/bookings",
+    venueId, idempotencyKey, permission: "walk_in_entry",
+    method: "POST", path: "/bookings/walk-in",
+    schema: adminWalkInSchema, input, refreshPath: "/admin/bookings",
   });
   if (result.ok) revalidatePath("/admin/overview");
   return result;
@@ -131,16 +130,6 @@ export async function cancelAdminBooking(venueId, bookingId, idempotencyKey, inp
   const result = await request({
     venueId, permission: "issue_credits", method: "POST", path: `/bookings/${bookingId}/cancel`,
     schema: cancelAdminBookingSchema, input, idempotencyKey, refreshPath: "/admin/bookings",
-  });
-  if (result.ok) revalidatePath("/admin/overview");
-  return result;
-}
-
-export async function releaseAdminBlock(venueId, bookingId) {
-  if (!venueIdSchema.safeParse(bookingId).success) return fail(null, { message: "Invalid block reference." });
-  const result = await request({
-    venueId, permission: "manage_bookings", method: "POST", path: `/bookings/${bookingId}/release`,
-    refreshPath: "/admin/bookings",
   });
   if (result.ok) revalidatePath("/admin/overview");
   return result;

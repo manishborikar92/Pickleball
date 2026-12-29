@@ -58,7 +58,7 @@ The Prisma adapter now serializes relation reads and other statements per transa
 
 ## 3. Planned Refactoring Actions
 
-- **Venue ownership**: The Venues module owns court details and operational status, hours, exceptions and venue pricing definitions. The Bookings module owns customer holds, walk-ins, administrative booking blocks and coupon redemption at confirmation.
+- **Venue ownership**: The Venues module owns court details and operational status, hours, exceptions and venue pricing definitions. The Bookings module owns customer holds, walk-ins and coupon redemption at confirmation.
 
 ---
 

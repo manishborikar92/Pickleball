@@ -46,10 +46,10 @@ const getColumns = (rows, currency) => [
 
 export function AdminTable({ title, rows = [], currency, className }) {
   const activity = rows.map((row) => ({
-    id: row.id, player: row.player_name || (row.booking_type === "admin_block" ? "Court block" : "Player"),
+    id: row.id, player: row.player_name || "Player",
     court: row.courts.map(({ name }) => name).join(", "),
     time: `${row.session_start_time}–${row.session_end_time}`, status: row.status,
-    amount: row.booking_type === "admin_block" ? null : row.total_amount,
+    amount: row.total_amount,
   }));
   const columns = getColumns(activity, currency);
   const table = useTable(activity, {
@@ -64,7 +64,7 @@ export function AdminTable({ title, rows = [], currency, className }) {
       {...table}
       columns={columns}
       emptyTitle={`No records in ${title}`}
-      emptyDescription="Bookings and court blocks for today will appear here."
+      emptyDescription="Bookings for today will appear here."
       searchPlaceholder="Search by player name..."
       mobileCardRenderer={(row) => <MobileCardRow row={row} currency={currency} />}
       className={className}

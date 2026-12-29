@@ -6,7 +6,7 @@ export const PUBLIC_ADMIN_PATHS = new Set([
 export const ADMIN_CHANGE_PASSWORD_PATH = "/admin/change-password";
 
 export const adminTabDefinitions = {
-  bookings: [["list", "Booking list", "manage_bookings"], ["walk-in", "Walk-in booking", "walk_in_entry"], ["blocks", "Court blocks", "manage_bookings"]],
+  bookings: [["list", "Booking list", "manage_bookings"], ["walk-in", "Walk-in booking", "walk_in_entry"]],
   schedule: [["hours", "Weekly hours", "edit_schedule"], ["exceptions", "Date exceptions", "edit_schedule"]],
   pricing: [["rates", "Base rates", "edit_pricing"], ["rules", "Price adjustments", "edit_pricing"], ["coupons", "Coupons", "edit_pricing"]],
   rewards: [["redeem", "Redeem voucher", "manage_bookings"], ["issued", "Issued rewards", "manage_bookings"], ["configuration", "Reward configuration", "edit_pricing"]],
@@ -33,10 +33,10 @@ const filters = {
   notifications: ["status", "type", "page"],
 };
 const choices = {
-  status: "confirmed pending_payment completed cancelled expired walk_in admin_block active maintenance offline pending revealed redeemed scheduled sending sent failed skipped invited invitation_expired invitation_revoked withdrawn locked suspended",
+  status: "confirmed pending_payment completed cancelled expired walk_in active maintenance offline pending revealed redeemed scheduled sending sent failed skipped invited invitation_expired invitation_revoked withdrawn locked suspended",
   type: "reminder_t24 reminder_t2h review_request wallet_credit_issued",
-  booking_type: "online walk_in admin_block",
-  group: "all customer live_holds booked_sessions active_blocks released_blocks past_blocks",
+  booking_type: "online walk_in",
+  group: "all live_holds booked_sessions",
   role: "staff manager super_admin", sort: "userName expiresAt", direction: "asc desc", history: "1",
 };
 

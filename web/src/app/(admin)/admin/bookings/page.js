@@ -8,12 +8,12 @@ import { bookingFilters } from "@/lib/schemas/admin-operations";
 async function BookingsContent({ searchParams }) {
   const { venue, params, permissions, tabs, activeTab } = await getAdminPage("bookings", searchParams);
   if (!activeTab) return <FormAlert message="You cannot manage bookings at this venue." />;
-  const { query, filterError } = bookingFilters(params, activeTab);
+  const { query, filterError } = bookingFilters(params);
   const payload = activeTab !== "walk-in" && !filterError
     ? await adminVenueRequest(venue.id, "manage_bookings", "/bookings?" + new URLSearchParams(query))
     : null;
   return <BookingsManager {...{ venue, query, tabs, activeTab, filterError }}
-    canCancel={permissions.includes("issue_credits")} canSchedule={permissions.includes("edit_schedule")}
+    canCancel={permissions.includes("issue_credits")}
     today={getTodayDateString(venue.timezone)} rows={payload?.data || []} pagination={payload?.meta?.pagination} />;
 }
 

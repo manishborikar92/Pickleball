@@ -10,7 +10,7 @@ export const people = {
     fields: [
       ["Bookings", "Review dates, times, courts, status and amounts. Copy ID copies the full booking reference. If the clipboard is unavailable, the full ID appears on screen."],
       ["Rewards", "Review the reward name, status, card expiry, outcome and any voucher code, redemption state or validity date."],
-      ["No customer found", "Check the number and venue. The customer must have booking history at that venue. Court blocks alone do not qualify."],
+      ["No customer found", "Check the number and venue. The customer must have booking history at that venue."],
       ["Retry", "Reload a history tab if the request failed."],
     ],
     note: "The phone search stays in the form. Changing venues starts a fresh search.",

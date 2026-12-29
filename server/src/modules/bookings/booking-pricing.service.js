@@ -122,10 +122,9 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
       slotDurationMins = 60,
       pricingRules = [],
       coupon = null,
-      kind = 'customer',
     }) {
       const units = courts.flatMap((court) => slotStartTimes.map((slotStartTime) => {
-        const unitPrice = kind === 'admin_block' ? 0 : calculateUnitPrice({
+        const unitPrice = calculateUnitPrice({
           court,
           slotDate,
           slotStartTime,

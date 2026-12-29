@@ -401,7 +401,7 @@ The parent transaction record. One booking covers a contiguous time session acro
 |---|---|---|---|
 | `id` | UUID | PK | |
 | `venue_id` | UUID | FK → venues.id, NOT NULL | |
-| `user_id` | UUID | FK → users.id, NOT NULL | Customer on a reservation or internal operator on an admin block |
+| `user_id` | UUID | FK → users.id, NOT NULL | Customer on a reservation |
 | `created_by` | UUID | FK → users.id, nullable | Authenticated operator for administrative bookings |
 | `request_key` | UUID | nullable | Admin submission key, unique within venue and actor when set |
 | `request_fingerprint` | CHAR(64) | nullable | SHA-256 of the normalized admin submission for replay checks |
@@ -411,8 +411,8 @@ The parent transaction record. One booking covers a contiguous time session acro
 | `session_duration_mins` | SMALLINT | NOT NULL | Total time span in minutes (e.g., 9 AM–12 PM = 180) |
 | `court_count` | SMALLINT | NOT NULL | Number of distinct courts in this booking |
 | `slot_unit_count` | SMALLINT | NOT NULL | Total court×time_slot units (court_count × time slots selected) |
-| `status` | VARCHAR(30) | NOT NULL, default 'pending_payment' | Enum: pending_payment, confirmed, completed, expired, cancelled, walk_in, admin_block |
-| `booking_type` | VARCHAR(20) | NOT NULL, default 'online' | Enum: online, walk_in, admin_block |
+| `status` | `BookingStatus` enum | NOT NULL, default 'pending_payment' | pending_payment, confirmed, expired, cancelled, walk_in, completed |
+| `booking_type` | `BookingType` enum | NOT NULL, default 'online' | online, walk_in |
 | `base_amount` | NUMERIC(10,2) | NOT NULL | Sum of adjusted slot unit prices before coupon and tax |
 | `discount_amount` | NUMERIC(10,2) | NOT NULL, default 0.00 | Coupon + modifier reductions |
 | `tax_amount` | NUMERIC(10,2) | NOT NULL, default 0.00 | Optional tax charged on the booking (defaults to 0.00) |
@@ -425,7 +425,7 @@ The parent transaction record. One booking covers a contiguous time session acro
 | `waiver_accepted_at` | TIMESTAMPTZ | | |
 | `waiver_ip_address` | INET | | |
 | `access_pin` | CHAR(4) | Nullable | One PIN stored for a confirmed online booking and displayed to its owner. Physical access validation is deferred |
-| `notes` | TEXT | | Admin notes for walk-ins/blocks |
+| `notes` | TEXT | | Operator notes for walk-ins |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 
@@ -448,7 +448,7 @@ CANCELLED
 
 Status changes on `bookings` are always propagated to all child `booking_slots` rows in the same transaction.
 
-Upcoming `walk_in` bookings can also transition to `cancelled` strictly before session start. Active `admin_block` bookings can transition to `cancelled` before session end. Both retain their original booking type and stored intervals, and both release the active slot constraints. Administrative transitions write an audit event in the transaction.
+Upcoming `walk_in` bookings can also transition to `cancelled` strictly before session start. Cancellation retains the booking type and stored intervals and releases the active slot constraints. Administrative transitions write an audit event in the transaction.
 
 ---
 
@@ -464,7 +464,7 @@ One row per court per time slot unit within a booking. This is where double-book
 | `slot_date` | DATE | NOT NULL | |
 | `slot_start_time` | TIME | NOT NULL | |
 | `slot_end_time` | TIME | NOT NULL | |
-| `status` | VARCHAR(30) | NOT NULL | Denormalized from `bookings.status`. Updated in the same transaction as the parent. Used for the partial unique index. |
+| `status` | `BookingStatus` enum | NOT NULL | Denormalized from `bookings.status`. Updated in the same transaction as the parent. Used for the partial unique index. |
 | `unit_price` | NUMERIC(10,2) | NOT NULL | Pre-tax price for this specific court × slot unit after all modifiers. Stored for receipt breakdown. |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 
@@ -472,7 +472,7 @@ One row per court per time slot unit within a booking. This is where double-book
 ```sql
 CREATE UNIQUE INDEX booking_slots_no_double_book
 ON booking_slots (court_id, slot_date, slot_start_time)
-WHERE status IN ('pending_payment', 'confirmed', 'walk_in', 'admin_block');
+WHERE status IN ('pending_payment', 'confirmed', 'walk_in');
 ```
 
 The index is retained. The partial GiST exclusion constraint `booking_slots_no_overlap` also rejects intersecting half-open intervals on the same court for these statuses, including overlapping slots with different start times. PostgreSQL evaluates both guards atomically and the service maps violations to selection conflicts. Adjacent intervals can coexist.

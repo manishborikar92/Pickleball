@@ -62,7 +62,9 @@ test('booking examples let callers opt into a coupon and show the required hold 
   const cancel = admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/:id/cancel')).request;
   assert.ok(cancel.header.some(({ key, value }) => key === 'Idempotency-Key' && value === '{{idempotencyKey}}'));
   assert.deepEqual(Object.keys(JSON.parse(cancel.body.raw)), ['reason']);
-  assert.equal(admin.item.find(({ request }) => request.url.raw.endsWith('/bookings/:id/release')).request.method, 'POST');
+  for (const path of ['/bookings/block', '/bookings/:id/release']) {
+    assert.equal(admin.item.some(({ request }) => request.url.raw.endsWith(path)), false);
+  }
   assert.equal(admin.item.find(({ request }) => request.url.raw.endsWith('/overview')).request.method, 'GET');
   const credit = admin.item.find(({ request }) => request.url.raw.endsWith('/users/:id/credits')).request;
   assert.ok(credit.header.some(({ key, value }) => key === 'Idempotency-Key' && value === '{{idempotencyKey}}'));

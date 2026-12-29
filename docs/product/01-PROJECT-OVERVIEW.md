@@ -18,7 +18,7 @@ This distinction is maintained throughout all documents. The single-venue launch
 - Dynamic pricing (base price + time/day modifiers + coupon)
 - Schedule management with daily exceptions filterable by date and court
 - Administrative court metadata and operational status management with booking conflict protection
-- Walk-in and admin-block entry, administrative block release and booking cancellation
+- Walk-in entry and booking cancellation
 - Venue-scoped admin overview with revenue, utilization, active holds and daily activity
 - Digital waiver and no-cancellation acknowledgment
 - Admin credential-based auth (email + password) with venue-scoped invitations, activation, password recovery, and enforced password changes

@@ -646,7 +646,7 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | Screen | Status | Key Functions |
 |---|---|---|
 | **Overview / Home** | Implemented | Venue-local revenue, utilization, pending holds, active courts, booking count and today's court grid and activity. |
-| **Bookings** | Implemented | Filter venue bookings, review and record walk-in cash, apply/release court blocks, and perform eligible facility-initiated cancellation with wallet credit. |
+| **Bookings** | Implemented | Filter venue bookings, review and record walk-in cash, and perform eligible facility-initiated cancellation with wallet credit. |
 | **Schedule** | Implemented | Manage court hours and daily exceptions, with date and court filters and pagination. |
 | **Pricing** | Launch | Base rates, Price adjustments and Coupons in that order. Set ₹ per slot, repair missing or invalid rates and preview the effective price for a court, date and local start time. Manage coupons and adjustments, including recurring timed discounts. Choose Increase or Reduce, amount, unit, court and schedule. More options contains environment and priority. Save normally or as inactive. Requires `edit_pricing` at the venue. |
 | **Courts** | Implemented | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
@@ -658,14 +658,14 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 
 The sidebar groups Overview, Bookings, People and Rewards under Operations. Venue management contains Schedule, Courts and Pricing. Administration contains Notifications. The active tab and supported filters survive refresh and ordinary sign-in. Phone searches and verification codes stay in the form.
 
-Bookings opens the customer list. Walk-in booking loads today's slots. Court blocks combines creation and release with Active and upcoming, Released, Past and All blocks filters. Use Date exceptions for a full-day or timed closure. Use Maintenance or Offline in Courts to take a court out of service until reactivation.
+Bookings opens the booking list. Walk-in booking loads today's slots. Use Date exceptions for a full-day or timed closure. Use Maintenance or Offline in Courts to take a court out of service until reactivation.
 
-In Schedule and Pricing, Add expands below the section heading. Edit expands below the selected template, exception, rule or coupon. Delete rule opens a confirmation dialog showing the adjustment, court and schedule. Delete exception shows its confirmation under the affected date and court. Courts opens the editor below the selected table row or inside the mobile card. Block court slots expands above the filters and keeps the block list visible. Each section allows one open editor. Saving or cancelling collapses it and returns focus to its trigger or the section heading when the record disappears.
+In Schedule and Pricing, Add expands below the section heading. Edit expands below the selected template, exception, rule or coupon. Delete rule opens a confirmation dialog showing the adjustment, court and schedule. Delete exception shows its confirmation under the affected date and court. Courts opens the editor below the selected table row or inside the mobile card. Each section allows one open editor. Saving or cancelling collapses it and returns focus to its trigger or the section heading when the record disappears.
 
-Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The bookings screen loads live slots for the chosen operation and confirms the recorded quote or block. On a contention error it refreshes the slot options and retains applicable form input.
+Schedule forms show the venue's timezone and rollover time. Operators select a court and weekdays for standard hours or a date and scope for an exception. The walk-in screen loads live slots and confirms the recorded cash quote. On a contention error it refreshes the slot options and retains applicable form input.
 
 The overview prefers the launch venue when authorized and resolves another active authorized venue when necessary. It displays actual zero values, N/A for utilization without operating capacity, court statuses and slot states with text labels, a loading skeleton, and an error retry.
 
-Eligible customer rows offer Cancel booking. The Court blocks tab offers Release block on eligible rows and mobile cards. Confirmation dialogs show the affected courts and local session time. Cancellation additionally displays the calculated wallet credit and requires a reason. Controls are disabled while submitting, and success refreshes the bookings list and clears stale reservation-form availability. Operators are prompted to inform the customer through support after cancellation.
+Eligible customer rows and mobile cards offer Cancel booking. The confirmation dialog shows the affected courts, local session time and calculated wallet credit and requires a reason. Controls are disabled while submitting, and success refreshes the bookings list. Operators are prompted to inform the customer through support after cancellation.
 
 The daily exceptions filter combines date and court selection and preserves both across pagination and refresh. Authorized court operators use an inline editor for name, optional surface type and status. The form displays booking conflicts with the venue-local interval and offers a reload action for stale concurrent edits.

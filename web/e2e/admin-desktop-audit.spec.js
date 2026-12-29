@@ -73,7 +73,8 @@ async function verifyDocumentation(page, role) {
   const index = page.getByRole("navigation", { name: "Documentation topics" });
   const search = index.getByRole("searchbox");
   const links = index.getByRole("link");
-  const count = { staff: 13, manager: 20, super_admin: 25 };
+  const count = { staff: 12, manager: 20, super_admin: 25 };
+  await expect(index.getByRole("link", { name: "Court blocks" })).toHaveCount(0);
   await expect(links).toHaveCount(count[role]);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   await expect(index.getByText("Delivery settings")).toHaveCount(role === "super_admin" ? 1 : 0);
@@ -123,6 +124,11 @@ async function verifyDocumentation(page, role) {
   await expect(page.getByRole("heading", { name: "Topic unavailable" })).toBeVisible();
   await page.goto(guide + "?topic=unknown");
   await expect(page.getByRole("heading", { name: "Topic unavailable" })).toBeVisible();
+  await page.goto(guide + "?topic=blocks");
+  await expect(page.getByRole("heading", { name: "Topic unavailable" })).toBeVisible();
+  for (const id of ["blocks", "release"]) {
+    expect((await page.request.get(guide + "/images/" + id)).status()).toBe(404);
+  }
   if (role === "super_admin") {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(guide);
@@ -329,18 +335,11 @@ test("desktop administration checks the permission matrix and live workflows", a
     await openPage(staff, "bookings");
   }
 
-  await staff.getByRole("tab", { name: "Court blocks" }).click();
-  await staff.getByRole("button", { name: "Block court slots" }).click();
-  const courtBlock = staff.getByRole("form", { name: "Block court slots" });
-  await courtBlock.getByLabel(/^Date ·/).fill(fixture.tomorrow);
-  await expect(courtBlock.getByRole("checkbox", { name: "Court 1", exact: true })).toBeVisible();
-  await courtBlock.getByRole("checkbox", { name: "Court 1", exact: true }).check();
-  await courtBlock.getByRole("combobox", { name: "Start time" }).selectOption("16:00");
-  await courtBlock.getByLabel("Reason").fill("Desktop audit block");
-  await courtBlock.getByRole("button", { name: "Confirm block" }).click();
-  await expect(staff.getByRole("status").filter({ hasText: "Court slots blocked." })).toBeVisible();
-  await staff.getByRole("button", { name: "Filter blocks" }).click();
-  await expect(staff.getByRole("row").filter({ hasText: "Desktop audit block" })).toBeVisible();
+  for (const operator of [page, manager, staff]) {
+    await operator.goto("/admin/bookings?tab=blocks");
+    await expect(operator.getByRole("tab", { name: "Booking list" })).toHaveAttribute("aria-selected", "true");
+    await expect(operator.getByRole("tab", { name: "Court blocks" })).toHaveCount(0);
+  }
   expect((await request.post(`${base}/__test/admin-audit/booking-pages`)).ok()).toBe(true);
   await staff.goto("/admin/bookings?group=all");
   const pages = staff.getByRole("navigation", { name: "Results pages" });
@@ -356,7 +355,7 @@ test("desktop administration checks the permission matrix and live workflows", a
   await expect(staff.getByText("No matching bookings", { exact: true })).toBeVisible();
   await staff.getByRole("combobox", { name: "Court", exact: true }).selectOption({ label: "Court 1" });
   await staff.getByRole("button", { name: "Filter bookings" }).click();
-  await expect(staff.getByRole("row").filter({ hasText: "Desktop audit block" })).toBeVisible();
+  await expect(staff.getByRole("row").filter({ has: staff.getByText("Desktop test page row 1", { exact: true }) })).toBeVisible();
 
   const voucher = await request.post(`${base}/__test/admin-audit/voucher`);
   expect(voucher.ok()).toBe(true);

@@ -69,14 +69,12 @@ enum BookingStatus {
   expired
   cancelled
   walk_in
-  admin_block
   completed
 }
 
 enum BookingType {
   online
   walk_in
-  admin_block
 }
 
 enum PaymentGateway {

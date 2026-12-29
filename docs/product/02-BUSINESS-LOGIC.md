@@ -328,7 +328,7 @@ Availability is determined by layering three sources in order of precedence:
    - `modified_hours` — custom open/close times for that date.
    - `blocked` — generated slots overlapping the specified range are unavailable.
    A venue-wide closure applies to every court. A court-specific hours exception takes precedence over venue-wide modified hours. Timed blocks apply independently of the hours override.
-3. **Existing Bookings** — confirmed sessions, walk-ins, unexpired holds, and administrative booking blocks occupy their stored time intervals. Slots that overlap an occupied interval are unavailable, including after a change to the slot grid.
+3. **Existing Bookings** — confirmed sessions, walk-ins and unexpired holds occupy their stored time intervals. Slots that overlap an occupied interval are unavailable, including after a change to the slot grid.
 
 ### 3.2 Slot Generation Rule
 
@@ -397,7 +397,7 @@ Guests can see provisional coupon savings. A signed-in quote also checks the per
 
 The price quote is recalculated at hold time (Step 2 of the booking flow). The hold quote is locked into `bookings.total_amount` and used for the Razorpay order after applying wallet credits. The preview endpoint quote is advisory only.
 
-Holds consume no coupon capacity. Successful online confirmations and cash walk-ins recheck eligibility and record the redemption in their booking transaction. The live check uses current activation, validity dates, and limits. If a coupon fails this check after Razorpay has captured payment, the hold is released, reserved credits are restored, and the capture enters refund processing. Slot blocks have no coupon. A confirmed redemption counts toward lifetime limits even if the booking is later cancelled.
+Holds consume no coupon capacity. Successful online confirmations and cash walk-ins recheck eligibility and record the redemption in their booking transaction. The live check uses current activation, validity dates, and limits. If a coupon fails this check after Razorpay has captured payment, the hold is released, reserved credits are restored, and the capture enters refund processing. A confirmed redemption counts toward lifetime limits even if the booking is later cancelled.
 
 ---
 
@@ -557,11 +557,9 @@ All slot units for all courts in the booking are released simultaneously.
 
 The checkout screen displays the full session time in an unambiguous format (e.g., "Sunday, 11 May — 9:00 AM to 12:00 PM, 3 hours") and requires a mandatory acknowledgment checkbox before the Pay button activates.
 
-### 6.4 Manual Admin Block
+### 6.4 Planned Schedule Interruptions
 
-An operator with `manage_bookings` can select active courts and a shared consecutive range of unstarted slots, including dates beyond the customer advance window. The system records the reason and inserts all selected `booking_slots` rows with `status = 'admin_block'` under one `bookings` parent. These appear as unavailable to customers.
-
-An operator with `manage_bookings` at that venue can release an active administrative block before its session ends. The parent and all child slots transition to `cancelled` together, retaining the original block history and audit record. Public availability restores eligible unstarted intervals under the effective calendar. Duplicate releases are rejected.
+Operators with `edit_schedule` use Date Exceptions to close a day, modify hours or close a time interval on one court or all courts. The effective calendar governs availability and operating capacity. See [Operational metrics](#1032-operational-metrics).
 
 ### 6.5 Walk-in Entry
 
@@ -571,7 +569,7 @@ An operator with `walk_in_entry` selects courts and consecutive slots for the ve
 3. Records the cash received once it matches the current server quote.
 4. Issues eligible rewards and queues configured notifications in the booking transaction.
 
-Walk-in and block submissions carry an idempotency key so the operator can retry a lost response safely. Both paths check the selected interval for conflicts before writing.
+Walk-in submissions carry an idempotency key so the operator can retry a lost response safely. The server checks the selected interval for conflicts before writing.
 
 ---
 
@@ -669,7 +667,7 @@ Weekly hours and date exceptions lock relevant pending bookings before recheckin
 
 Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions.
 
-Admins with `manage_courts` may edit court name, nullable surface type and operational status from `/admin/courts`. Maintenance and offline both disable new reservations until the court is reactivated. Changing to either unavailable status conflicts with in-progress or future confirmed bookings, walk-ins and unexpired holds on that court, including multi-court bookings. Completed, cancelled and ended reservations, expired holds and administrative blocks do not prevent closure. Existing administrative blocks and schedules continue to apply after reactivation. Status updates use the existing reservation/calendar lock and synchronize with pending booking confirmation. Stale conflicting edits require the operator to reload court details. Court identity and static images are retained when metadata changes.
+Admins with `manage_courts` may edit court name, nullable surface type and operational status from `/admin/courts`. Maintenance and offline both disable new reservations until the court is reactivated. Changing to either unavailable status conflicts with in-progress or future confirmed bookings, walk-ins and unexpired holds on that court, including multi-court bookings. Completed, cancelled and ended reservations and expired holds do not prevent closure. Existing schedules and Date Exceptions apply after reactivation. Status updates use the existing reservation/calendar lock and synchronize with pending booking confirmation. Stale conflicting edits require the operator to reload court details. Court identity and static images are retained when metadata changes.
 
 ### 10.2 Pricing Management
 
@@ -684,7 +682,7 @@ The admin dashboard surfaces the following at launch:
 - Active court count, venue-wide unexpired `pending_payment` hold count, court utilization and today's court grid/activity. Today's booking count includes confirmed, walk-in and completed customer reservations.
 - User lookup by phone: booking history, wallet balance.
 
-Customer lookup requires `manage_bookings` at a venue where the customer has non-block booking history. This permission also grants access to that venue's booking and reward history. `issue_credits` grants wallet history and manual credit issuance, and `manage_courts` grants phone-number changes. Global wallet and phone changes require these permissions across the customer's associated venues. Phone changes preserve identity and history, require verification of the unique replacement number, revoke OTP sessions and invalidate outstanding codes. Coupon limits count previous redemptions by the customer identity as well as the phone number, retaining original redemption records.
+Customer lookup requires `manage_bookings` at a venue where the customer has booking history. This permission also grants access to that venue's booking and reward history. `issue_credits` grants wallet history and manual credit issuance, and `manage_courts` grants phone-number changes. Global wallet and phone changes require these permissions across the customer's associated venues. Phone changes preserve identity and history, require verification of the unique replacement number, revoke OTP sessions and invalidate outstanding codes. Coupon limits count previous redemptions by the customer identity as well as the phone number, retaining original redemption records.
 
 #### 10.3.1 Financial Revenue Source of Truth
 * **Rule**: All financial revenue reporting must be derived from the `payments` table.
@@ -694,7 +692,7 @@ Customer lookup requires `manage_bookings` at a venue where the customer has non
 
 #### 10.3.2 Operational metrics
 
-Utilization is customer-reserved court-minutes (confirmed, walk-in and completed stored intervals) divided by the full generated operating court-minutes of currently active courts, expressed as a percentage. Schedule closures and timed schedule blocks remove capacity; administrative booking blocks remain part of operating capacity without contributing customer minutes. Unexpired holds appear in the grid and pending-hold count without contributing utilization. Stored intervals are intersected with eligible operating intervals and overlapping portions counted once. No operating capacity produces N/A; available capacity without customer reservations produces 0%. Daily activity retains the stored booking interval and historical status even after calendar changes.
+Utilization is customer-reserved court-minutes (confirmed, walk-in and completed stored intervals) divided by the full generated operating court-minutes of currently active courts, expressed as a percentage. Full closures and timed Date Exceptions reduce operating capacity. Unexpired holds appear in the grid and pending-hold count without contributing utilization. Stored intervals are intersected with eligible operating intervals and overlapping portions counted once. No operating capacity produces N/A; available capacity without customer reservations produces 0%. Daily activity retains the stored booking interval and historical status even after calendar changes.
 
 ---
 
@@ -763,7 +761,7 @@ For each matching mechanism, one `reward_instances` row is inserted atomically i
 - Duplicate webhook signals (idempotent confirm) do not create duplicate instances — the `UNIQUE (booking_id, mechanism_id)` constraint silently prevents re-insertion.
 
 **Issuance also applies to walk-in bookings** confirmed by an admin.
-**Instances are never created for** expired, cancelled, or admin-block bookings.
+**Instances are never created for** expired or cancelled bookings.
 
 ### 12.3 Outcome Pre-computation
 

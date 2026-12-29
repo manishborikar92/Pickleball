@@ -10,7 +10,7 @@ import {
 } from '../bookings/booking-time.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 
-export const occupyingStatuses = ['pending_payment', 'confirmed', 'walk_in', 'admin_block'];
+export const occupyingStatuses = ['pending_payment', 'confirmed', 'walk_in'];
 
 export const resolveCourtCalendar = ({ schedules, exceptions, courtId, date }) => {
   const weekday = getUtcDayOfWeek(date);
@@ -63,7 +63,7 @@ const isLiveOccupancy = (slot, now) => (
 const resolveSlotState = ({ venue, date, kind, now, bookings, calendar, start, end }) => {
   const matches = bookings.filter((row) => intervalsOverlap(start, end, row.slotStartTime, row.slotEndTime));
   if (matches.some((row) => ['confirmed', 'walk_in', 'completed'].includes(row.status))) return 'booked';
-  if (hasBlockedInterval(calendar, start, end) || matches.some((row) => row.status === 'admin_block')) return 'blocked';
+  if (hasBlockedInterval(calendar, start, end)) return 'blocked';
   if (matches.length) return 'pending';
   const expires = kind === 'walk_in' ? end : start;
   return now >= localDateTimeToUtc(date, expires, venue.timezone) ? 'past' : 'available';
@@ -108,7 +108,7 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
             venue, date, kind, now, calendar, start, end, bookings: bookingsByCourt.get(court.id) || [],
           });
           const slot = { start_time: start, end_time: end, status };
-          if (status === 'available' && !['admin_block', 'overview'].includes(kind)) {
+          if (status === 'available' && kind !== 'overview') {
             slot.unit_price = pricingService.calculateUnitPrice({ court, slotDate: date, slotStartTime: start, pricingRules });
           }
           slots.push(slot);

@@ -25,7 +25,6 @@ export function AdminOverview({ overview, operational, permissions }) {
         </SectionHeader>
         {operational && <nav aria-label="Quick actions" className="horizontal-nav gap-2">
           {permissions.includes("walk_in_entry") && <Button href="/admin/bookings?tab=walk-in">Walk-in booking</Button>}
-          <Button variant="secondary" href="/admin/bookings?tab=blocks">Court blocks</Button>
           <Button variant="secondary" href="/admin/rewards?tab=redeem">Redeem voucher</Button>
         </nav>}
       </div>
@@ -38,7 +37,7 @@ export function AdminOverview({ overview, operational, permissions }) {
 
       <section className="space-y-3" aria-labelledby="court-grid-heading">
         <h2 id="court-grid-heading" className="text-lg font-bold">Today&apos;s court grid</h2>
-        <p className="text-sm text-muted">Blocked slots include court blocks and timed closures. Utilization measures customer bookings against operating hours.</p>
+        <p className="text-sm text-muted">Date exceptions can reduce capacity. Utilization measures customer bookings against available operating hours.</p>
         {!courts.length && <Card className="p-4 text-sm text-muted">No courts are registered at this venue.</Card>}
         {courts.map((court) => {
           const slots = gridByCourt.get(court.id) || [];

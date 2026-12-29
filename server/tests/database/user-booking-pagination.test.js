@@ -6,7 +6,7 @@ import { createBookingHistoryFixture } from '../helpers/booking-history-fixture.
 test('customer booking history retrieves all pages, filters and owner-scoped counts', async (t) => {
   const fixture = await createBookingHistoryFixture();
   t.after(() => fixture.cleanUp());
-  const { app, customer, other, empty, sorted, otherBooking, block } = fixture;
+  const { app, customer, other, empty, sorted, otherBooking } = fixture;
   const get = async (query = '', principal = customer) => {
     const result = await request(app).get(`/api/v1/users/me/bookings${query}`).set('Authorization', `Bearer ${principal.token}`);
     assert.equal(result.status, 200);
@@ -25,7 +25,7 @@ test('customer booking history retrieves all pages, filters and owner-scoped cou
   }
   assert.deepEqual(visited, sorted.map(({ id }) => id));
   assert.equal(new Set(visited).size, 29);
-  assert.ok(!visited.includes(otherBooking.id) && !visited.includes(block.id));
+  assert.ok(!visited.includes(otherBooking.id));
 
   const completed = sorted.filter(({ status }) => status === 'completed');
   for (const page of [1, 2, 3]) {

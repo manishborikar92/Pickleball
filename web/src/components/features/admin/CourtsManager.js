@@ -28,7 +28,7 @@ function courtEditorState(court) {
   };
 }
 
-export function CourtsManager({ venueId, courts, activeOnly, canSchedule, canBlock }) {
+export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
   const [pending, startTransition] = useTransition();
   const { editor, setEditor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending, visibleCourtButton);
   const [success, setSuccess] = useState("");
@@ -134,7 +134,6 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule, canBlo
           {activeOnly && <Button href="/admin/courts" variant="secondary" onNavigate={guardNavigation}>Show all courts</Button>}
           {canSchedule && <Link className="text-accent underline" href="/admin/schedule?tab=hours" onNavigate={guardNavigation}>Weekly hours</Link>}
           {canSchedule && <Link className="text-accent underline" href="/admin/schedule?tab=exceptions" onNavigate={guardNavigation}>Date exceptions</Link>}
-          {canBlock && <Link className="text-accent underline" href="/admin/bookings?tab=blocks" onNavigate={guardNavigation}>Block specific slots</Link>}
         </nav>
         <SimpleRows onViewChange={leaveEditor} rows={activeOnly ? rows.filter(row => row.status === "active" || row.id === editor?.key) : rows}
           renderDetails={(row) => editor?.key === row.id && <CourtEditor key={editor.court.updatedAt} id={editorId}
@@ -169,7 +168,7 @@ function CourtEditor({ id, editor, pending, error, submit, reload, changeDraft, 
           <OperationsField as="select" label="Operational status" name="status" value={draft.status} onChange={changeDraft} required error={fieldError("status")}>
             {courtStatuses.map((value) => <option key={value} value={value}>{statusLabels[value]}</option>)}
           </OperationsField>
-          {draft.status !== "active" && <p className="text-sm text-muted">This court will be unavailable until reactivated. Existing schedules and court blocks still apply after reactivation.</p>}
+          {draft.status !== "active" && <p className="text-sm text-muted">This court will be unavailable until reactivated. Existing schedules and date exceptions still apply after reactivation.</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit">{pending ? "Saving…" : "Save changes"}</Button>
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>

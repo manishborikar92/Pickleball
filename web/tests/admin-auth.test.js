@@ -37,9 +37,9 @@ test("admin password forms enforce confirmation and bcrypt UTF-8 length limits",
 });
 
 test("admin sign-in preserves supported navigation and rejects sensitive or ambiguous parameters", () => {
-  const path = "/admin/bookings?tab=blocks&group=active_blocks&from=2027-01-01&page=2";
+  const path = "/admin/bookings?tab=list&group=booked_sessions&from=2027-01-01&page=2";
   assert.equal(adminDestination(path), path);
-  for (const query of ["tab=blocks&tab=list", "tab=accounts", "phone=9876543210", "token=bad", "from=2027-02-30", "page=-1"]) {
+  for (const query of ["tab=blocks", "tab=list&tab=list", "tab=accounts", "phone=9876543210", "token=bad", "from=2027-02-30", "page=-1"]) {
     assert.equal(adminDestination("/admin/bookings?" + query), "/admin");
   }
   assert.equal(adminTabs("notifications", ["manage_bookings"], "delivery").activeTab, "activity");

@@ -17,7 +17,7 @@ test('baseline prevents both exact-start and overlapping active court reservatio
   const original = await reserve('09:00','10:00','confirmed');
   await rejectsConstraint(client, () => reserve('09:00','10:30','pending_payment'), (error) => ['23505','23P01'].includes(error.code));
   await rejectsConstraint(client, () => reserve('09:30','10:30','pending_payment'), { code: '23P01', constraint: 'booking_slots_no_overlap' });
-  await reserve('10:00','11:00','admin_block');
+  await reserve('10:00','11:00','walk_in');
   await reserve('09:30','10:30','expired');
   await client.query("INSERT INTO payments (booking_id,gateway,amount,status,updated_at) VALUES ($1,'cash',500,'success',now())", [original]);
 });

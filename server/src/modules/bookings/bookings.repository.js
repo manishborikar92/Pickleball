@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { getPrisma, readSnapshot } from '../../lib/prisma.js';
 import { AppError, ConflictError, NotFoundError } from '../../utils/api-error.js';
-import { formatTime, getBookingEndUtc, getBookingStartUtc, toDateValue, venueLocalDateTime, minutesToTimeDate, timeToMinutes } from './booking-time.js';
+import { formatTime, getBookingEndUtc, getBookingStartUtc, toDateValue } from './booking-time.js';
 import { DEFAULT_SWEEP_LIMIT } from './bookings.constants.js';
 import { occupyingStatuses } from '../venues/venue-calendar.js';
 import { withVenueCalendarLock } from '../venues/venue-calendar-lock.js';
@@ -15,7 +15,7 @@ import { couponEligibility, couponError } from '../venues/coupons.js';
 import { pricingRuleOrder } from '../venues/pricing-rules.js';
 import { ADMIN_ROLES, Permissions } from '../../shared/auth-constants.js';
 import { auditManagement, lockManagedUsers, requireCustomerGlobalPermission, requireManagementPermission } from '../../shared/admin-management.js';
-import { cancellationCredit, canReleaseBlock, isCancellableBooking } from './admin-booking-state.js';
+import { cancellationCredit, isCancellableBooking } from './admin-booking-state.js';
 import { voidBookingNotifications } from '../notifications/notifications.repository.js';
 import { readOverview } from './admin-overview.repository.js';
 import { issueAdministrativeWalletCredit } from '../users/wallet-credit.js';
@@ -138,7 +138,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       select: { id: true },
     });
     for (const { id } of expired) await expireHold(tx, id, now);
-    if (booking.bookingType !== 'admin_block') await lockWallet(tx, booking.userId);
+    await lockWallet(tx, booking.userId);
     const created = await tx.booking.create({ data: booking });
     await tx.bookingSlot.createMany({ data: slotUnits.map((unit) => ({ ...unit, bookingId: created.id })) });
     return created;
@@ -273,27 +273,22 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       return db().booking.findFirstOrThrow({ where: { venueId, id }, include: adminBookingInclude });
     },
 
-    async createAdminReservation({ tx, booking, slotUnits, player, currency, now, clock = () => now }) {
-      if (player) {
-        await lockPhoneNumbers(tx, player.phone);
-        const { user } = await findOrCreatePhoneUser(tx, player);
-        if (user.deletedAt) throw new ConflictError('This player account is unavailable', { code: 'PLAYER_UNAVAILABLE' });
-        booking = { ...booking, userId: user.id };
+    async createWalkIn({ tx, booking, slotUnits, player, currency, now, clock = () => now }) {
+      await lockPhoneNumbers(tx, player.phone);
+      const { user } = await findOrCreatePhoneUser(tx, player);
+      if (user.deletedAt) throw new ConflictError('This player account is unavailable', { code: 'PLAYER_UNAVAILABLE' });
+      const created = await writeReservation(tx, { booking: { ...booking, userId: user.id }, slotUnits, now });
+      if (created.couponId) {
+        const redemption = await checkRedemption(tx, created, player.phone, clock);
+        if (redemption.code) throw couponError(redemption.code);
+        await recordCouponUsage(tx, created, redemption.phone, redemption.now);
       }
-      const created = await writeReservation(tx, { booking, slotUnits, now });
-      if (player) {
-        if (created.couponId) {
-          const redemption = await checkRedemption(tx, created, player.phone, clock);
-          if (redemption.code) throw couponError(redemption.code);
-          await recordCouponUsage(tx, created, redemption.phone, redemption.now);
-        }
-        await tx.payment.create({ data: {
-          bookingId: created.id, gateway: 'cash', paymentMode: 'cash', status: 'success',
-          amount: created.totalAmount, currency,
-        } });
-        await issueRewards(tx, created, now);
-        await scheduleNotifications(tx, created, now);
-      }
+      await tx.payment.create({ data: {
+        bookingId: created.id, gateway: 'cash', paymentMode: 'cash', status: 'success',
+        amount: created.totalAmount, currency,
+      } });
+      await issueRewards(tx, created, now);
+      await scheduleNotifications(tx, created, now);
       return created;
     },
 
@@ -310,30 +305,14 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       };
       const { group, booking_type: type } = query;
       if (type) where.bookingType = type;
-      else if (group) where.bookingType = group.endsWith('_blocks') ? 'admin_block' : { not: 'admin_block' };
       if (group === 'booked_sessions' && !query.status) where.status = { in: ['confirmed', 'walk_in', 'completed'] };
       if (group === 'live_holds') Object.assign(where, { status: 'pending_payment', expiresAt: { gt: now } });
-      if (group === 'released_blocks') where.status = 'cancelled';
-      if (group === 'active_blocks' || group === 'past_blocks') {
-        const venue = await db().venue.findFirstOrThrow({ where: { id: venueId, isActive: true, deletedAt: null } });
-        const local = venueLocalDateTime(now, venue.timezone);
-        const date = toDateValue(local.date);
-        const end = minutesToTimeDate(timeToMinutes(local.time));
-        const active = group === 'active_blocks';
-        where.status = 'admin_block';
-        where.OR = [
-          { slotDate: active ? { gt: date } : { lt: date } },
-          { slotDate: date, sessionEndTime: active ? { gt: end } : { lte: end } },
-        ];
-      }
       const { rows, pagination } = await db().$transaction(async tx => {
         const total = await tx.booking.count({ where });
         const { skip, limit, pagination } = buildPagination(query, total, { clamp: true });
         const rows = await tx.booking.findMany({
           where, skip, take: limit, include: adminBookingInclude,
-          orderBy: group === 'active_blocks'
-            ? [{ slotDate: 'asc' }, { sessionStartTime: 'asc' }, { id: 'asc' }]
-            : [{ slotDate: 'desc' }, { sessionStartTime: 'desc' }, { id: 'desc' }],
+          orderBy: [{ slotDate: 'desc' }, { sessionStartTime: 'desc' }, { id: 'desc' }],
         });
         return { rows, pagination };
       }, { isolationLevel: 'RepeatableRead' });
@@ -350,7 +329,7 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
       if (allowedVenues.has(venueId)) {
         const [bookings, credits] = await Promise.all([
           db().booking.findMany({
-            where: { userId: { in: eligibleUsers }, bookingType: { not: 'admin_block' }, venueId: { notIn: [...allowedVenues] } },
+            where: { userId: { in: eligibleUsers }, venueId: { notIn: [...allowedVenues] } },
             distinct: ['userId'], select: { userId: true },
           }),
           db().walletTransaction.findMany({
@@ -417,23 +396,6 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
           metadata: { request_key: requestKey, reason, result },
         });
         return { ...result, replay: false };
-      });
-    },
-
-    async releaseAdminBlock({ venueId, id, principal, requestId, clock }) {
-      return withVenueCalendarLock({ db: db(), venueId }, async (tx, venue) => {
-        const booking = await lockVenueBooking(tx, venueId, id);
-        await lockManagedUsers(tx, principal.subject);
-        await requireManagementPermission(tx, principal, venueId, Permissions.MANAGE_BOOKINGS, clock());
-        if (!canReleaseBlock(booking, venue.timezone, clock())) {
-          throw new ConflictError('Court block cannot be released in its current state or time window', { code: 'INVALID_BLOCK_STATE' });
-        }
-        const released = await cancelSlots(tx, booking);
-        await auditManagement(tx, {
-          principal, venueId, userId: booking.userId, action: 'booking:block_released', resourceId: id, requestId,
-          metadata: { released_slot_count: released },
-        });
-        return { booking_id: id, booking_type: 'admin_block', status: 'cancelled', released_slot_count: released };
       });
     },
 
@@ -658,7 +620,6 @@ export const createBookingsRepository = ({ prisma, rewardIssuance, notificationP
         where: {
           id: bookingId,
           userId,
-          bookingType: { not: 'admin_block' },
         },
         include: {
           venue: {

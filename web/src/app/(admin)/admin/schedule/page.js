@@ -7,13 +7,13 @@ import { FormAlert } from "@/components/shared";
 import { getScheduleFilters } from "@/lib/schemas/admin-operations";
 
 async function ScheduleContent({ searchParams }) {
-  const { params, venue, permissions, tabs, activeTab } = await getAdminPage("schedule", searchParams);
+  const { params, venue, tabs, activeTab } = await getAdminPage("schedule", searchParams);
   if (!activeTab) return <FormAlert message="You cannot edit schedules at this venue." />;
   const { query, filterError } = getScheduleFilters(params, getTodayDateString(venue.timezone));
   const queryString = new URLSearchParams(query);
   queryString.delete("history");
   const props = await getAdminSchedule(venue.id, filterError || activeTab !== "exceptions" ? null : queryString);
-  return <ScheduleManager {...{ tabs, activeTab }} canBlock={permissions.includes("manage_bookings")} {...props} query={query} filterError={filterError} />;
+  return <ScheduleManager {...{ tabs, activeTab }} {...props} query={query} filterError={filterError} />;
 }
 
 export default async function SchedulePage({ searchParams }) {

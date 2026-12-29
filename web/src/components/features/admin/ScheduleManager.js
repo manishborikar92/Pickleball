@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { deleteScheduleException, saveOperatingHours, saveScheduleException } from "@/lib/actions/adminOperations";
 import { useRouter } from "next/navigation";
@@ -24,7 +23,7 @@ export function ScheduleManager({ tabs, activeTab, ...props }) {
   );
 }
 
-function SchedulePanel({ calendar, exceptions, pagination, query, filterError, activeTab, canBlock }) {
+function SchedulePanel({ calendar, exceptions, pagination, query, filterError, activeTab }) {
   const { schedules } = calendar;
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -83,7 +82,7 @@ function SchedulePanel({ calendar, exceptions, pagination, query, filterError, a
             <h2 id="exceptions" ref={fallbackFocus} tabIndex={-1} className="text-lg font-bold">Date exceptions</h2>
             <Button onClick={(event) => openEditor(event, "exception")} type="button" disabled={pending} {...disclosure("exception:new")}>Add exception</Button>
           </div>
-          <p className="text-sm text-muted">A timed closure removes every slot it overlaps. {canBlock && <Link className="text-accent underline" href="/admin/bookings?tab=blocks" onNavigate={guardNavigation}>Reserve specific slots with court blocks</Link>}</p>
+          <p className="text-sm text-muted">A timed closure removes every slot it overlaps.</p>
           {editor?.key === "exception:new" && form}
           <form method="get" onSubmit={guardNavigation} aria-label="Daily exception filters" className="flex flex-wrap items-end gap-3">
             <input type="hidden" name="tab" value="exceptions" />

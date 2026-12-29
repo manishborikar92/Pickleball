@@ -46,7 +46,7 @@ export function buildAdminOverview({ context, date, revenue, pending, bookings, 
     stats: {
       revenue_today: revenue, utilization: capacity ? Math.round(reserved / capacity * 10000) / 100 : null,
       pending_holds: pending, active_courts: courts.filter(({ status }) => status === 'active').length,
-      booking_count: bookings.filter(({ status, bookingType }) => bookingType !== 'admin_block' && customerStatuses.includes(status)).length,
+      booking_count: bookings.filter(({ status }) => customerStatuses.includes(status)).length,
       capacity_court_minutes: capacity, reserved_court_minutes: reserved,
     },
     courts: courts.map(serializeCourt),

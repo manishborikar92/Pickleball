@@ -26,7 +26,7 @@ The Next.js 16 App Router frontend provides the user interface, booking dashboar
 
 ### Auth Architecture
 - **Session check**: Server layouts/pages call `verifySession()` (memoized via React `cache()`), which reads cookies and calls `/api/v1/users/me`
-- **Admin tabs**. `lib/admin-navigation.js` defines the available tabs and redirect filters. `AdminTabs` uses the URL for top-level tab selection. The active venue determines accessible panels. Use `/admin/bookings?tab=blocks` for court blocks and `/admin/notifications?tab=activity` for delivery history.
+- **Admin tabs**. `lib/admin-navigation.js` defines the available tabs and redirect filters. `AdminTabs` uses the URL for top-level tab selection. The active venue determines accessible panels. Use `/admin/notifications?tab=activity` for delivery history.
 - **Pricing**. `/admin/pricing` opens on Base rates. Operators with `edit_pricing` can set ₹ per slot, review the effect of recurring timed discounts and preview prices without coupons or availability checks. Price adjustments and Coupons use the same venue permission. The adjustment form supports active and inactive saves. More options contains environment and priority. Delete rule requires confirmation and refreshes the list before a retry.
 - **Admin documentation**. Open Administration → Documentation or visit `/admin/documentation`. The server filters the topic index and screenshots by current venue permissions. Search stays in the browser. See [ADR-018](../docs/adrs/ADR-018-admin-documentation.md).
 - **Admin password changes and users**: Restricted sessions use `/admin/change-password` and API-authoritative force status. `/admin/users` provides the venue account directory, invitations, lifecycle controls, customer history, credits and phone changes. Permissions are resolved by the backend, and login shows the actual lockout expiry in IST.
@@ -39,7 +39,7 @@ For guide verification, run `npm run test -- --test-name-pattern="guide|topics|s
 
 With `ADMIN_DESKTOP_AUDIT=1`, run `npm run test:e2e -- dashboard-responsive` against the same fixture for dashboard navigation, inherited theme, reservation groups, wallet, rewards and profile checks. The shared shell in `src/components/layout/DashboardShell.js` uses Tailwind utilities and the site theme. The suite checks header and sidebar divider alignment, drawer focus and scroll locking, active-link styling and ten widths and saves desktop, tablet and mobile screenshots under `.next/lifecycle-test-results`. Set `DASHBOARD_BROWSER_CHANNEL` to `chrome` or `msedge` for the corresponding installed browser. Run channels serially.
 
-The overview spec covers authorized venue selection, empty analytics and API-error recovery. The operations spec covers cancellation confirmation, credited customer wallet/history, block release and restored public availability on the same fixture.
+The overview spec covers authorized venue selection, empty analytics and API-error recovery. The operations spec covers cancellation confirmation, credited customer wallet/history, and public availability after cancellation on the same fixture.
 
 ### Data & Dependency Direction
 The dependency direction is strictly one-way: `app/` (routing/composition) → inner reusable

@@ -102,7 +102,7 @@ test('admin courts are venue scoped and preserve reservations and court identity
     await auth(http.get(`${base}/courts`), restricted).expect(401);
   });
 
-  await t.test('active commitments block a closure; past, released and administrative intervals remain intact', async () => {
+  await t.test('active commitments block a closure; past bookings and date exceptions remain intact', async () => {
     const court = await fixture.court('Commitments');
     const second = await fixture.court('Multi-court');
     const unrelated = await fixture.court('Unrelated');
@@ -147,18 +147,17 @@ test('admin courts are venue scoped and preserve reservations and court identity
     const futureConflict = await patch(court.id, change(await read(court.id), { status: 'offline' })).expect(409);
     assert.equal(futureConflict.body.data.booking_id, future.id);
     await prisma.booking.delete({ where: { id: future.id } });
-    const block = await auth(http.post(`${base}/bookings/block`), staff).set('Idempotency-Key', randomUUID()).send({
-      ...selection([court.id], tomorrow, '18:00'), reason: 'Inspection',
+    await auth(http.post(base + '/exceptions'), admin).send({
+      court_id: court.id, exception_date: tomorrow, exception_type: 'blocked',
+      open_time: '18:00', close_time: '19:00', reason: 'Inspection',
     }).expect(201);
     await patch(court.id, change(await read(court.id), { status: 'offline' })).expect(200);
     assert.equal((await available()).some(({ court_id }) => court_id === court.id), false);
     await hold([court.id]).expect(400);
     await http.post(`${api}/bookings/price-preview`).send({ ...selection([court.id]), venue_id: venue.id }).expect(400);
     await auth(http.post(`${base}/bookings/walk-in/price-preview`), staff).send(selection([court.id], today, '15:00')).expect(400);
-    await auth(http.post(`${base}/bookings/block`), staff).set('Idempotency-Key', randomUUID()).send({ ...selection([court.id]), reason: 'Denied' }).expect(400);
     await patch(court.id, change(await read(court.id), { status: 'active' })).expect(200);
     assert.equal((await available()).find(({ court_id }) => court_id === court.id).slots.find(({ start_time }) => start_time === '18:00').status, 'blocked');
-    assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: block.body.data.id } })).status, 'admin_block');
   });
 
   await t.test('competing reservation writes and closure serialize at the venue lock', async () => {
@@ -177,14 +176,6 @@ test('admin courts are venue scoped and preserve reservations and court identity
       }),
     ]);
     assert.ok((walkClosure.status === 200 && walk.status === 400) || (walkClosure.status === 409 && walk.status === 201));
-    const blockCourt = await fixture.court('Competing block');
-    const [blockClosure, block] = await Promise.all([
-      patch(blockCourt.id, change(blockCourt, { status: 'offline' })),
-      auth(http.post(`${base}/bookings/block`), staff).set('Idempotency-Key', randomUUID()).send({ ...selection([blockCourt.id]), reason: 'Race' }),
-    ]);
-    assert.equal(blockClosure.status, 200);
-    assert.ok([201, 400].includes(block.status));
-    assert.equal((await read(blockCourt.id)).status, 'offline');
   });
 
   const paymentFixture = async (court, walletCredits) => {

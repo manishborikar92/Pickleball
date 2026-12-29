@@ -880,7 +880,7 @@ export const createOpenApiSpec = ({ config } = {}) => {
         get: {
           tags: ['Users'],
           summary: 'List current user bookings',
-          description: 'Requires onboarding. Returns the authenticated user’s non-block bookings in descending reservation date and start time, with ascending booking ID as the final ordering field. Out-of-range pages return an empty data array with the requested page, limit and filtered total.',
+          description: 'Requires onboarding. Returns the authenticated user’s bookings in descending reservation date and start time, with ascending booking ID as the final ordering field. Out-of-range pages return an empty data array with the requested page, limit and filtered total.',
           security: [{ bearerAuth: [] }],
           parameters: [
             { name: 'group', in: 'query', example: 'past', description: 'Upcoming includes ongoing sessions and orders by start instant ascending.', schema: { type: 'string', enum: ['upcoming', 'past', 'cancelled'] } },

@@ -1,4 +1,4 @@
-import { auditConfiguration, auditManagement, requireManagementPermission } from '../../shared/admin-management.js';
+import { auditManagement, requireManagementPermission } from '../../shared/admin-management.js';
 import { Permissions } from '../../shared/auth-constants.js';
 import { createHash } from 'node:crypto';
 import {
@@ -129,7 +129,7 @@ const serializeAdminBooking = (booking, now) => {
     slot_date: toDateOnly(booking.slotDate),
     session_start_time: formatTime(booking.sessionStartTime),
     session_end_time: formatTime(booking.sessionEndTime),
-    player_name: booking.bookingType === 'admin_block' ? null : booking.user?.name,
+    player_name: booking.user?.name,
     notes: booking.notes,
     total_amount: Number(booking.totalAmount),
     courts: [...new Map(booking.slots.map(({ court }) => [court.id, { id: court.id, name: court.name }])).values()],
@@ -188,7 +188,6 @@ export const createBookingsService = ({
       tx, coupon: context.coupon, venueId: input.venue_id, userId, phone, now,
     });
     const quote = pricingService.buildQuote({
-      kind,
       courts: selection.courts,
       slotDate: input.slot_date,
       slotStartTimes: selection.slotStartTimes,
@@ -287,8 +286,8 @@ export const createBookingsService = ({
       }
     },
 
-    getAdminAvailability({ venueId, date, kind }) {
-      return availabilityService.getAvailability({ venueId, date, kind });
+    getWalkInAvailability({ venueId, date }) {
+      return availabilityService.getAvailability({ venueId, date, kind: 'walk_in' });
     },
 
     async listAdminBookings({ venueId, query, principal }) {
@@ -311,12 +310,6 @@ export const createBookingsService = ({
       return result;
     },
 
-    async releaseAdminBlock(context) {
-      const result = await repository.releaseAdminBlock({ ...context, clock });
-      logger.info('Admin block released', { venueId: context.venueId, bookingId: context.id, actorId: context.principal.subject, requestId: context.requestId });
-      return result;
-    },
-
     async previewWalkIn({ venueId, input }) {
       const phone = input.player_phone && normalizeIndianPhone(input.player_phone);
       if (input.player_phone && !phone) throw new BadRequestError('Enter a valid Indian mobile number', { code: 'INVALID_PHONE' });
@@ -324,19 +317,19 @@ export const createBookingsService = ({
       return { ...quote, currency: context.venue.currency };
     },
 
-    async createAdminBooking({ venueId, principal, actorId, requestKey, requestId, kind, input }) {
-      const player = kind === 'walk_in' ? { phone: normalizeIndianPhone(input.player_phone), name: input.player_name } : null;
-      if (player && !player.phone) throw new BadRequestError('Enter a valid Indian mobile number', { code: 'INVALID_PHONE' });
+    async createWalkIn({ venueId, principal, actorId, requestKey, requestId, input }) {
+      const player = { phone: normalizeIndianPhone(input.player_phone), name: input.player_name };
+      if (!player.phone) throw new BadRequestError('Enter a valid Indian mobile number', { code: 'INVALID_PHONE' });
       const normalized = {
-        kind,
+        kind: 'walk_in',
         venue_id: venueId,
         court_ids: [...input.court_ids].sort(),
         slot_date: input.slot_date,
         slot_start_times: [...input.slot_start_times].sort(),
-        notes: input.notes ?? input.reason ?? null,
-        ...(player && input.coupon_code ? { coupon_code: input.coupon_code } : {}),
+        notes: input.notes ?? null,
+        ...(input.coupon_code ? { coupon_code: input.coupon_code } : {}),
         player,
-        cash: player ? input.amount_paid : null,
+        cash: input.amount_paid,
       };
       const fingerprint = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
       const identity = { venueId, actorId, requestKey };
@@ -344,20 +337,19 @@ export const createBookingsService = ({
       let result;
       try {
         result = await repository.withReservation(venueId, async (tx) => {
-          await requireManagementPermission(tx, principal, venueId,
-            kind === 'walk_in' ? Permissions.WALK_IN_ENTRY : Permissions.MANAGE_BOOKINGS, clock());
+          await requireManagementPermission(tx, principal, venueId, Permissions.WALK_IN_ENTRY, clock());
           const existing = await repository.findAdminRequest({ tx, ...identity });
           if (existing) return replayBookingRequest(existing, fingerprint);
           const now = clock();
-          const { context, quote } = await buildValidatedQuote({ input: normalized, kind, phone: player?.phone, tx, now });
-          if (player && Math.round(input.amount_paid * 100) !== Math.round(quote.price_breakdown.total * 100)) {
+          const { context, quote } = await buildValidatedQuote({ input: normalized, kind: 'walk_in', phone: player.phone, tx, now });
+          if (Math.round(input.amount_paid * 100) !== Math.round(quote.price_breakdown.total * 100)) {
             throw new ConflictError('Cash received must match the current quote', {
               code: 'CASH_QUOTE_CHANGED', expected_amount: quote.price_breakdown.total, currency: context.venue.currency,
             });
           }
-          const data = reservationData({ input: normalized, quote, type: kind, status: kind, userId: actorId });
+          const data = reservationData({ input: normalized, quote, type: 'walk_in', status: 'walk_in' });
           slotUnits = data.slotUnits;
-          const booking = await repository.createAdminReservation({
+          const booking = await repository.createWalkIn({
             tx, slotUnits, player, currency: context.venue.currency, now, clock,
             booking: {
               ...data.booking, createdBy: actorId, requestKey,
@@ -365,13 +357,9 @@ export const createBookingsService = ({
               requestFingerprint: fingerprint, notes: normalized.notes,
             },
           });
-          if (kind === 'admin_block') {
-            await auditConfiguration(tx, { principal, venueId, requestId }, 'booking:block_created', booking.id);
-          } else {
-            await auditManagement(tx, {
-              principal, venueId, requestId, userId: booking.userId, action: 'booking:walk_in_created', resourceId: booking.id,
-            });
-          }
+          await auditManagement(tx, {
+            principal, venueId, requestId, userId: booking.userId, action: 'booking:walk_in_created', resourceId: booking.id,
+          });
           return { id: booking.id, replay: false };
         });
       } catch (error) {
@@ -386,7 +374,7 @@ export const createBookingsService = ({
       }
       if (!result.replay) {
         logger.info('Admin booking recorded', {
-          operation: kind, venueId, actorId, requestId, bookingId: result.id, slots: slotUnits.length,
+          operation: 'walk_in', venueId, actorId, requestId, bookingId: result.id, slots: slotUnits.length,
         });
       }
       const booking = serializeAdminBooking(await repository.getAdminBooking(venueId, result.id), clock());

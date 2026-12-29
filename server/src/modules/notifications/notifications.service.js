@@ -11,7 +11,7 @@ const UPCOMING_STATUSES = new Set(['confirmed', 'walk_in']);
 /** Booking statuses that mean the session is over and reviewed-out (review is valid). */
 const COMPLETED = 'completed';
 /** Booking statuses that void any pending notification (no message should ever go out). */
-const VOID_STATUSES = new Set(['cancelled', 'expired', 'admin_block', 'pending_payment']);
+const VOID_STATUSES = new Set(['cancelled', 'expired', 'pending_payment']);
 
 const serializeSettings = (settings, mode) => ({
   transport_mode: mode,
