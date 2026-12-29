@@ -83,7 +83,7 @@ test("manage locked accounts and customer credits and verify a replacement phone
   await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(page.getByText(`${newPhone} · Verified`)).toBeVisible();
   const updated = await expectConfirmation(page, "Customer phone updated.");
-  await capture(page, "phone-updated", updated.locator(".."));
+  await capture(page, "phone-updated", updated);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("tab", { name: /^bookings$/i }).click({ timeout: 10000 });
   await expect(page.getByRole("table")).toBeVisible();

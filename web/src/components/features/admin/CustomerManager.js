@@ -3,7 +3,7 @@
 import { AdminTabs } from "./AdminTabs";
 import { useAdminConfirmation } from "./AdminConfirmDialog";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, Card, FormAlert, FormField, Input, Textarea, useToast } from "@/components/shared";
+import { Button, Card, FormAlert, FormField, Input, Textarea, useClearToast, useToast } from "@/components/shared";
 import { Currency, StatusBadge } from "@/components/shared/Table";
 import { TablePagination } from "@/components/shared/Table/TablePagination";
 import { getCustomerHistory, issueCustomerCredit, searchCustomers, updateCustomerPhone } from "@/lib/actions/admin-users";
@@ -11,12 +11,14 @@ import { fail } from "@/lib/actions/result";
 import { formatDateTime, formatTime12Hour } from "@/lib/formatters";
 
 export function CustomerManager({ venue }) {
+  const clearConfirmations = useClearToast();
   const [phone, setPhone] = useState("");
   const [result, setResult] = useState(null);
   const [pending, start] = useTransition();
   const [customer, setCustomer] = useState(null);
   function search(event) {
     event.preventDefault();
+    clearConfirmations();
     setCustomer(null);
     setResult(null);
     start(async () => {
@@ -35,11 +37,12 @@ export function CustomerManager({ venue }) {
       <FormAlert message={result && !result.ok ? result.error.message : null} />
       {result?.ok && !customer && <p role="status" className="text-sm text-muted">No customer found at this venue.</p>}
     </Card>
-    {customer && <CustomerDetails key={customer.id} {...{ customer, venue }} onChange={setCustomer} />}
+    {customer && <CustomerDetails key={customer.id} {...{ customer, venue }} onChange={updated => setCustomer(current => current?.id === updated.id ? updated : current)} />}
   </>;
 }
 
 function CustomerDetails({ customer, venue, onChange }) {
+  const clearConfirmations = useClearToast();
   const [kind, setKind] = useState("bookings");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -59,12 +62,12 @@ function CustomerDetails({ customer, venue, onChange }) {
     {venue.permissions.includes("manage_courts") && <PhoneChangeForm customer={customer} venue={venue} onChange={onChange} />}
     <AdminTabs label="Customer history" activeTab={kind}
       tabs={["bookings", ...(canCredits ? ["wallet"] : []), "rewards"].map(id => ({ id, label: id[0].toUpperCase() + id.slice(1) }))}
-      onSelect={tab => { setKind(tab); setPage(1); setBookingId(""); }}>
+      onSelect={tab => { clearConfirmations(); setKind(tab); setPage(1); setBookingId(""); }}>
     {!response && <p role="status" className="text-muted">Loading {kind}…</p>}
     {response && !response.ok && <><FormAlert message={response.error.message} /><Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>Retry</Button></>}
     {response?.ok && <>
       {kind === "wallet" && <><p className="text-lg">Global wallet balance <Currency value={response.data.meta.balance} /></p><CreditForm customer={customer} venue={venue} bookingId={bookingId} refresh={() => { setBookingId(""); setPage(1); setRevision((value) => value + 1); }} /></>}
-      <HistoryTable kind={kind} rows={response.data.data} onCredit={canCredits ? id => { setBookingId(id); setKind("wallet"); setPage(1); } : null} />
+      <HistoryTable kind={kind} rows={response.data.data} onCredit={canCredits ? id => { clearConfirmations(); setBookingId(id); setKind("wallet"); setPage(1); } : null} />
       {pagination?.total > 0 && <TablePagination page={pagination.page} pageSize={pagination.limit} totalCount={pagination.total} onPageChange={setPage} />}
     </>}
     </AdminTabs>

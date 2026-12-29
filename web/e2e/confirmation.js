@@ -5,7 +5,10 @@ export async function expectConfirmation(page, message) {
   await expect(status).toHaveCount(1);
   await expect(status).toHaveText(message);
   await expect(status).toHaveAttribute("aria-atomic", "true");
-  await expect(page.getByText(message, { exact: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Dismiss confirmation" })).toBeVisible();
-  return status;
+  const dismiss = page.getByRole("button", { name: "Dismiss confirmation" });
+  await expect(dismiss).toHaveCount(1);
+  const toast = dismiss.locator("..");
+  await expect(toast.getByText(message, { exact: true })).toBeVisible();
+  await expect(page.getByText(message, { exact: true })).toHaveCount(2);
+  return toast;
 }

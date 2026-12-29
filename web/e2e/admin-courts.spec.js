@@ -139,11 +139,23 @@ test("court details, closure conflicts, stale edits and daily exception filters"
       await expect(editor).toHaveCount(0);
       await expectConfirmation(page, "Court details saved.");
     }
+    // A custom modal hides the visual toast without removing the live region.
+    await page.evaluate(() => {
+      const modal = document.createElement("div");
+      modal.id = "toast-test-dialog";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      document.body.append(modal);
+    });
+    await expect(dismiss).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Court details saved." })).toHaveCount(1);
+    await page.locator("#toast-test-dialog").evaluate(modal => modal.remove());
+    await page.waitForTimeout(3000);
     await dismiss.hover();
     await page.waitForTimeout(6200);
     await expect(dismiss).toBeVisible();
     await page.mouse.move(0, 0);
-    await expect(dismiss).toHaveCount(0, { timeout: 8000 });
+    await expect(dismiss).toHaveCount(0, { timeout: 4500 });
     await expect(editRenamed).toBeFocused();
 
     const customerContext = await browser.newContext();

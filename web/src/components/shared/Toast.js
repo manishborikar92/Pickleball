@@ -2,15 +2,14 @@
 
 import { CheckCircle, X } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { createContext, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "./Button";
 
 const ToastContext = createContext(null);
 const DISPLAY_MS = 6000;
 
-// Reset on navigation between workflows, including tabs, but keep the
-// confirmation through router.refresh() and pagination after a deletion.
-function ToastScope({ clear }) {
+// Keep confirmations through router.refresh() and pagination after a deletion.
+function ClearOnNavigation({ clear }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const tab = params.get("tab");
@@ -20,80 +19,114 @@ function ToastScope({ clear }) {
 }
 
 export function ToastProvider({ children }) {
-  const [message, setMessage] = useState("");
-  const current = useRef(null);
+  const [notice, setNotice] = useState(null);
+  const workflow = useRef(0);
+  const nextId = useRef(0);
 
   const clear = useCallback(() => {
-    current.current = null;
-    setMessage("");
+    workflow.current += 1;
+    setNotice(null);
   }, []);
 
-  // Start at submission, before validation. Only this attempt can publish
-  // its result, once, even if the editor or its row has since unmounted.
-  const beginConfirmation = useCallback(() => {
-    clear();
-    function showSuccess(text) {
-      if (current.current !== showSuccess) return;
-      current.current = null;
-      setMessage(text);
-    }
-    current.current = showSuccess;
-    return showSuccess;
-  }, [clear]);
+  const begin = useCallback(() => {
+    const startedIn = workflow.current;
+    setNotice(null);
+    return (message) => {
+      if (workflow.current === startedIn) setNotice({ id: nextId.current++, message });
+    };
+  }, []);
+
+  const dismiss = useCallback((displayed) => {
+    setNotice(current => current === displayed ? null : current);
+  }, []);
+
+  const context = useMemo(() => ({ begin, clear }), [begin, clear]);
 
   return (
-    <ToastContext.Provider value={beginConfirmation}>
+    <ToastContext.Provider value={context}>
       {children}
-      <Suspense fallback={null}><ToastScope clear={clear} /></Suspense>
-      <ToastHost message={message} clear={clear} />
+      <Suspense fallback={null}><ClearOnNavigation clear={clear} /></Suspense>
+      <div className="sr-only" role="status" aria-atomic="true">
+        {notice && <span key={notice.id}>{notice.message}</span>}
+      </div>
+      {notice && <ToastHost notice={notice} dismiss={dismiss} />}
     </ToastContext.Provider>
   );
 }
 
 export function useToast() {
-  const beginConfirmation = useContext(ToastContext);
-  if (!beginConfirmation) throw new Error("useToast requires ToastProvider.");
-  return beginConfirmation;
+  const { begin } = useContext(ToastContext);
+  const attempt = useRef(null);
+
+  return useCallback(() => {
+    const publish = begin();
+    attempt.current = publish;
+    return (message) => {
+      if (attempt.current !== publish) return;
+      attempt.current = null;
+      publish(message);
+    };
+  }, [begin]);
 }
 
-function ToastHost({ message, clear }) {
+export function useClearToast() {
+  return useContext(ToastContext).clear;
+}
+
+function ToastHost({ notice, dismiss }) {
   const host = useRef(null);
   const previousFocus = useRef(null);
-  const [paused, setPaused] = useState(false);
   const [above, setAbove] = useState(false);
 
   useEffect(() => {
-    if (!message || paused) return;
-    let timer;
+    const element = host.current;
     let remaining = DISPLAY_MS;
+    let hovered = element.matches(":hover");
+    let focused = element.contains(document.activeElement);
+    let timer;
     let started;
-    function updateTimer() {
-      if (document.hidden) {
+
+    function syncTimer() {
+      if (hovered || focused || document.hidden) {
+        if (started === undefined) return;
         clearTimeout(timer);
-        if (started !== undefined) remaining -= performance.now() - started;
+        remaining -= performance.now() - started;
         started = undefined;
       } else if (started === undefined) {
         started = performance.now();
-        timer = setTimeout(clear, remaining);
+        timer = setTimeout(() => dismiss(notice), remaining);
       }
     }
-    updateTimer();
-    document.addEventListener("visibilitychange", updateTimer);
+
+    const enter = () => { hovered = true; syncTimer(); };
+    const leave = () => { hovered = false; syncTimer(); };
+    const focusIn = () => { focused = true; syncTimer(); };
+    const focusOut = (event) => { focused = element.contains(event.relatedTarget); syncTimer(); };
+
+    syncTimer();
+    element.addEventListener("mouseenter", enter);
+    element.addEventListener("mouseleave", leave);
+    element.addEventListener("focusin", focusIn);
+    element.addEventListener("focusout", focusOut);
+    document.addEventListener("visibilitychange", syncTimer);
     return () => {
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", updateTimer);
+      element.removeEventListener("mouseenter", enter);
+      element.removeEventListener("mouseleave", leave);
+      element.removeEventListener("focusin", focusIn);
+      element.removeEventListener("focusout", focusOut);
+      document.removeEventListener("visibilitychange", syncTimer);
     };
-  }, [message, clear, paused]);
+  }, [notice, dismiss]);
 
   useLayoutEffect(() => {
-    if (!message) return;
+    const element = host.current;
     function avoidFocus() {
-      const element = host.current;
       const active = document.activeElement;
-      if (!element || !active || element.contains(active)) return;
+      if (!active || element.contains(active)) return;
       const control = active.getBoundingClientRect();
       const toast = element.getBoundingClientRect();
-      const bottom = window.innerHeight - 16;
+      const bottom = window.innerHeight - parseFloat(getComputedStyle(element).paddingBottom);
       setAbove(active !== document.body && control.right > toast.left && control.left < toast.right &&
         control.bottom > bottom - toast.height && control.top < bottom);
     }
@@ -106,38 +139,39 @@ function ToastHost({ message, clear }) {
       window.removeEventListener("resize", avoidFocus);
       window.removeEventListener("scroll", avoidFocus, true);
     };
-  }, [message]);
+  }, [notice]);
 
-  function dismiss() {
-    const target = previousFocus.current;
-    if (host.current.contains(document.activeElement) && target?.isConnected && !target.disabled) {
-      target.focus({ preventScroll: true });
+  function close() {
+    if (host.current.contains(document.activeElement)) {
+      const target = previousFocus.current;
+      target?.focus({ preventScroll: true });
+      if (host.current.contains(document.activeElement)) {
+        document.querySelector("main")?.focus({ preventScroll: true });
+      }
     }
-    setPaused(false);
-    clear();
+    dismiss(notice);
   }
 
   return (
     <div ref={host}
-      className={`fixed inset-x-4 z-40 sm:left-auto sm:w-96 [body:has([aria-modal=true])_&]:invisible ${above ? "top-[max(1rem,env(safe-area-inset-top))]" : "bottom-[max(1rem,env(safe-area-inset-bottom))]"} ${message ? "flex items-center gap-3 rounded-xl border border-line bg-surface-high py-2 pr-2 pl-4 text-sm font-semibold text-foreground shadow-xl" : "sr-only"}`}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(host.current.contains(document.activeElement))}
-      onFocus={event => { previousFocus.current = event.relatedTarget; setPaused(true); }}
-      onBlur={() => setPaused(host.current.matches(":hover"))}
+      className={`pointer-events-none fixed inset-x-4 z-40 flex sm:left-auto sm:w-96 [body:has([aria-modal=true],[open]:modal)_&]:invisible ${above ? "top-0 pt-[max(1rem,env(safe-area-inset-top))]" : "bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))]"}`}
+      onFocus={event => { previousFocus.current = event.relatedTarget; }}
       onKeyDown={event => {
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          dismiss();
+          close();
         }
       }}
     >
-      {message && <CheckCircle className="size-5 shrink-0 text-accent" aria-hidden="true" />}
-      <div role="status" aria-atomic="true" className="min-w-0 flex-1 break-words">{message}</div>
-      {message && <Button type="button" variant="ghost" aria-label="Dismiss confirmation"
-        className="size-11 shrink-0 p-0 motion-reduce:transition-none" onClick={dismiss}>
-        <X className="size-5" aria-hidden="true" />
-      </Button>}
+      <div className="pointer-events-auto flex w-full items-center gap-3 rounded-xl border border-line bg-surface-high py-2 pr-2 pl-4 text-sm font-semibold text-foreground shadow-xl">
+        <CheckCircle className="size-5 shrink-0 text-accent" aria-hidden="true" />
+        <p aria-hidden="true" className="min-w-0 flex-1 break-words">{notice.message}</p>
+        <Button type="button" variant="ghost" aria-label="Dismiss confirmation"
+          className="size-11 shrink-0 p-0 motion-reduce:transition-none" onClick={close}>
+          <X className="size-5" aria-hidden="true" />
+        </Button>
+      </div>
     </div>
   );
 }
