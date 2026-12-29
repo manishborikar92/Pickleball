@@ -26,7 +26,7 @@ export const topics = [
   { id: "exceptions", title: "Date exceptions", page: "schedule", tab: "exceptions", terms: "closure holiday modified hours timed delete" },
   { id: "courts", title: "Courts", page: "courts", terms: "maintenance offline active surface name environment" },
   { id: "rates", title: "Base rates", page: "pricing", tab: "rates", terms: "court slot price effective preview tax missing invalid" },
-  { id: "rules", title: "Price adjustments", page: "pricing", tab: "rules", terms: "priority time court modifier timed discount recurring adjustment" },
+  { id: "rules", title: "Price adjustments", page: "pricing", tab: "rules", terms: "priority time court environment timed discount recurring adjustment delete rule inactive" },
   { id: "coupons", title: "Coupons", page: "pricing", tab: "coupons", terms: "discount promo code usage limit validity" },
   { id: "activity", title: "Activity log", page: "notifications", tab: "activity", terms: "whatsapp notifications attempts status failed simulation" },
   { id: "delivery", title: "Delivery settings", page: "notifications", tab: "delivery", terms: "whatsapp reminders review requests switches" },

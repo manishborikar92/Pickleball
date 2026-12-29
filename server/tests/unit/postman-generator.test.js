@@ -103,6 +103,10 @@ test('generated court administration requests use venue and court IDs and the ob
   const rate = admin.item.find(({ request }) => request.url.raw.endsWith('/base-rates/:courtId')).request;
   assert.equal(rate.method, 'PUT');
   assert.equal(JSON.parse(rate.body.raw).expected_updated_at, '{{baseRateUpdatedAt}}');
+  const remove = admin.item.find(({ request }) => request.method === 'DELETE' && request.url.raw.includes('/pricing-rules/')).request;
+  assert.equal(remove.auth.type, 'bearer');
+  assert.deepEqual(remove.url.variable, [{ key: 'venueId', value: '{{venueId}}' }, { key: 'id', value: '{{pricingRuleId}}' }]);
+  assert.deepEqual(remove.url.query, [{ key: 'expected_updated_at', value: '{{pricingRuleUpdatedAt}}' }]);
   const preview = admin.item.find(({ request }) => request.url.raw.includes('/pricing-preview?')).request;
   assert.deepEqual(preview.url.query.map(({ key }) => key), ['court_id', 'slot_date', 'slot_start_time']);
   const list = admin.item.find(({ request }) => request.url.raw.endsWith('/courts')).request;

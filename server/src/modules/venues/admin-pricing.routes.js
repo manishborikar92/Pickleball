@@ -53,5 +53,12 @@ export const createAdminPricingRouter = ({ service, requireVenuePermission }) =>
     router.post(path, ...authorize(), validate(createSchema), write(201));
     router.patch(`${path}/:id`, ...authorize(calendarItemParams), validate(patchSchema.keys({ expected_updated_at: expectedRevision }).min(2)), write(200));
   }
+  const revisionQuery = Joi.object({ expected_updated_at: expectedRevision }).prefs({ stripUnknown: false });
+  router.delete('/pricing-rules/:id', ...authorize(calendarItemParams), validate(revisionQuery, 'query'), asyncHandler(async (req, res) => {
+    await service.deleteRule({
+      ...req.validated.params, expected: req.validated.query.expected_updated_at, principal: req.auth, requestId: req.id,
+    });
+    res.set('Cache-Control', 'no-store').status(204).end();
+  }));
   return router;
 };

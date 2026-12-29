@@ -156,16 +156,20 @@ test('new quotes and walk-ins use the edited rate while a hold retains its origi
     .send({ ...online, slot_start_times: ['14:00'] }).expect(201)).body.data;
   const rate = (await auth(http.get(base + '/base-rates'), manager).expect(200)).body.data[0];
   await auth(http.put(base + '/base-rates/' + court.id), manager).send({ amount: 600, expected_updated_at: rate.updated_at }).expect(200);
+  const rules = [];
   for (const [name, priority, adjustment_type, value] of [['Flat', 10, 'flat', 50], ['Timed discount', 5, 'percentage', -10]]) {
-    await auth(http.post(base + '/pricing-rules'), manager).send({
-      name, priority, rule: { type: value < 0 ? 'flash_sale' : 'court_modifier', start_time: '15:00', end_time: '16:00', adjustment_type, value },
+    const response = await auth(http.post(base + '/pricing-rules'), manager).send({
+      name, priority, rule: { type: value < 0 ? 'flash_sale' : 'court_modifier', start_time: '15:00', end_time: '17:00', adjustment_type, value },
     }).expect(201);
+    rules.push(response.body.data);
   }
   const preview = (await auth(http.get(base + '/pricing-preview'), manager).query({
     court_id: court.id, slot_date: today, slot_start_time: '15:00',
   }).expect(200)).body.data;
   assert.equal(preview.unit_price, 585);
   assert.deepEqual(preview.adjustments.map(({ name }) => name), ['Flat', 'Timed discount']);
+  assert.equal(preview.adjustments[1].start_time, '15:00');
+  assert.equal(preview.adjustments[1].end_time, '17:00');
   const customerQuote = (await http.post(api + '/bookings/price-preview').send(online).expect(200)).body.data.price_breakdown;
   const cashQuote = (await auth(http.post(base + '/bookings/walk-in/price-preview'), staff).send(selection).expect(200)).body.data.price_breakdown;
   assert.deepEqual(cashQuote, customerQuote);
@@ -173,6 +177,21 @@ test('new quotes and walk-ins use the edited rate while a hold retains its origi
   const cash = (await auth(http.post(base + '/bookings/walk-in'), staff).set('Idempotency-Key', randomUUID()).send({
     ...selection, amount_paid: preview.total, player_name: 'Cash Player', player_phone: fixture.newPhone().slice(3), payment_method: 'cash',
   }).expect(201)).body.data;
+  const later = { ...online, slot_date: dateOffset(today, 1) };
+  const quote = async () => (await http.post(api + '/bookings/price-preview')
+    .send({ ...later, slot_start_times: ['16:00'] }).expect(200)).body.data.price_breakdown;
+  assert.equal((await quote()).total, 585);
+  const discountedHold = (await auth(http.post(api + '/bookings/hold'), customer).set('Idempotency-Key', randomUUID())
+    .send(later).expect(201)).body.data;
+  await auth(http.delete(base + '/pricing-rules/' + rules[1].id), manager)
+    .query({ expected_updated_at: rules[1].updated_at }).expect(204);
+  assert.equal((await quote()).total, 650);
+  const available = (await http.get(api + '/venues/' + venue.id + '/availability').query({ date: later.slot_date }).expect(200)).body.data;
+  assert.equal(available.courts[0].slots.find(slot => slot.start_time === '16:00').unit_price, 650);
+  const grid = (await http.get(api + '/venues/' + venue.id + '/availability').query({ date: today }).expect(200)).body.data;
+  assert.equal(grid.courts[0].slots.find(slot => slot.start_time === '15:00').status, 'booked');
+  const retained = await prisma.booking.findUniqueOrThrow({ where: { id: discountedHold.booking_id }, include: { slots: true } });
+  assert.deepEqual([retained.baseAmount, retained.totalAmount, retained.slots[0].unitPrice].map(Number), [585, 585, 585]);
   const saved = await prisma.booking.findUniqueOrThrow({ where: { id: cash.id } });
   assert.equal(Number(saved.baseAmount), 585);
   const held = await prisma.booking.findUniqueOrThrow({ where: { id: hold.booking_id }, include: { slots: true } });

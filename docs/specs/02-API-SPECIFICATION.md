@@ -1109,6 +1109,7 @@ Maintenance and offline courts cannot accept new holds, walk-ins or administrati
 | `GET` | `/admin/venues/:venueId/pricing-rules` | `edit_pricing` | List active and inactive rules in evaluation order |
 | `POST` | `/admin/venues/:venueId/pricing-rules` | `edit_pricing` | Create a rule and return `201` |
 | `PATCH` | `/admin/venues/:venueId/pricing-rules/:id` | `edit_pricing` | Edit, activate, deactivate, or reorder a rule and return `200` |
+| `DELETE` | `/admin/venues/:venueId/pricing-rules/:id` | `edit_pricing` | Permanently delete an active or inactive rule and return `204` |
 | `GET` | `/admin/venues/:venueId/coupons` | `edit_pricing` | List active and inactive venue-owned coupons |
 | `POST` | `/admin/venues/:venueId/coupons` | `edit_pricing` | Create a venue coupon and return `201` |
 | `PATCH` | `/admin/venues/:venueId/coupons/:id` | `edit_pricing` | Edit, activate, or deactivate a coupon and return `200` |
@@ -1119,11 +1120,13 @@ Base-rate reads return `court_id`, `court_name`, `court_status`, `environment`, 
 
 Rate writes require a JSON number in `amount` from ₹0.01 through ₹99,999,999.99 with at most two decimals. Supply the last observed UTC millisecond timestamp in `expected_updated_at` for an update (`200`) or explicit null for a missing row (`201`). Stale revisions and concurrent creation return `409 STALE_ADMIN_EDIT`. The venue edit transaction rechecks permission and records `base_price:create` or `base_price:update` with the rate ID, actor, venue, request ID, court ID and previous and new amounts.
 
-The preview takes `court_id`, `slot_date` (YYYY-MM-DD) and `slot_start_time` (HH:mm). It returns these fields, `timezone`, `base_rate`, ordered `adjustments`, `unit_price`, `tax` and `total`. Each adjustment includes ID, name, priority, type, adjustment type and value. The calculation uses current rules without a coupon, availability checks or a hold. Any valid local date and time is accepted, including for offline courts. Missing or invalid rates return `409 INVALID_PRICE_CONFIGURATION`. An unsupported total returns `409 PRICE_OUT_OF_RANGE`. Pricing responses use `Cache-Control: no-store`.
+The preview takes `court_id`, `slot_date` (YYYY-MM-DD) and `slot_start_time` (HH:mm). It returns these fields, `timezone`, `base_rate`, ordered `adjustments`, `unit_price`, `tax` and `total`. Each adjustment includes ID, name, priority, type, adjustment type and value, plus `start_time` and `end_time` for a time window. The calculation uses current rules without a coupon, availability checks or a hold. Any valid local date and time is accepted, including for offline courts. Missing or invalid rates return `409 INVALID_PRICE_CONFIGURATION`. An unsupported total returns `409 PRICE_OUT_OF_RANGE`. Pricing responses use `Cache-Control: no-store`.
 
 Coupon writes accept `code`, `discount_type`, `discount_value`, `max_uses_total`, `max_uses_per_phone`, `valid_from`, `valid_until`, and `is_active`. Create requires code, type and amount. Codes are normalized to uppercase and are globally unique (`409 DUPLICATE_COUPON`). The total cap and dates allow `null`. The per-phone cap defaults to one. PATCH validates the resulting definition, and activation checks the stored definition. Venue scope is fixed on creation. Platform-wide coupons are provisioned with `npm run promo:create` from `server/`.
 
-Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_active`. Create requires `name` and `rule`. A supplied `rule` replaces its JSON definition. Priorities are signed small integers, with higher values evaluated first and ties ordered by creation time then ID. The [database specification](01-DATABASE-SCHEMA.md#pricing_rules) documents each payload type.
+Rule writes accept `name`, nullable `court_id`, `rule`, `priority`, and `is_active`. Create requires `name` and `rule`. Priority defaults to zero and `is_active` defaults to true. Send false to save an inactive rule. A supplied `rule` replaces its JSON definition. Priorities are signed small integers, with higher values evaluated first and ties ordered by creation time then ID. The [database specification](01-DATABASE-SCHEMA.md#pricing_rules) documents each payload type.
+
+For deletion, pass the observed revision as `?expected_updated_at=2026-12-27T09:00:00.000Z`. The venue edit transaction rechecks the admin session and permission, verifies ownership and compares the revision. It deletes the rule and writes `pricing_rule:delete` with actor, venue, request ID, rule ID and the previous definition in `metadata.previous`. Audit failure rolls back deletion. Invalid input returns `400`, access failures return `401` or `403`, and a missing or foreign rule returns `404`. A stale revision returns `409 STALE_ADMIN_EDIT`. Refresh the list after an uncertain outcome before confirming again. Deactivation is reversible. Deletion affects new quotes and preserves stored booking and hold amounts.
 
 ### Booking Management
 
@@ -1210,7 +1213,7 @@ Directory status values are `invited`, `invitation_expired`, `invitation_revoked
 
 ### Configuration revisions
 
-For schedules, exceptions, pricing rules, coupons and reward mechanisms, send the last observed `updated_at` as `expected_updated_at` on PATCH with at least one changed field. Use the same field in the query for exception DELETE. The timestamp uses UTC with millisecond precision. A stale write returns `409 STALE_ADMIN_EDIT`. Reload and review the current record. Reward activation dates are optional and a supplied end must follow the start, including on partial edits.
+For schedules, exceptions, pricing rules, coupons and reward mechanisms, send the last observed `updated_at` as `expected_updated_at` on PATCH with at least one changed field. Use the same field in the query for exception and pricing rule DELETE. The timestamp uses UTC with millisecond precision. A stale write returns `409 STALE_ADMIN_EDIT`. Reload and review the current record. Reward activation dates are optional and a supplied end must follow the start, including on partial edits.
 
 ### Reward Engine Management
 

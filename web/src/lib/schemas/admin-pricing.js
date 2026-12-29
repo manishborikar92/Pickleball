@@ -3,7 +3,7 @@ import { couponSchema } from "./coupon.js";
 import { adminDate, venueIdSchema } from "./admin-operations.js";
 
 export const pricingWeekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-export const pricingRuleTypes = ["time_modifier", "court_modifier", "flash_sale"];
+const pricingRuleTypes = ["time_modifier", "court_modifier", "flash_sale"];
 const maxMoney = 99999999.99;
 const precision = (value) => Math.round(value * 100) / 100 === value;
 const dateTime = z.iso.datetime({ offset: true }).nullable();
@@ -28,6 +28,37 @@ const validateCoupon = (value, context) => {
   }
 };
 
+export const isTimedDiscount = (rule) => rule.value < 0 && Boolean(rule.start_time && rule.end_time);
+
+export function adjustmentInput(form, row, inactive) {
+  const days = form.getAll("days");
+  const environment = form.get("environment");
+  const start_time = form.get("start_time");
+  const end_time = form.get("end_time")?.trim();
+  const value = Number(form.get("amount")) * (form.get("change") === "reduce" ? -1 : 1);
+  const rule = {
+    adjustment_type: form.get("adjustment_type"), value,
+    ...(days.length && { days }),
+    ...(start_time && { start_time }),
+    ...(end_time && { end_time }),
+    ...(environment && { environment }),
+  };
+  rule.type = environment || (!start_time && !days.length) ? "court_modifier"
+    : isTimedDiscount(rule) ? "flash_sale" : "time_modifier";
+  const input = {
+    name: form.get("name").trim(), court_id: form.get("court_id") || null,
+    priority: Number(form.get("priority")), is_active: !inactive && (row?.is_active ?? true), rule,
+  };
+  if (!row) return input;
+
+  // Leave the stored definition intact for name, priority and activation edits.
+  const previous = row.rule;
+  const sameDays = pricingWeekdays.every(day => Boolean(previous.days?.includes(day)) === days.includes(day));
+  const sameRule = sameDays && ["adjustment_type", "value", "start_time", "end_time", "environment"]
+    .every(key => previous[key] === rule[key]);
+  return Object.fromEntries(Object.entries(input).filter(([key, field]) => key === "rule" ? !sameRule : row[key] !== field));
+}
+
 const ruleFields = {
   name: z.string().trim().min(1).max(255),
   court_id: venueIdSchema.nullable(),
@@ -49,11 +80,12 @@ const ruleFields = {
     if ((rule.end_time || rule.type === "flash_sale") && !rule.start_time) issue("start_time", "Enter a start time.");
     if (rule.start_time && rule.end_time && rule.start_time >= rule.end_time) issue("end_time", "End time must be later than start time.");
     if (rule.type === "time_modifier" && !rule.start_time && !rule.days) issue("start_time", "Choose weekdays or a time window.");
-    if (rule.environment && rule.type !== "court_modifier") issue("environment", "Choose an environment only for a court modifier.");
+    if (rule.environment && rule.type !== "court_modifier") issue("environment", "Choose a valid court environment.");
   }),
 };
 
 const revision = z.iso.datetime({ precision: 3 });
+export const ruleDeletionSchema = z.strictObject({ expected_updated_at: revision });
 export const baseRateSchema = z.strictObject({
   amount: z.number().min(0.01).max(maxMoney).refine(precision, "Use at most two decimal places."),
   expected_updated_at: revision.nullable(),

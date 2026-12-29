@@ -2,7 +2,7 @@
 
 import { adminVenueRequest, getAdminPricingList, getBaseRates } from "@/lib/dal/adminOperations";
 import { venueIdSchema } from "@/lib/schemas/admin-operations";
-import { adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema, baseRateSchema, pricingPreviewSchema } from "@/lib/schemas/admin-pricing";
+import { adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema, baseRateSchema, pricingPreviewSchema, ruleDeletionSchema } from "@/lib/schemas/admin-pricing";
 import { fail, ok } from "./result";
 
 const validPage = (page) => Number.isInteger(page) && page >= 1 && page <= 999999;
@@ -83,6 +83,21 @@ export async function saveCoupon(venueId, id, input, page) {
 
 export async function savePricingRule(venueId, id, input, page) {
   return save(venueId, id, input, page, "/pricing-rules", id ? adminRulePatchSchema : adminRuleCreateSchema);
+}
+
+export async function deletePricingRule(venueId, id, expected_updated_at) {
+  if (!venueIdSchema.safeParse(venueId).success || !venueIdSchema.safeParse(id).success ||
+      !ruleDeletionSchema.safeParse({ expected_updated_at }).success) {
+    return fail(null, { status: 400, message: "Reload the adjustment before deleting it." });
+  }
+  try {
+    const query = new URLSearchParams({ expected_updated_at });
+    await adminVenueRequest(venueId, "edit_pricing", `/pricing-rules/${id}?${query}`, { method: "DELETE" });
+    return ok(null);
+  } catch (error) {
+    return fail(error, !error.status || error.status >= 500
+      ? { message: "Could not confirm deletion. Review the latest list before trying again." } : {});
+  }
 }
 
 export async function reloadPricingList(venueId, kind, page) {

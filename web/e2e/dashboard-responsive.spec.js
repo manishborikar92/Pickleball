@@ -84,6 +84,10 @@ async function inspect(page, area, routes, info) {
         await expect(brand).toHaveCSS("border-right-width", "1px");
         await expect(sidebar).toHaveCSS("border-right-width", "1px");
         await expect(header).toHaveCSS("border-bottom-width", "1px");
+        if (area === "admin" && key === "pricing") {
+          await expect(sidebar).toHaveCSS("scrollbar-width", "none");
+          expect(await sidebar.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+        }
       } else {
         await expect(brand).toHaveCSS("border-right-width", "0px");
         await expect(header.getByRole("button", { name: "Open navigation" })).toBeVisible();
@@ -102,6 +106,16 @@ async function inspect(page, area, routes, info) {
     const dialog = page.getByRole("dialog", { name: "Navigation" });
     await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
     await expect(dialog.locator('[aria-current="page"]')).toHaveAttribute("href", `/${area}/${key}`);
+    if (area === "admin" && key === "pricing") {
+      await expect(dialog).toHaveCSS("scrollbar-width", "none");
+      const navigation = dialog.getByRole("navigation", { name: "Sidebar navigation" });
+      await expect(navigation.getByRole("link")).toHaveCount(9);
+      await navigation.getByRole("link", { name: "Documentation" }).focus();
+      await page.keyboard.press("Tab");
+      const signOut = dialog.getByRole("button", { name: "Sign Out" });
+      await expect(signOut).toBeFocused();
+      await expect(signOut).toBeInViewport({ ratio: 1 });
+    }
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
   }

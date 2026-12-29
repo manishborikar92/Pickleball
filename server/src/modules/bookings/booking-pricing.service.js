@@ -81,6 +81,7 @@ export const createBookingPricingService = ({ taxRate } = {}) => {
       amount = applyAdjustment(amount, rule);
       adjustments?.push({
         id, name, priority, type: rule.type, adjustment_type: rule.adjustment_type, value: rule.value,
+        ...(rule.start_time && { start_time: rule.start_time, end_time: rule.end_time }),
       });
     }
     return roundMoney(Math.max(0, amount));

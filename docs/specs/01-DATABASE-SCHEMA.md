@@ -306,7 +306,7 @@ Dynamic pricing modifiers stored as JSONB for schema-free flexibility.
 
 **Pricing Rule JSONB Schema:**
 
-The venue pricing API accepts a paired local `start_time` and `end_time` with an exclusive end for slot matching. A `time_modifier` needs weekdays or a time window. A `court_modifier` can specify `indoor` or `outdoor`. A timed discount (`flash_sale`) requires a negative adjustment and a time window. It repeats on matching weekdays with no calendar expiry. `adjustment_type` accepts `flat` or `percentage`. The `value` is a signed, nonzero number with at most two decimal places. Percentage reductions are limited to 100%.
+The venue pricing API accepts a paired local `start_time` and `end_time` with an exclusive end for slot matching. A `time_modifier` needs weekdays or a time window. A `court_modifier` can specify `indoor` or `outdoor` and supports all-day rules. A null `court_id` applies to all matching courts. A timed discount (`flash_sale`) requires a negative adjustment and a time window. It repeats on matching weekdays with no calendar expiry. `adjustment_type` accepts `flat` or `percentage`. The `value` is a signed, nonzero number with at most two decimal places. Percentage reductions are limited to 100%. The editor selects `court_modifier` for environment targeting or an unrestricted schedule, `flash_sale` for other timed reductions and `time_modifier` for other scheduled adjustments. A timed reduction with an environment filter uses `court_modifier` and still displays as a timed discount. A rule deletion removes the row and stores the previous definition in the same transaction in `admin_audit_events.metadata`.
 
 ```json
 {

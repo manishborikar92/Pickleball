@@ -20,12 +20,11 @@ const icons = {
 };
 
 const menuItem = "mb-1 flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-surface-high [&>svg]:shrink-0";
-const panel = "flex-col overflow-auto border-r border-line bg-surface [&>form]:m-3 [&>form]:border-t [&>form]:border-line [&>form]:pt-2.5";
 
 function Navigation({ links, admin, close }) {
   const path = usePathname();
   return (
-    <nav aria-label="Sidebar navigation" className="flex-1 px-3 pt-1.5 pb-5">
+    <nav aria-label="Sidebar navigation" className={cn("flex-1 px-3 pt-1.5 pb-5", admin && "lg:pb-0")}>
       {links.map(([group, key, label], index) => {
         const Icon = icons[key];
         const href = (admin ? "/admin/" : "/dashboard/") + key;
@@ -48,6 +47,10 @@ function Navigation({ links, admin, close }) {
 }
 
 export function DashboardShell({ admin = false, links, name, role, venue, children }) {
+  const panel = cn(
+    "flex-col overflow-auto border-r border-line bg-surface [&>form]:m-3 [&>form]:border-t [&>form]:border-line [&>form]:pt-2.5",
+    admin && "hide-scrollbar",
+  );
   const drawer = useRef(null);
   const account = useRef(null);
   const close = () => drawer.current?.close();

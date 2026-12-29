@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { couponQuoteFeedback, isCouponError } from "../src/lib/couponFeedback.js";
 import { pricingDateTimeToIso, pricingLocalDateTime } from "../src/lib/pricingDates.js";
-import { baseRateSchema, pricingPreviewSchema, adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema } from "../src/lib/schemas/admin-pricing.js";
+import { adjustmentInput, isTimedDiscount, ruleDeletionSchema, baseRateSchema, pricingPreviewSchema, adminCouponCreateSchema, adminCouponPatchSchema, adminRuleCreateSchema, adminRulePatchSchema } from "../src/lib/schemas/admin-pricing.js";
 import { normalizePricePreviewResponse } from "../src/lib/normalizers.js";
 import { getPaymentReceiptDetails } from "../src/lib/bookingEngine.js";
 
@@ -43,6 +43,39 @@ test("base rate edits require a positive amount and an observed revision or expl
   for (const invalid of [{ slot_date: "2025-02-29" }, { slot_start_time: "24:00" }, { court_id: "other" }, { coupon_code: "FREE" }]) {
     assert.equal(pricingPreviewSchema.safeParse({ ...query, ...invalid }).success, false);
   }
+});
+
+test("unified adjustments derive the existing rule types and preserve scope on partial edits", () => {
+  const input = new FormData();
+  for (const [key, value] of Object.entries({
+    name: "Morning", amount: "25.5", change: "increase", adjustment_type: "flat", court_id: "", priority: "0",
+  })) input.set(key, value);
+  const create = (inactive = false) => adminRuleCreateSchema.parse(adjustmentInput(input, null, inactive));
+  assert.deepEqual(create().rule, { type: "court_modifier", value: 25.5, adjustment_type: "flat" });
+  assert.equal(create().is_active, true);
+  assert.equal(create(true).is_active, false);
+  input.append("days", "Tuesday");
+  assert.equal(create().rule.type, "time_modifier");
+  input.set("change", "reduce");
+  input.set("start_time", "09:00");
+  input.set("end_time", "24:00");
+  assert.equal(create().rule.type, "flash_sale");
+  assert.equal(create().rule.value, -25.5);
+  input.set("environment", "outdoor");
+  input.set("court_id", "22222222-2222-4222-8222-222222222222");
+  const row = create(true);
+  assert.equal(row.rule.type, "court_modifier");
+  assert.equal(isTimedDiscount(row.rule), true);
+  assert.deepEqual(adjustmentInput(input, row, false), {});
+  input.set("priority", "3");
+  assert.deepEqual(adjustmentInput(input, row, false), { priority: 3 });
+  input.set("adjustment_type", "percentage");
+  const edit = adjustmentInput(input, row, false);
+  assert.deepEqual(edit.rule, { ...row.rule, adjustment_type: "percentage" });
+  input.set("amount", "101");
+  assert.equal(adminRuleCreateSchema.safeParse(adjustmentInput(input)).success, false);
+  assert.equal(ruleDeletionSchema.safeParse({ expected_updated_at: "2026-12-27T09:00:00.000Z" }).success, true);
+  assert.equal(ruleDeletionSchema.safeParse({ expected_updated_at: null }).success, false);
 });
 
 test("pricing actions validate definitions and support small activation and priority patches", () => {

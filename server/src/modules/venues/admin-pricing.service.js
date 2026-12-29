@@ -70,6 +70,14 @@ export const createAdminPricingService = ({ repository, pricingService }) => {
     }
   };
 
+  const withRule = (context, work) => repository.withVenue(context.venueId, async (tx) => {
+    const { venueId, id, principal } = context;
+    await requireManagementPermission(tx, principal, venueId, Permissions.EDIT_PRICING);
+    const current = id && await repository.findRule(tx, venueId, id);
+    if (id && !current) throw new NotFoundError('Pricing rule not found');
+    return work(tx, current);
+  });
+
   return {
     async listRates({ venueId }) {
       const venue = await repository.listRates(venueId);
@@ -123,10 +131,7 @@ export const createAdminPricingService = ({ repository, pricingService }) => {
     },
     saveRule(context) {
       const { venueId, id, input } = context;
-      return repository.withVenue(venueId, async (tx) => {
-        await requireManagementPermission(tx, context.principal, venueId, Permissions.EDIT_PRICING);
-        const current = id && await repository.findRule(tx, venueId, id);
-        if (id && !current) throw new NotFoundError('Pricing rule not found');
+      return withRule(context, async (tx, current) => {
         if (input.court_id && !await repository.findCourt(tx, venueId, input.court_id)) {
           throw new BadRequestError('Choose a court at this venue', {
             errors: [{ path: 'court_id', message: 'Choose a court at this venue', type: 'court.venue' }],
@@ -137,6 +142,15 @@ export const createAdminPricingService = ({ repository, pricingService }) => {
         const saved = id ? await repository.updateRule(tx, id, row) : await repository.createRule(tx, { ...row, venueId });
         await auditConfiguration(tx, context, id ? 'pricing_rule:update' : 'pricing_rule:create', saved.id);
         return ruleView(saved);
+      });
+    },
+    deleteRule(context) {
+      return withRule(context, async (tx, current) => {
+        nextRevision(current, context.expected);
+        await repository.deleteRule(tx, current.id);
+        await auditConfiguration(tx, context, 'pricing_rule:delete', current.id, {
+          previous: ruleView(current),
+        });
       });
     },
   };

@@ -574,6 +574,54 @@
       }
     },
     {
+      "name": "Delete a pricing rule",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/admin/venues/:venueId/pricing-rules/:id?expected_updated_at={{pricingRuleUpdatedAt}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "venues",
+            ":venueId",
+            "pricing-rules",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "venueId",
+              "value": "{{venueId}}"
+            },
+            {
+              "key": "id",
+              "value": "{{pricingRuleId}}"
+            }
+          ],
+          "query": [
+            {
+              "key": "expected_updated_at",
+              "value": "{{pricingRuleUpdatedAt}}"
+            }
+          ]
+        },
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "List operating hours",
       "request": {
         "method": "GET",

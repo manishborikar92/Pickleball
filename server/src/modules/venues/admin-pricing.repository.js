@@ -55,5 +55,6 @@ export const createAdminPricingRepository = ({ prisma } = {}) => {
     updateCoupon: (tx, id, data) => tx.coupon.update({ where: { id }, data }),
     createRule: (tx, data) => tx.pricingRule.create({ data }),
     updateRule: (tx, id, data) => tx.pricingRule.update({ where: { id }, data }),
+    deleteRule: (tx, id) => tx.pricingRule.delete({ where: { id } }),
   };
 };

@@ -14,10 +14,51 @@ async function openPricing(page, actor) {
   await page.goto("/admin/pricing");
 }
 
-test.afterAll(async ({ request }) => { expect((await request.post(`${fixtureApi}/cleanup`)).ok()).toBe(true); });
+test.afterEach(async ({ request }) => { expect((await request.post(`${fixtureApi}/cleanup`)).ok()).toBe(true); });
+
+test("deleting the last rule on a page refreshes the list after a lost response", async ({ page, request }) => {
+  test.setTimeout(120000);
+  const fixture = await (await request.get(fixtureApi)).json();
+  const endpoint = `http://127.0.0.1:5501/api/v1/admin/venues/${fixture.venueId}/pricing-rules`;
+  const headers = { Authorization: `Bearer ${fixture.manager.token}` };
+  for (let index = 0; index <= 20; index++) {
+    const response = await request.post(endpoint, { headers, data: {
+      name: `${fixture.prefix} rule ${index}`, priority: -index, is_active: false,
+      rule: { type: "court_modifier", adjustment_type: "flat", value: 25 },
+    } });
+    expect(response.status()).toBe(201);
+  }
+  await openPricing(page, fixture.manager);
+  await page.goto("/admin/pricing?tab=rules&page=2");
+  const rules = page.getByRole("region", { name: "Price adjustments" });
+  await expect(rules.getByRole("listitem")).toHaveCount(1);
+  await rules.getByRole("button", { name: /Delete rule/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete rule" });
+  // Let the server complete the write, then drop its response before the browser sees it.
+  await page.route("**/admin/pricing**", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await route.abort("connectionreset");
+  }, { times: 1 });
+  await dialog.getByRole("button", { name: "Delete rule" }).click();
+  await expect(rules.getByRole("alert")).toContainText("Could not confirm deletion");
+  await expect(rules.getByRole("listitem")).toHaveCount(20);
+  await expect(page).toHaveURL(/tab=rules&page=1$/);
+  await expect(rules).not.toContainText(`${fixture.prefix} rule 20`);
+
+  const first = (await (await request.get(endpoint, { headers })).json()).data[0];
+  const trigger = rules.getByRole("button", { name: "Delete rule " + first.name, exact: true });
+  await trigger.click();
+  const removed = await request.delete(endpoint + "/" + first.id, { headers, params: { expected_updated_at: first.updated_at } });
+  expect(removed.status()).toBe(204);
+  await dialog.getByRole("button", { name: "Delete rule" }).click();
+  await expect(rules.getByRole("alert")).toContainText("Pricing rule not found");
+  await expect(trigger).toHaveCount(0);
+  await expect(rules.getByRole("listitem")).toHaveCount(19);
+});
 
 test("manage and reorder pricing, redeem online and in cash, and recover from coupon errors", async ({ page, browser, request }) => {
-  test.setTimeout(120000);
+  test.setTimeout(240000);
   await page.setViewportSize({ width: 390, height: 844 });
   const response = await request.get(fixtureApi);
   expect(response.ok()).toBe(true);
@@ -122,41 +163,128 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await expect(coupons.getByRole("listitem").filter({ hasText: cash })).toContainText("150.00");
 
   await page.getByRole("tab", { name: "Price adjustments" }).click();
-  const addRule = async (name, priority) => {
-    await rules.getByRole("button", { name: "Add pricing rule" }).click();
-    const form = rules.getByRole("form", { name: "Add pricing rule" });
-    await form.getByLabel("Rule name").fill(name);
-    await form.getByLabel("Rule type").selectOption({ label: "Timed discount" });
-    await expect(form).toContainText("no calendar expiry");
-    await form.getByLabel("Rule type").selectOption("court_modifier");
-    await form.getByLabel("Court", { exact: true }).selectOption({ label: fixture.courtName });
-    await form.getByLabel("Priority", { exact: false }).fill(priority);
-    await form.getByLabel("Adjustment value").fill("10");
-    await form.getByLabel("Saturday").check();
-    await form.getByLabel("Sunday").check();
-    await form.getByRole("button", { name: "Save pricing rule" }).click();
-    await expect(rules.getByRole("button", { name: `Edit ${name}` })).toBeVisible();
-  };
   const firstRule = `${fixture.prefix} first`;
   const secondRule = `${fixture.prefix} second`;
-  await addRule(firstRule, "10");
-  await addRule(secondRule, "0");
+  const add = rules.getByRole("button", { name: "Add adjustment" });
+  const form = rules.getByRole("form", { name: "Add adjustment" });
+  const edit = rules.getByRole("form", { name: "Edit adjustment" });
+  const row = name => rules.getByRole("listitem").filter({ hasText: name });
+  const button = (name, action) => row(name).getByRole("button", { name: action + " " + name });
+  const dialog = page.getByRole("dialog", { name: "Delete rule" });
+  const confirm = dialog.getByRole("button", { name: "Delete rule" });
+  const checkWidth = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await add.click();
+  await expect(form.getByLabel("Rule type")).toHaveCount(0);
+  await expect(form).toContainText("All courts · Every day · All day");
+  await expect(form.getByLabel("Court environment")).toBeHidden();
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill(firstRule);
+  await form.getByLabel("Unit").selectOption("flat");
+  await form.getByLabel("Amount").fill("0");
+  await form.getByRole("button", { name: "Save adjustment" }).click();
+  await expect(form.getByLabel("Amount")).toBeFocused();
+  await form.getByLabel("Amount").fill("50");
+  await checkWidth();
+  await form.getByRole("button", { name: "Save adjustment" }).click();
+  await expect(row(firstRule)).toContainText("Active");
+  await expect(row(firstRule)).toContainText("+₹50");
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await add.click();
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill(secondRule);
+  await form.getByLabel("Change").selectOption("reduce");
+  await form.getByLabel("Amount").fill("10");
+  await form.getByLabel("Applies to").selectOption({ label: fixture.courtName });
+  await form.getByLabel("Schedule").selectOption("selected");
+  await form.getByLabel("Limit to a time window").check();
+  await form.getByLabel("Start time").fill("09:00");
+  await form.getByLabel("End time").fill("11:00");
+  await expect(form).toContainText("Timed discount");
+  expect(await form.getByLabel("End time").evaluate(el => el.validity.valid)).toBe(true);
+  await form.getByRole("button", { name: "Save as inactive" }).click();
+  await expect(form).toContainText("Choose at least one weekday");
+  await form.getByLabel("Saturday").check();
+  await form.getByLabel("Sunday").check();
+  await form.getByText("More options").click();
+  await form.getByLabel("Court environment").selectOption("outdoor");
+  await form.getByLabel("Priority").fill("10");
+  await checkWidth();
+  await form.getByRole("button", { name: "Save as inactive" }).click();
+  await expect(row(secondRule)).toContainText("Inactive");
+  await expect(row(secondRule)).toContainText("Timed discount");
+  await expect(row(secondRule)).toContainText("Sunday, Saturday · 09:00–11:00");
+
   await page.setViewportSize({ width: 1440, height: 900 });
-  const rule = rules.getByRole("listitem").filter({ hasText: secondRule });
-  const ruleTrigger = rule.getByRole("button", { name: `Edit ${secondRule}` });
-  await ruleTrigger.click();
-  const ruleEditor = rule.getByRole("form", { name: "Edit pricing rule" });
-  await expect(ruleEditor).toBeVisible();
-  await ruleEditor.getByLabel("Priority", { exact: false }).fill("20");
-  await capture(page, "rules", ruleEditor);
-  await rules.getByRole("button", { name: "Save pricing rule" }).click();
-  await expect(rules.getByRole("listitem").first()).toContainText(secondRule);
-  await expect(ruleTrigger).toBeFocused();
-  for (const name of [firstRule, secondRule]) {
-    await rules.getByRole("button", { name: `Deactivate ${name}` }).click();
-    await expect(rules.getByRole("button", { name: `Activate ${name}` })).toBeVisible();
+  await button(firstRule, "Edit").click();
+  await edit.getByText("More options").click();
+  await edit.getByLabel("Priority").fill("20");
+  await edit.getByLabel("Amount").fill("60");
+  await edit.getByRole("button", { name: "Save adjustment" }).click();
+  await expect(rules.getByRole("listitem").first()).toContainText(firstRule);
+  await expect(button(firstRule, "Edit")).toBeFocused();
+  await button(secondRule, "Edit").click();
+  await expect(edit.getByLabel("Amount")).toHaveValue("10");
+  await expect(edit.getByLabel("Change")).toHaveValue("reduce");
+  await expect(edit.getByLabel("Saturday")).toBeChecked();
+  await expect(edit.getByLabel("Start time")).toHaveValue("09:00");
+  await edit.getByText("More options").click();
+  await expect(edit.getByLabel("Court environment")).toHaveValue("outdoor");
+  await edit.getByLabel("Amount").fill("15");
+  await edit.getByRole("button", { name: "Save adjustment" }).click();
+  await expect(row(secondRule)).toContainText("-15%");
+  await expect(row(secondRule)).toContainText("Inactive");
+  await button(secondRule, "Activate").click();
+  await expect(row(secondRule)).toContainText("Active");
+  await button(secondRule, "Deactivate").click();
+  await expect(row(secondRule)).toContainText("Inactive");
+  await checkWidth();
+
+  await button(secondRule, "Delete rule").click();
+  await expect(dialog).toContainText(secondRule);
+  await expect(dialog).toContainText(fixture.courtName);
+  await expect(dialog).toContainText("-15%");
+  await expect(dialog).toContainText("09:00–11:00");
+  await expect(dialog).toContainText("permanent");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(button(secondRule, "Delete rule")).toBeFocused();
+  await button(secondRule, "Delete rule").click();
+  await confirm.click();
+  await expect(row(secondRule)).toHaveCount(0);
+  await expect(rules.getByRole("status")).toHaveText("Adjustment deleted.");
+
+  const endpoint = `http://127.0.0.1:5501/api/v1/admin/venues/${fixture.venueId}/pricing-rules`;
+  const headers = { Authorization: `Bearer ${fixture.manager.token}` };
+  const current = (await (await request.get(endpoint, { headers })).json()).data.find(item => item.name === firstRule);
+  await button(firstRule, "Delete rule").click();
+  const updated = await request.patch(endpoint + "/" + current.id, {
+    headers, data: { priority: 25, expected_updated_at: current.updated_at },
+  });
+  expect(updated.ok()).toBe(true);
+  await confirm.click();
+  await expect(rules.getByRole("alert")).toContainText("Another administrator");
+  await expect(row(firstRule)).toContainText("Priority 25");
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(firstRule, "Delete rule").click();
+  await checkWidth();
+  await confirm.click();
+  await expect(row(firstRule)).toHaveCount(0);
+  await expect(rules.getByRole("heading", { name: "Price adjustments" })).toBeFocused();
+
+  if (process.env.ADMIN_GUIDE_CAPTURE === "1") {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await add.click();
+    await form.getByRole("textbox", { name: "Name", exact: true }).fill("Morning discount");
+    await form.getByLabel("Change").selectOption("reduce");
+    await form.getByLabel("Amount").fill("10");
+    await form.getByLabel("Applies to").selectOption({ label: "Court 1" });
+    await form.getByLabel("Limit to a time window").check();
+    await form.getByLabel("Start time").fill("09:00");
+    await form.getByLabel("End time").fill("11:00");
+    await capture(page, "rules", form);
+    await form.getByRole("button", { name: "Cancel" }).click();
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.goto("/admin/bookings");
   await page.getByRole("tab", { name: "Walk-in booking" }).click();
@@ -203,12 +331,12 @@ test("manage and reorder pricing, redeem online and in cash, and recover from co
   await guest.getByRole("button", { name: /Send OTP/ }).click();
   await guest.getByPlaceholder("123456").fill("123456");
   await guest.getByRole("button", { name: "Verify OTP" }).click();
-  const dialog = guest.getByRole("dialog", { name: "Booking checkout" });
-  const waiver = dialog.getByRole("checkbox");
+  const checkout = guest.getByRole("dialog", { name: "Booking checkout" });
+  const waiver = checkout.getByRole("checkbox");
   await waiver.focus();
   await waiver.press("Space");
   await expect(waiver).toBeChecked();
-  await dialog.getByRole("button", { name: "Confirm booking", exact: true }).click();
+  await checkout.getByRole("button", { name: "Confirm booking", exact: true }).click();
   await expect(guest).toHaveURL(/\/booking\/[a-f0-9-]+$/);
   await expect(guest.getByText(/Booking Confirmed/i).first()).toBeVisible();
   await expect(guest.getByText("No payment required", { exact: true })).toBeVisible();

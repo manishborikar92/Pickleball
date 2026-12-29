@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button, Card, FormAlert } from "@/components/shared";
 import { previewPrice, reloadBaseRates, saveBaseRate } from "@/lib/actions/adminPricing";
+import { isTimedDiscount } from "@/lib/schemas/admin-pricing";
 import { pricingLocalDateTime } from "@/lib/pricingDates";
 import { OperationsField } from "./OperationsFields";
 import { useInlineEditor } from "./useInlineEditor";
@@ -152,7 +153,7 @@ function PreviewResult({ price }) {
     <dl className="grid gap-2">
       <div className="flex justify-between gap-3"><dt>Base rate</dt><dd>{money(price.base_rate)}</dd></div>
       {price.adjustments.map((rule) => <div key={rule.id} className="flex justify-between gap-3">
-        <dt className="min-w-0 break-words">{rule.name}{rule.type === "flash_sale" && " · Timed discount"}</dt>
+        <dt className="min-w-0 break-words">{rule.name}{isTimedDiscount(rule) && " · Timed discount"}</dt>
         <dd className="shrink-0">{rule.value > 0 && "+"}{rule.adjustment_type === "percentage" ? rule.value + "%" : money(rule.value)}</dd>
       </div>)}
       <div className="flex justify-between gap-3 font-bold"><dt>Effective price per slot</dt><dd>{money(price.unit_price)}</dd></div>

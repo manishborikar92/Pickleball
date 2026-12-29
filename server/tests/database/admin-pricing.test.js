@@ -4,12 +4,80 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import request from 'supertest';
+import { createAdminPricingRepository } from '../../src/modules/venues/admin-pricing.repository.js';
+import { createAdminPricingService } from '../../src/modules/venues/admin-pricing.service.js';
 import { createAdminOperationsFixture, dateOffset } from '../helpers/admin-operations-fixture.js';
 
 const exec = promisify(execFile);
 const api = '/api/v1';
 const auth = (call, actor) => call.auth(actor.token, { type: 'bearer' });
 const code = () => `PROMO-${randomUUID()}`;
+
+test('rule deletion protects venue ownership and revisions, and commits its audit snapshot atomically', async (t) => {
+  const fixture = await createAdminOperationsFixture();
+  const other = await createAdminOperationsFixture({ app: fixture.app });
+  t.after(async () => { await other.cleanUp(); await fixture.cleanUp(); });
+  const { prisma, venue, app } = fixture;
+  const manager = await fixture.person('manager');
+  const staff = await fixture.person('staff');
+  const otp = await fixture.person('manager', 'customer_otp');
+  const foreign = await other.person('manager');
+  const court = await fixture.court('Rule court');
+  const http = request(app);
+  const rules = (id) => `${api}/admin/venues/${id}/pricing-rules`;
+  const base = rules(venue.id);
+  const create = async (is_active) => (await auth(http.post(base), manager).send({
+    name: 'Morning discount', is_active, priority: 5, court_id: court.id,
+    rule: { type: 'court_modifier', environment: 'outdoor', adjustment_type: 'flat', value: -50,
+      start_time: '09:00', end_time: '11:00', days: ['Tuesday'] },
+  }).expect(201)).body.data;
+  const remove = (row, path = base) => http.delete(path + '/' + row.id).query({ expected_updated_at: row.updated_at });
+  const active = await create(true);
+  const inactive = await create(false);
+  await remove(active).expect(401);
+  for (const actor of [staff, otp, foreign]) await auth(remove(active), actor).expect(403);
+  await auth(remove(active, rules(other.venue.id)), foreign).expect(404);
+  await auth(http.delete(base + '/' + active.id), manager).expect(400);
+  await auth(remove({ ...active, updated_at: 'invalid' }), manager).expect(400);
+  await auth(remove(active).query({ extra: 'invalid' }), manager).expect(400);
+  const updated = (await auth(http.patch(base + '/' + active.id), manager)
+    .send({ expected_updated_at: active.updated_at, priority: 15 }).expect(200)).body.data;
+  await auth(remove(active), manager).expect(409).expect(({ body }) => assert.equal(body.data.code, 'STALE_ADMIN_EDIT'));
+
+  const repository = createAdminPricingRepository({ prisma });
+  const service = createAdminPricingService({ repository: {
+    ...repository, withVenue: (id, work) => repository.withVenue(id, tx => work({
+      pricingRule: tx.pricingRule, authSession: tx.authSession, venueUserRole: tx.venueUserRole,
+      adminAuditEvent: { create: async () => { throw new Error('Audit failed'); } },
+    })),
+  } });
+  await assert.rejects(service.deleteRule({
+    venueId: venue.id, id: active.id, expected: updated.updated_at,
+    principal: { subject: manager.user.id, sessionId: manager.sessionId, authMethod: 'admin_password' },
+  }), /Audit failed/);
+  assert.equal(await prisma.pricingRule.count({ where: { venueId: venue.id } }), 2);
+  assert.equal(await prisma.adminAuditEvent.count({ where: { venueId: venue.id, action: 'pricing_rule:delete' } }), 0);
+
+  for (const row of [updated, inactive]) {
+    const response = await auth(remove(row), manager).expect(204).expect('Cache-Control', 'no-store');
+    assert.equal(response.text, '');
+    await auth(remove(row), manager).expect(404);
+    const event = await prisma.adminAuditEvent.findFirstOrThrow({
+      where: { venueId: venue.id, resourceId: row.id, action: 'pricing_rule:delete' },
+    });
+    assert.equal(event.actorId, manager.user.id);
+    assert.equal(event.subjectUserId, manager.user.id);
+    assert.ok(event.requestId);
+    assert.deepEqual(event.metadata.previous, row);
+  }
+  assert.equal(await prisma.adminAuditEvent.count({ where: { venueId: venue.id, action: 'pricing_rule:delete' } }), 2);
+  const contested = await create(true);
+  const outcomes = await Promise.all([
+    auth(remove(contested), manager),
+    auth(http.patch(base + '/' + contested.id), manager).send({ expected_updated_at: contested.updated_at, priority: 20 }),
+  ]);
+  assert.deepEqual(outcomes.map(r => r.status), outcomes[0].status === 204 ? [204, 404] : [409, 200]);
+});
 
 test('pricing administration authenticates every operation and isolates venues and courts', async (t) => {
   const venue = await createAdminOperationsFixture();

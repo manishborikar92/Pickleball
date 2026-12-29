@@ -378,7 +378,7 @@ For each (court_id, slot_start_time) combination:
 
 1. **Base Price** — Fetch the positive `base_prices.amount` for the court. The amount is per slot at every supported duration. A missing or invalid rate on an available slot fails the venue availability response for that date. A court needs a valid rate before activation.
 2. **Applicable Modifiers** — Load active `pricing_rules`. Match slot weekday and venue-local start time, court scope, and the court environment where configured.
-3. **Rule Priority** — Apply matching `time_modifier`, `court_modifier`, and `flash_sale` adjustments in descending priority. Equal priorities use creation time, then rule ID. Each adjustment uses the running unit price. A timed discount (`flash_sale`) repeats during its time window on matching days and has no calendar expiry. The start is inclusive and the end is exclusive.
+3. **Rule Priority** — Apply matching `time_modifier`, `court_modifier`, and `flash_sale` adjustments in descending priority. Equal priorities use creation time, then rule ID. Each adjustment uses the running unit price. A timed discount is a reduction that repeats during its time window on matching days and has no calendar expiry. The start is inclusive and the end is exclusive.
 4. Store result as `unit_price` for this slot unit.
 
 After all units are priced:
@@ -673,7 +673,7 @@ Admins with `manage_courts` may edit court name, nullable surface type and opera
 
 ### 10.2 Pricing Management
 
-Admins with `edit_pricing` at the venue can set court base rates and preview the effective price for any venue-local date and start time. The preview shows matching adjustments, the price before coupon and tax, and the total with tax. It does not check availability. Admins can add, edit, activate, or deactivate venue coupons and pricing rules in the dashboard. Pricing rules are reordered by changing their numeric priority. Base rate, rule and discount value edits take effect on the next quote. Existing holds keep their quoted amounts subject to coupon eligibility at payment confirmation. Confirmed bookings retain their recorded amounts. Platform-wide coupons are provisioned through the operational CLI.
+Admins with `edit_pricing` at the venue can set court base rates and preview the effective price for any venue-local date and start time. The preview shows matching adjustments, the price before coupon and tax, and the total with tax. It does not check availability. Admins can add, edit, activate, or deactivate venue coupons and pricing rules in the dashboard. The adjustment editor accepts a positive amount, a direction and a unit. Operators can target all courts or one court, select weekdays, and limit the adjustment to a local time window. More options contains the environment and numeric priority. Save adjustment activates a new rule and preserves the status of an existing rule. Save as inactive excludes a rule from pricing until activation. Deactivate is reversible. Delete rule permanently removes a rule after confirmation and records its previous definition in the audit log. Base rate, rule and discount value edits take effect on the next quote. Existing holds keep their quoted amounts subject to coupon eligibility at payment confirmation. Confirmed bookings retain their recorded amounts. Platform-wide coupons are provisioned through the operational CLI.
 
 ### 10.3 Basic Admin Reporting (Launch)
 

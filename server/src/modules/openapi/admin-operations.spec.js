@@ -111,6 +111,10 @@ const amount = { type: 'number' };
 const instant = { type: 'string', format: 'date-time' };
 const bookingState = { type: 'string', enum: bookingStatuses };
 const bookingType = { type: 'string', enum: ['online', 'walk_in', 'admin_block'] };
+const previewAdjustment = object({
+  id: uuid(), name: pricingRule.name, priority: pricingRule.priority, type: modifier.properties.type,
+  adjustment_type: modifier.properties.adjustment_type, value: modifier.properties.value,
+});
 const adminBooking = object({
   id: uuid(), booking_type: bookingType, status: bookingState, slot_date: date,
   session_start_time: time('09:00'), session_end_time: time('10:00'),
@@ -235,10 +239,12 @@ export const adminOperationsPaths = {
       successSchema: courtResponse(object({
         court_id: uuid(), slot_date: date, slot_start_time: time('10:00'), timezone: { type: 'string' },
         base_rate: baseAmount, unit_price: amount, tax: amount, total: amount,
-        adjustments: array(object({
-          id: uuid(), name: pricingRule.name, priority: pricingRule.priority, type: modifier.properties.type,
-          adjustment_type: modifier.properties.adjustment_type, value: modifier.properties.value,
-        })),
+        adjustments: array({
+          ...previewAdjustment,
+          properties: {
+            ...previewAdjustment.properties, start_time: modifier.properties.start_time, end_time: modifier.properties.end_time,
+          },
+        }),
       })),
       detail: 'Any valid venue-local date and start time. Applies active rules in order without checking availability or applying coupons.',
     }),
@@ -262,6 +268,15 @@ export const adminOperationsPaths = {
     patch: operation({ summary: 'Edit, reorder, or change activation of a pricing rule', permission: editPricing, parameters: [item('pricingRuleId')], properties: { ...pricingRule, expected_updated_at: revision('pricingRule') },
       required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{pricingRuleUpdatedAt}}', priority: 10 },
       statuses: { 200: 'Updated rule', 409: 'STALE_ADMIN_EDIT' }, detail: 'Higher priorities run first. A supplied rule replaces its JSON definition as a whole.' }),
+    delete: operation({
+      summary: 'Delete a pricing rule', permission: editPricing,
+      parameters: [item('pricingRuleId'), {
+        name: 'expected_updated_at', in: 'query', required: true, example: '{{pricingRuleUpdatedAt}}',
+        schema: { ...revision('pricingRule'), pattern: courtRevision.pattern },
+      }],
+      statuses: { 204: 'Pricing rule deleted', 409: 'STALE_ADMIN_EDIT', 503: 'CALENDAR_BUSY' },
+      detail: 'Permanently deletes an active or inactive rule using its observed revision. The audit records the previous definition. Existing bookings and holds retain their amounts.',
+    }),
   },
   [`${root}/schedules`]: {
     get: operation({ summary: 'List operating hours', permission: 'edit_schedule', statuses: { 200: 'Venue calendar metadata and templates' } }),
