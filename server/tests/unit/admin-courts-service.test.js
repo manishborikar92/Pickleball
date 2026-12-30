@@ -31,7 +31,7 @@ test('court service compares commitment ends in venue-local time and advances th
   assert.equal(updated.updated_at.getTime(), updatedAt.getTime() + 1);
 
   const ongoing = service({ commitments: [slot('15:00')] });
-  await assert.rejects(ongoing.api.updateCourt(input({ name: 'New name', status: 'maintenance' })), { statusCode: 409, details: { code: 'COURT_BOOKING_CONFLICT', booking_id: 'booking', court_id: 'court', slot_date: '2026-12-19', start_time: '13:00', end_time: '15:00' } });
+  await assert.rejects(ongoing.api.updateCourt(input({ name: 'New name', status: 'offline' })), { statusCode: 409, details: { code: 'COURT_BOOKING_CONFLICT', booking_id: 'booking', court_id: 'court', slot_date: '2026-12-19', start_time: '13:00', end_time: '15:00' } });
   assert.deepEqual(ongoing.calls, ['lock', 'read']);
 });
 
@@ -58,12 +58,15 @@ test('court closure rechecks permission after waiting on booking row locks', asy
 
 test('court PATCH rejects unsupported fields and requires a full revision timestamp', () => {
   const timestamp = updatedAt.toISOString();
+  assert.deepEqual(courtPatchSchema.describe().keys.status.allow, ['active', 'offline']);
   assert.equal(courtPatchSchema.validate({ expected_updated_at: timestamp, surface_type: null }).error, undefined);
   assert.equal(courtPatchSchema.validate({ expected_updated_at: timestamp, name: ' Court ' }).value.name, 'Court');
   for (const invalid of [
     { expected_updated_at: timestamp }, { expected_updated_at: '2026-12-19', status: 'active' },
     { expected_updated_at: '2026-02-30T09:00:00.000Z', status: 'active' },
     { expected_updated_at: timestamp, environment: 'indoor' }, { expected_updated_at: timestamp, name: '' },
+    { expected_updated_at: timestamp, status: 'offline', reason: 'Closure' },
+    { expected_updated_at: timestamp, status: 'Offline' }, { expected_updated_at: timestamp, status: null },
     { expected_updated_at: timestamp, name: 'Court\0name' }, { expected_updated_at: timestamp, surface_type: '\0' },
   ]) assert.ok(courtPatchSchema.validate(invalid, { stripUnknown: true }).error);
 });

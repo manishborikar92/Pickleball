@@ -57,6 +57,7 @@ test('admin courts are venue scoped and preserve reservations and court identity
       {}, { name: 'No revision' }, change(court, {}), change(court, { name: '  ' }),
       change(court, { name: 'x'.repeat(101) }), change(court, { surface_type: ' ' }),
       change(court, { surface_type: 'x'.repeat(51) }), change(court, { status: 'closed' }),
+      change(court, { status: 'offline', reason: 'Closure' }), change(court, { status: 'Offline' }),
       change(court, { name: 'Court\0name' }), change(court, { surface_type: 'Hard\0' }),
       change(court, { cover_image_url: 'https://example.com/court.png' }),
       { name: 'Bad revision', expected_updated_at: '2026-12-01' },
@@ -64,11 +65,14 @@ test('admin courts are venue scoped and preserve reservations and court identity
     const list = await auth(http.get(`${base}/courts`), admin).expect(200);
     assert.equal(list.headers['cache-control'], 'no-store');
     assert.equal(list.body.data.find(({ id }) => id === court.id).updated_at, court.updatedAt.toISOString());
-    const update = change(court, { name: ' Renamed ', surface_type: ' Hard ', status: 'maintenance' });
+    const update = change(court, { name: ' Renamed ', surface_type: ' Hard ', status: 'offline' });
     const saved = await patch(court.id, update).expect(200);
     assert.equal(saved.body.data.name, 'Renamed');
     assert.equal(saved.body.data.surface_type, 'Hard');
-    assert.equal(saved.body.data.status, 'maintenance');
+    assert.equal(saved.body.data.status, 'offline');
+    assert.equal('reason' in saved.body.data, false);
+    const audit = await prisma.adminAuditEvent.findFirstOrThrow({ where: { action: 'court:update', resourceId: court.id } });
+    assert.deepEqual(audit.metadata, { fields: ['name', 'surfaceType', 'status'], from: 'active', to: 'offline' });
     assert.equal(saved.body.data.cover_image_url, court.coverImageUrl);
     assert.notEqual(saved.body.data.updated_at, court.updatedAt.toISOString());
     const replay = await patch(court.id, update).expect(200);
@@ -81,8 +85,10 @@ test('admin courts are venue scoped and preserve reservations and court identity
     ]);
     assert.deepEqual(conflict.map(({ status }) => status).sort(), [200, 409]);
     assert.equal((await read(court.id)).name, conflict.find(({ status }) => status === 200).body.data.name);
-    const cleared = await patch(court.id, change(await read(court.id), { surface_type: null, status: 'offline' })).expect(200);
+    const cleared = await patch(court.id, change(await read(court.id), { surface_type: null })).expect(200);
     assert.equal(cleared.body.data.surface_type, null);
+    const inventory = await auth(http.get(`${base}/courts`), admin).expect(200);
+    assert.equal(inventory.body.data.find(({ id }) => id === court.id).status, 'offline');
     assert.equal((await available()).some(({ court_id }) => court_id === court.id), false);
     await patch(court.id, change(await read(court.id), { status: 'active' })).expect(200);
     assert.ok((await available()).some(({ court_id }) => court_id === court.id));
@@ -113,10 +119,10 @@ test('admin courts are venue scoped and preserve reservations and court identity
     assert.equal(blocked.body.data.booking_id, bookingId);
     assert.equal((await read(court.id)).name, court.name);
     assert.equal((await read(court.id)).status, 'active');
-    await patch(second.id, change(second, { status: 'maintenance' })).expect(409);
+    await patch(second.id, change(second, { status: 'offline' })).expect(409);
     await patch(unrelated.id, change(unrelated, { status: 'offline' })).expect(200);
     await prisma.booking.update({ where: { id: bookingId }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    await patch(court.id, change(court, { status: 'maintenance' })).expect(200);
+    await patch(court.id, change(court, { status: 'offline' })).expect(200);
     const stillHeld = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { slots: true } });
     assert.equal(stillHeld.status, 'pending_payment');
     assert.equal(stillHeld.slots.length, 2);
@@ -134,6 +140,13 @@ test('admin courts are venue scoped and preserve reservations and court identity
     await bookSlot('confirmed', today, '01:00', '02:00');
     await bookSlot('completed', dateOffset(today, -1), '14:00', '15:00');
     await bookSlot('cancelled', tomorrow, '10:00', '11:00');
+    // The operations fixture sets the venue clock to the 09:00 hour.
+    const ongoing = await bookSlot('confirmed', today, '09:00', '10:00');
+    const ongoingConflict = await patch(court.id, change(await read(court.id), { status: 'offline' })).expect(409);
+    assert.equal(ongoingConflict.body.data.code, 'COURT_BOOKING_CONFLICT');
+    assert.equal(ongoingConflict.body.data.booking_id, ongoing.id);
+    assert.equal((await read(court.id)).status, 'active');
+    await prisma.booking.delete({ where: { id: ongoing.id } });
     const walkIn = await auth(http.post(`${base}/bookings/walk-in`), staff).set('Idempotency-Key', randomUUID()).send({
       ...selection([court.id], today, '12:00'), player_name: 'Walk-in player', player_phone: fixture.newPhone(),
       payment_method: 'cash', amount_paid: 500,
@@ -170,7 +183,7 @@ test('admin courts are venue scoped and preserve reservations and court identity
     assert.equal((await read(court.id)).status, closure.status === 200 ? 'offline' : 'active');
     const walkCourt = await fixture.court('Competing walk-in');
     const [walkClosure, walk] = await Promise.all([
-      patch(walkCourt.id, change(walkCourt, { status: 'maintenance' })),
+      patch(walkCourt.id, change(walkCourt, { status: 'offline' })),
       auth(http.post(`${base}/bookings/walk-in`), staff).set('Idempotency-Key', randomUUID()).send({
         ...selection([walkCourt.id], today, '13:00'), player_name: 'Walk-in race', player_phone: fixture.newPhone(), payment_method: 'cash', amount_paid: 500,
       }),
@@ -275,6 +288,8 @@ test('initialized seed reports operator-managed configuration and leaves it inta
   const fixture = await createAdminOperationsFixture();
   t.after(() => fixture.cleanUp());
   const { prisma } = fixture;
+  const [courtEnum] = await prisma.$queryRaw`SELECT enum_range(NULL::"CourtStatus")::text AS statuses`;
+  assert.equal(courtEnum.statuses, '{active,offline}');
   const venue = await prisma.venue.findUniqueOrThrow({ where: { slug: 'besa-nagpur' }, include: { courts: { include: { basePrice: true, schedules: true } } } });
   const original = venue.courts.find(({ displayOrder }) => displayOrder === 1);
   const renamed = await prisma.court.update({ where: { id: original.id }, data: { name: 'Operator court name' } });

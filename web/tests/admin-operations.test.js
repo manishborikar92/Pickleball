@@ -85,8 +85,10 @@ test("court patches validate nullable surfaces, revisions and partial updates", 
   const expected_updated_at = "2026-12-19T09:00:00.000Z";
   assert.deepEqual(courtPatchSchema.parse({ expected_updated_at, name: " Court " }), { expected_updated_at, name: "Court" });
   assert.ok(courtPatchSchema.safeParse({ expected_updated_at, surface_type: null }).success);
+  assert.deepEqual(courtPatchSchema.shape.status.unwrap().options, ["active", "offline"]);
   for (const invalid of [
     { expected_updated_at }, { name: "No revision" }, { expected_updated_at, status: "closed" },
+    { expected_updated_at, status: "offline", reason: "Closure" }, { expected_updated_at, status: "Offline" },
     { expected_updated_at, surface_type: " " }, { expected_updated_at, name: "x".repeat(101) },
     { expected_updated_at, cover_image_url: "url" },
     { expected_updated_at, name: "Court\0name" }, { expected_updated_at, surface_type: "\0" },

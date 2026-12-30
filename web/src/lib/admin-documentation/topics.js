@@ -23,7 +23,7 @@ export const topics = [
   { id: "configuration", title: "Reward configuration", page: "rewards", tab: "configuration", terms: "scratch card prize pool probability voucher validity pause" },
   { id: "hours", title: "Weekly hours", page: "schedule", tab: "hours", terms: "operating schedule weekdays template duration" },
   { id: "exceptions", title: "Date exceptions", page: "schedule", tab: "exceptions", terms: "closure holiday modified hours timed delete" },
-  { id: "courts", title: "Courts", page: "courts", terms: "maintenance offline active surface name environment" },
+  { id: "courts", title: "Courts", page: "courts", terms: "offline active surface name environment" },
   { id: "rates", title: "Base rates", page: "pricing", tab: "rates", terms: "court slot price effective preview tax missing invalid" },
   { id: "rules", title: "Price adjustments", page: "pricing", tab: "rules", terms: "priority time court environment timed discount recurring adjustment delete rule inactive" },
   { id: "coupons", title: "Coupons", page: "pricing", tab: "coupons", terms: "discount promo code usage limit validity" },

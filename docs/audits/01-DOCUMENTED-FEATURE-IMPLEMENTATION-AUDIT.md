@@ -10,11 +10,11 @@
 
 | Classification | Count | Scope Notes |
 |---|---:|---|
-| **Approved Admin Dashboard Work (Active Scope)** | **3** | Gaps 1.4 and 3.4–3.5, tracked in items 27–29 in Section 4 |
+| **Approved Admin Dashboard Work (Active Scope)** | **2** | Gaps 1.4 and 3.4, tracked in items 27–28 in Section 4 |
 | **Approved UI Follow-Up (Issues 7–9)** | **3** | Gaps 10.2–10.4, tracked in items 32–34 in Section 4 |
 | **Deferred Feature Work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
 | **Explicitly Deferred / Planned / External Ops** | **17** | Items 1–17 in Section 4 |
-| **Total Outstanding Items** | **31** | Items 26, 30 and 31 are complete and retained for traceability |
+| **Total Outstanding Items** | **30** | Items 26 and 29–31 are complete and retained for traceability |
 
 ---
 
@@ -22,7 +22,7 @@
 
 ### 2.1 Scope and Tracking
 
-Section 3 retains the original gap identifiers for cross-references. Three admin dashboard items and three UI items remain open. Gaps 4.4, 5.4 and 10.1 are complete. Approval covers the direction and audit documentation for issues 7–9. Implementation requires review and explicit approval of the implementation plan. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
+Section 3 retains the original gap identifiers for cross-references. Two admin dashboard items and three UI items remain open. Gaps 3.5, 4.4, 5.4 and 10.1 are complete. Approval covers the direction and audit documentation for issues 7–9. Implementation requires review and explicit approval of the implementation plan. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
 
 * **Implemented admin workflows** — Overview links use matching booking groups. Schedule and pricing editors check revisions. Rewards supports configuration windows. Notifications shows the transport mode and filters dispatch activity by type and status. See [`ADR-017`](../adrs/ADR-017-admin-workflows.md).
 * **Completed administrator documentation** — Administration → Documentation provides 25 searchable topics with control references and 43 authenticated screenshots. The guide follows current venue permissions and includes the access and recovery flows. See [`ADR-018`](../adrs/ADR-018-admin-documentation.md).
@@ -32,7 +32,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 ### 2.2 Corrections Made to Prior Audit Assessments
 
 * **Customer directory scope** — Exact phone lookup and the administrator account directory are implemented. A venue-scoped customer directory is new work (Gap 1.4).
-* **Court management** — Court editing is implemented. The approved scope reduces court statuses to Active and Offline (Gap 3.5). Planned interruptions use Date Exceptions.
+* **Court management** — Court editing is implemented. Court statuses are Active and Offline (Gap 3.5). Planned interruptions use Date Exceptions.
 * **Availability status contract** — The public API and calendar use `blocked` for timed Date Exceptions (Gap 3.4).
 * **Pricing status and subtotal meaning** — The dashboard manages base rates, price adjustments and coupons. The database specification now matches booking writes. `bookings.base_amount` stores the adjusted subtotal before coupon and tax (Gap 5.4).
 
@@ -50,7 +50,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 ## 3. Feature Implementation Register
 
-The remaining approved scope covers Gaps 1.4, 3.4–3.5 and 10.2–10.4. Booking-page restrictions apply to issues 7–9. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
+The remaining approved scope covers Gaps 1.4, 3.4 and 10.2–10.4. Booking-page restrictions apply to issues 7–9. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
 
 ### 3.1 Admin Authentication and User Management
 
@@ -93,16 +93,16 @@ The remaining approved scope covers Gaps 1.4, 3.4–3.5 and 10.2–10.4. Booking
 * **Dependencies / relevant areas** — `server/src/modules/venues/`, [`ScheduleManager.js`](../../web/src/components/features/admin/ScheduleManager.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
 * **Priority / severity** — **Unassigned**.
 
-#### Gap 3.5: Admin Court Status Simplification (Active and Offline) — Approved Scope Change
+#### Gap 3.5: Admin Court Status Simplification (Active and Offline) — Completed
 
 * **Source documentation references** — [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#court-management) (§10 *Court Management*) and [`01-DATABASE-SCHEMA.md`](../specs/01-DATABASE-SCHEMA.md#courts) (Domain A `courts`).
 * **Documented requirement** — Use exactly two court statuses in `/admin/courts` and its API, **Active** (`active`) and **Offline** (`offline`). The approved scope excludes a replacement reason field and additional statuses.
-* **Current implementation status** — **Implemented** (three-status model). Two-status simplification is pending.
-* **Existing implementation** — Maintenance and Offline both prevent new reservations until reactivation and use the same conflict checks for ongoing or future sessions and live holds. Maintenance provides a distinction in labels, inventory counts, API values and audit history. There is no separate maintenance reservation workflow or automatic reopening. See [`admin-courts.service.js`](../../server/src/modules/venues/admin-courts.service.js) and [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js).
-* **Remaining gap** — Use Offline for an operational shutdown until reactivation and Date Exceptions for date-specific interruptions. Preserve the current protections for customer commitments.
-* **Functional verification** — Verify that `/admin/courts` and its API expose and accept only Active and Offline, with no reason field. Exercise authorization, stale edits, reactivation, and customer availability when a court goes Offline. Use synthetic bookings and live holds in the local development database to verify that both block an incompatible status change.
-* **Required before-and-after screenshots** — Capture the court list and status editor before implementation and after the change at matching desktop and mobile viewports, using the same synthetic courts and admin role. Label the route, role, viewport and scenario and attach the pairs showing that only Active and Offline remain.
-* **Finalization** — Remove Maintenance from the editor, counts, enum, seed data, tests and documentation. Remove the retired status directly without an alias, fallback, or migration to preserve it. Verify the resulting schema and seeded statuses in the local development database. Record the court-management regression results and any remaining limitations.
+* **Current implementation status** — **Completed**. The database, API and editor use Active and Offline.
+* **Implementation** — Offline prevents new reservations until explicit reactivation. Use Date Exceptions for date-specific interruptions. The court editor, inventory counts and audit records use the two statuses. See [`admin-courts.service.js`](../../server/src/modules/venues/admin-courts.service.js) and [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js).
+* **Reservation protection** — Ongoing and future confirmed bookings, walk-ins and live holds block an Offline transition. Reactivation requires a valid base rate and respects weekly hours and Date Exceptions.
+* **Functional verification** — Verified the two statuses and strict PATCH validation, venue permissions, stale edits, reactivation and customer availability. Synthetic bookings and live holds in the local development database blocked incompatible changes. Concurrent reservation and payment checks passed.
+* **Before-and-after screenshots** — Captured the court list and status editor at `/admin/courts` as Super Admin with matching synthetic courts at 1440×900 and 390×844. The after images show only Active and Offline.
+* **Database verification** — Applied the two-value enum migration locally and verified the Active default, both seeded Active courts and their original IDs.
 * **Dependencies / relevant areas** — `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma) and [`CourtsManager.js`](../../web/src/components/features/admin/CourtsManager.js).
 * **Priority / severity** — **Unassigned**.
 
@@ -280,7 +280,7 @@ The remaining approved scope covers Gaps 1.4, 3.4–3.5 and 10.2–10.4. Booking
 
 ## 4. Outstanding Work, Planned Follow-Up, and External Setup
 
-These **31 outstanding items** cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Items 27–29 reference the remaining approved admin dashboard gaps. Items 26, 30 and 31 record completed feedback, booking and pricing work. Items 32–34 cover the approved UI direction for issues 7–9. The booking observations in Section 2.3 are for separate review.
+These **30 outstanding items** cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Items 27–28 reference the remaining approved admin dashboard gaps. Items 26 and 29–31 record completed feedback, court, booking and pricing work. Items 32–34 cover the approved UI direction for issues 7–9. The booking observations in Section 2.3 are for separate review.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Outstanding Work |
 |---|---|---|---|---|---|
@@ -312,7 +312,7 @@ These **31 outstanding items** cover deferred work, approved follow-up, and pend
 | 26 | **UI Feedback** | Shared accessible toasts | Completed (Gap 10.1) | [Gap 10.1](#gap-101-accessible-toast-feedback-for-admin-and-customer-workflows--complete) | Admin confirmations and customer profile saves use one host. Validation and recovery remain in context. |
 | 27 | **Customer Management** | Venue-scoped customer directory | Approved Follow-Up (Gap 1.4) | [Gap 1.4](#gap-14-venue-scoped-customer-directory-adminusers--missing) | Add search, filters, and pagination for Managers and Super Admins. Retain Staff phone lookup. |
 | 28 | **Schedule / Booking UI** | Availability explanations and modified-hours validation | Approved Follow-Up (Gap 3.4) | [Gap 3.4](#gap-34-schedule-exception-status-and-effective-hours-in-booking-ui--partially-implemented) | Explain closures and effective hours in the existing layout, and validate that the modified window fits a full slot. |
-| 29 | **Courts** | Active and Offline statuses | Approved Scope Change (Gap 3.5) | [Gap 3.5](#gap-35-admin-court-status-simplification-active-and-offline--approved-scope-change) | Remove Maintenance and retain the existing reservation conflict checks. |
+| 29 | **Courts** | Active and Offline statuses | Completed (Gap 3.5) | [Gap 3.5](#gap-35-admin-court-status-simplification-active-and-offline--completed) | Verified two statuses, reservation conflicts, reactivation and matched browser captures. |
 | 30 | **Bookings** | Remove Court Blocks | Completed (Gap 4.4) | [Gap 4.4](#gap-44-administrative-court-blocks--removed) | Planned interruptions use Date Exceptions. |
 | 31 | **Pricing** | Base-rate management and clear adjustments | Implemented (Gap 5.4) | [Gap 5.4](#gap-54-admin-base-court-rates-and-effective-price-preview-adminpricing--implemented) | Per-slot editing, pricing-only preview, unified adjustment editing, audited deletion, recurring timed discounts, rate warnings and updated specifications verified. |
 

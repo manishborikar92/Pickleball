@@ -35,7 +35,10 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await signIn(page, fixture.admin, "/admin/courts");
     await expect(page).toHaveURL(/\/admin\/courts$/);
     const firstEdit = page.getByRole("button", { name: `Edit ${fixture.first.name}`, exact: true });
+    await expect(page.locator("dl dt")).toHaveText(["Active courts", "Offline courts"]);
     await firstEdit.click();
+    await expect(editor.getByLabel("Operational status").locator("option")).toHaveText(["Active", "Offline"]);
+    await expect(editor.getByLabel(/reason/i)).toHaveCount(0);
     await expect(firstEdit).toHaveAttribute("aria-expanded", "true");
     await page.evaluate(() => {
       const region = document.querySelector('[role="status"][aria-atomic="true"]');
@@ -55,11 +58,11 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     const surface = "H".repeat(50);
     await editor.getByLabel("Court name").fill(renamed);
     await editor.getByLabel("Surface type").fill(surface);
-    await editor.getByLabel("Operational status").selectOption("maintenance");
+    await editor.getByLabel("Operational status").selectOption("offline");
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(firstEdit.locator("xpath=ancestor::tr/following-sibling::tr[1]").getByRole("form", { name: "Edit court details" })).toBeVisible();
     await expect(editor.getByLabel("Surface type")).toHaveValue(surface);
-    await expect(editor.getByLabel("Operational status")).toHaveValue("maintenance");
+    await expect(editor.getByLabel("Operational status")).toHaveValue("offline");
     if (process.env.ADMIN_GUIDE_CAPTURE === "1") {
       await editor.getByLabel("Court name").fill("Court 3");
       await editor.getByLabel("Surface type").fill("Pro Cushion");
@@ -102,9 +105,12 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     expect((await publicCourts()).some(({ court_id }) => court_id === fixture.first.id)).toBe(false);
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.reload();
+    await page.goto("/admin/courts?status=active");
+    await expect(page.getByRole("link", { name: "Show all courts" })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: "Show all courts" }).click();
     await page.getByRole("button", { name: `Edit ${renamed}`, exact: true }).click();
-    await expect(editor.getByLabel("Operational status")).toHaveValue("maintenance");
+    await expect(editor.getByLabel("Operational status")).toHaveValue("offline");
     await page.setViewportSize({ width: 390, height: 844 });
     await editor.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("button", { name: `Edit ${renamed}`, exact: true })).toBeFocused();
@@ -169,7 +175,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
       await expect(customerPage.getByRole("button", { name: "Proceed to Pay" })).toBeEnabled();
       const live = await getCourt();
       expect((await request.patch(`${base}/courts/${fixture.first.id}`, { headers: directHeaders,
-        data: { status: "maintenance", expected_updated_at: live.updated_at } })).ok()).toBeTruthy();
+        data: { status: "offline", expected_updated_at: live.updated_at } })).ok()).toBeTruthy();
       await secondCourt.getByRole("button", { name: /^2:00 PM to 3:00 PM$/ }).click();
       await expect(customerPage.getByRole("alert").filter({ hasText: "A selected court is no longer available" })).toBeVisible();
       await expect(firstCourt).toHaveCount(0);
@@ -190,7 +196,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
     await walkIn.getByLabel("Player mobile number").fill(fixture.playerPhone);
     const second = await getCourt(fixture.second.id);
     expect((await request.patch(`${base}/courts/${second.id}`, { headers: directHeaders,
-      data: { status: "maintenance", expected_updated_at: second.updated_at } })).ok()).toBeTruthy();
+      data: { status: "offline", expected_updated_at: second.updated_at } })).ok()).toBeTruthy();
     expect((await request.post(`${api}/__test/courts/fail-availability`)).ok()).toBeTruthy();
     await walkIn.getByRole("button", { name: "Review cash total" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The request could not be completed" })).toBeVisible();

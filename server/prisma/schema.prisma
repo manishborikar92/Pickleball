@@ -13,7 +13,6 @@ enum CourtEnvironment {
 
 enum CourtStatus {
   active
-  maintenance
   offline
 }
 

@@ -14,7 +14,7 @@ export function StatusBadge({ value }) {
   let tone = "neutral";
   if (val === "confirmed" || val === "active" || val === "walk_in" || val === "completed") {
     tone = "accent";
-  } else if (val === "cancelled" || val === "maintenance" || val === "blocked") {
+  } else if (val === "cancelled" || val === "blocked") {
     tone = "danger";
   }
 

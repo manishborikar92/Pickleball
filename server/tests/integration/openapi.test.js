@@ -50,6 +50,21 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.ok(response.body.paths['/venues/slug/{slug}']);
   assert.ok(response.body.paths['/venues/{venueId}/availability']);
   const courtPatch = response.body.paths['/admin/venues/{venueId}/courts/{courtId}'].patch;
+  const courtInput = courtPatch.requestBody.content['application/json'].schema;
+  assert.deepEqual(courtInput.properties.status.enum, ['active', 'offline']);
+  assert.equal(courtInput.additionalProperties, false);
+  assert.equal('reason' in courtInput.properties, false);
+  const courtResponse = (operation) => operation.responses['200'].content['application/json'].schema.properties.data;
+  const venuePaths = response.body.paths;
+  const courtList = venuePaths['/admin/venues/{venueId}/courts'].get;
+  const overview = venuePaths['/admin/venues/{venueId}/overview'].get;
+  const rates = venuePaths['/admin/venues/{venueId}/base-rates'].get;
+  for (const status of [
+    courtResponse(courtPatch).properties.status,
+    courtResponse(courtList).items.properties.status,
+    courtResponse(overview).properties.courts.items.properties.status,
+    courtResponse(rates).items.properties.court_status,
+  ]) assert.deepEqual(status.enum, ['active', 'offline']);
   assert.deepEqual(courtPatch.requestBody.content['application/json'].schema.required, ['expected_updated_at']);
   assert.equal(courtPatch.requestBody.content['application/json'].schema.minProperties, 2);
   assert.ok(courtPatch.responses['409']);

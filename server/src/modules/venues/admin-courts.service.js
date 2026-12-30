@@ -31,7 +31,7 @@ export const createAdminCourtsService = ({ repository, clock = () => new Date(),
       }
 
       if (changes.status === 'active') requireBaseRate(current);
-      if (changes.status && changes.status !== 'active') {
+      if (changes.status === 'offline') {
         const startDate = toDateValue(venueLocalDateTime(clock(), timezone).date);
         await repository.lockPendingBookings(tx, venueId, { courtIds: [courtId], startDate });
         await authorize(tx, principal, venueId, Permissions.MANAGE_COURTS, clock());

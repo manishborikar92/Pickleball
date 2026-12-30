@@ -33,7 +33,7 @@ const filters = {
   notifications: ["status", "type", "page"],
 };
 const choices = {
-  status: "confirmed pending_payment completed cancelled expired walk_in active maintenance offline pending revealed redeemed scheduled sending sent failed skipped invited invitation_expired invitation_revoked withdrawn locked suspended",
+  status: "confirmed pending_payment completed cancelled expired walk_in active offline pending revealed redeemed scheduled sending sent failed skipped invited invitation_expired invitation_revoked withdrawn locked suspended",
   type: "reminder_t24 reminder_t2h review_request wallet_credit_issued",
   booking_type: "online walk_in",
   group: "all live_holds booked_sessions",

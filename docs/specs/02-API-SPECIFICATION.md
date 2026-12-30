@@ -1087,21 +1087,21 @@ Writes that newly displace a customer booking or unexpired hold return `409 CALE
 
 | Method | Endpoint | Permission | Description |
 |---|---|---|---|
-| `GET` | `/admin/venues/:venueId/courts` | `manage_courts` | List all non-deleted courts in display order, including maintenance and offline courts |
+| `GET` | `/admin/venues/:venueId/courts` | `manage_courts` | List all non-deleted courts in display order, including active and offline courts |
 | `PATCH` | `/admin/venues/:venueId/courts/:courtId` | `manage_courts` | Update court metadata or operational status and return the updated court with `200` |
 
 Both routes require an unrestricted admin-password session with the venue permission. The GET response `data` is an array of court objects with `id`, `name`, `surface_type`, `environment`, `description`, `cover_image_url`, `status`, `display_order` and `updated_at`. PATCH returns one object of the same shape.
 
-PATCH requires `expected_updated_at` (the previous `updated_at` UTC ISO timestamp with milliseconds) and at least one editable field from `name` (trimmed, 1–100 characters), `surface_type` (trimmed, 1–50 characters or null), or `status` (`active`, `maintenance`, `offline`). Other fields are rejected. Equivalent retries return the current record. Stale conflicting writes return `409 COURT_UPDATE_CONFLICT`. Duplicate court names are accepted. Images and environment are read-only in this workflow.
+PATCH requires `expected_updated_at` (the previous `updated_at` UTC ISO timestamp with milliseconds) and at least one editable field from `name` (trimmed, 1–100 characters), `surface_type` (trimmed, 1–50 characters or null), or `status` (`active`, `offline`). Other fields are rejected. Equivalent retries return the current record. Stale conflicting writes return `409 COURT_UPDATE_CONFLICT`. Duplicate court names are accepted. Images and environment are read-only in this workflow.
 
 ```json
 {
-  "status": "maintenance",
+  "status": "offline",
   "expected_updated_at": "2026-12-19T08:30:00.000Z"
 }
 ```
 
-Maintenance and offline courts cannot accept new holds or walk-ins. A transition to either status returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Completed or cancelled bookings and expired holds do not prevent closure. Reactivation requires a valid base rate and restores eligibility under the existing calendar. A missing or invalid rate returns `409 INVALID_PRICE_CONFIGURATION`. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
+Offline courts cannot accept new holds or walk-ins until explicitly reactivated. Use Date Exceptions for date-specific interruptions. A transition to `offline` returns `409 COURT_BOOKING_CONFLICT` if the court has a confirmed or walk-in session or active hold whose reserved interval has not ended. Error `data` contains `booking_id`, `court_id`, `slot_date`, `start_time` and `end_time`. Completed or cancelled bookings and expired holds do not prevent closure. Reactivation requires a valid base rate and restores eligibility under the existing calendar. A missing or invalid rate returns `409 INVALID_PRICE_CONFIGURATION`. `400`, `401`, `403`, `404` and `503 CALENDAR_BUSY` follow the administrative error conventions.
 
 ### Pricing Management
 

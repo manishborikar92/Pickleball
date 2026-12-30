@@ -38,7 +38,7 @@ All tables are stored in PostgreSQL. JSONB is used for flexible rule storage in 
 | `environment` | `CourtEnvironment` enum | NOT NULL | "indoor" or "outdoor" |
 | `description` | TEXT | | |
 | `cover_image_url` | VARCHAR(500) | | Optional image URL reserved for future dynamic uploads; current court images use local static assets |
-| `status` | `CourtStatus` enum | NOT NULL, default 'active' | active, maintenance, offline. Only active courts accept new reservations. |
+| `status` | `CourtStatus` enum | NOT NULL, default 'active' | active, offline. Only active courts accept new reservations. |
 | `display_order` | SMALLINT | default 0 | Sort order in UI |
 | `created_at` | TIMESTAMPTZ | NOT NULL, default now() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, default now() | Court mutation revision for optimistic concurrency |

@@ -10,7 +10,7 @@ import { OperationsField } from "./OperationsFields";
 import { SimpleRows } from "./SimpleRows";
 import { useInlineEditor } from "./useInlineEditor";
 
-const statusLabels = { active: "Active", maintenance: "Maintenance", offline: "Offline" };
+const statusLabels = { active: "Active", offline: "Offline" };
 
 function visibleCourtButton(button) {
   if (!button?.dataset.courtId) return null;
@@ -121,10 +121,10 @@ export function CourtsManager({ venueId, courts, activeOnly, canSchedule }) {
   return (
     <ManagerSurface title="Courts" description="Manage court details and operational status.">
       <div className="min-w-0 space-y-4 md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-2">
-        <dl className="grid gap-3 sm:grid-cols-3">
-          {Object.entries(statusLabels).map(([key, label]) => (
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {courtStatuses.map((key) => (
             <div key={key} className="flex items-center justify-between rounded-lg border border-line bg-surface p-4">
-              <dt className="text-sm text-muted">{label} courts</dt>
+              <dt className="text-sm text-muted">{statusLabels[key]} courts</dt>
               <dd className="text-xl font-bold">{rows.filter(row => row.status === key).length}</dd>
             </div>
           ))}
@@ -167,7 +167,7 @@ function CourtEditor({ id, editor, pending, error, submit, reload, changeDraft, 
           <OperationsField as="select" label="Operational status" name="status" value={draft.status} onChange={changeDraft} required error={fieldError("status")}>
             {courtStatuses.map((value) => <option key={value} value={value}>{statusLabels[value]}</option>)}
           </OperationsField>
-          {draft.status !== "active" && <p className="text-sm text-muted">This court will be unavailable until reactivated. Existing schedules and date exceptions still apply after reactivation.</p>}
+          {draft.status === "offline" && <p className="text-sm text-muted">This court will be unavailable until reactivated. Use Date exceptions for a closure on a specific date.</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit">{pending ? "Saving…" : "Save changes"}</Button>
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>

@@ -5,7 +5,7 @@ import { couponSchema } from "./coupon.js";
 
 export const venueIdSchema = z.uuidv4();
 export const adminDate = z.iso.date().refine((value) => !value.startsWith("0000-"), "Enter a valid date.");
-export const courtStatuses = ["active", "maintenance", "offline"];
+export const courtStatuses = ["active", "offline"];
 const courtText = z.string().trim().min(1).refine((value) => !value.includes("\0"), "Enter valid text.");
 export const courtPatchSchema = z.strictObject({
   name: courtText.max(100).optional(),

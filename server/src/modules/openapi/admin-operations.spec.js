@@ -1,3 +1,5 @@
+import { CourtStatus } from '@prisma/client';
+
 const root = '/admin/venues/{venueId}';
 const date = { type: 'string', format: 'date', example: '{{slotDate}}' };
 const time = (example) => ({ type: 'string', pattern: '^(?:[01]\\d|2[0-3]):[0-5]\\d$', example });
@@ -81,7 +83,7 @@ const couponErrors = 'Invalid input, COUPON_INVALID, or COUPON_LIMIT_REACHED';
 const courtFields = {
   name: { type: 'string', minLength: 1, maxLength: 100, example: 'Championship Court' },
   surface_type: { type: 'string', nullable: true, minLength: 1, maxLength: 50, example: 'Pro Cushion' },
-  status: { type: 'string', enum: ['active', 'maintenance', 'offline'], example: 'active' },
+  status: { type: 'string', enum: Object.values(CourtStatus), example: 'active' },
 };
 const courtRevision = { type: 'string', format: 'date-time', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$', description: 'UTC ISO timestamp with millisecond precision from the court record.' };
 const baseAmount = { type: 'number', minimum: 0.01, maximum: 99999999.99, multipleOf: 0.01, example: 500 };
@@ -216,7 +218,7 @@ export const adminOperationsPaths = {
       bodyExample: { name: 'Championship Court', expected_updated_at: '{{courtUpdatedAt}}' },
       statuses: { 200: 'Updated court', 409: 'COURT_BOOKING_CONFLICT, COURT_UPDATE_CONFLICT or INVALID_PRICE_CONFIGURATION', 503: 'CALENDAR_BUSY' },
       successSchema: courtResponse(adminCourt),
-      detail: 'Supply at least one editable field and the last observed updated_at. Closing a court conflicts with an ongoing or future booking or active hold. Existing schedules and Date Exceptions apply after reactivation. Activation requires a valid base rate.',
+      detail: 'Supply at least one editable field and the last observed updated_at. Offline prevents new reservations until explicit reactivation and conflicts with an ongoing or future booking or live hold. Use Date Exceptions for dated closures. Reactivation requires a valid base rate and respects the existing calendar.',
     }),
   },
   [`${root}/base-rates`]: {

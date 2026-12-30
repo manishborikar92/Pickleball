@@ -649,7 +649,7 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 | **Bookings** | Implemented | Filter venue bookings, review and record walk-in cash, and perform eligible facility-initiated cancellation with wallet credit. |
 | **Schedule** | Implemented | Manage court hours and daily exceptions, with date and court filters and pagination. |
 | **Pricing** | Launch | Base rates, Price adjustments and Coupons in that order. Set ₹ per slot, repair missing or invalid rates and preview the effective price for a court, date and local start time. Manage coupons and adjustments, including recurring timed discounts. Choose Increase or Reduce, amount, unit, court and schedule. More options contains environment and priority. Save normally or as inactive. Requires `edit_pricing` at the venue. |
-| **Courts** | Implemented | Edit basic court details and status (active/maintenance/offline). Retain static cover images; dynamic uploads are deferred. |
+| **Courts** | Implemented | Edit basic court details and status (active/offline). Retain static cover images; dynamic uploads are deferred. |
 | **People** | Built | Venue-associated phone lookup; paginated bookings, wallet ledger and reward instances; manual credit, verified phone change, permission-gated controls. |
 | **Admin Account Management** | Built | Venue directory at `/admin/users` with invitations/resend, link revocation, withdrawal/reinvitation, name/email/role editing, suspension/reactivation, unlocking and forced reset. Consequential actions require confirmation. |
 | **Notifications** | Built | Activity log for `manage_bookings` and Delivery settings for `manage_venues`. Operator-editable venue configuration (rollover, advance window, tax rate, contact info) is deferred. |
@@ -658,7 +658,7 @@ The admin dashboard is a separate authenticated route group within the Next.js a
 
 The sidebar groups Overview, Bookings, People and Rewards under Operations. Venue management contains Schedule, Courts and Pricing. Administration contains Notifications. The active tab and supported filters survive refresh and ordinary sign-in. Phone searches and verification codes stay in the form.
 
-Bookings opens the booking list. Walk-in booking loads today's slots. Use Date exceptions for a full-day or timed closure. Use Maintenance or Offline in Courts to take a court out of service until reactivation.
+Bookings opens the booking list. Walk-in booking loads today's slots. Use Date exceptions for a full-day or timed closure. Use Offline in Courts to take a court out of service until reactivation.
 
 Short admin confirmations appear at the viewport edge for six seconds. Hover or keyboard focus pauses dismissal. Use Dismiss confirmation or press Escape while focused on it. Validation, conflict recovery, verification codes, payment results and follow-up instructions stay with the relevant workflow.
 

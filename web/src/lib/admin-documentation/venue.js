@@ -41,7 +41,7 @@ export const venue = {
     purpose: "Update a court’s name or surface and control whether it accepts new reservations.",
     access: "Super Admins with court management at the launch venue.",
     steps: [
-      "Open Courts. Review the Active, Maintenance and Offline counts. Sort by court, surface, environment or status. Use Show all courts if you arrived from Active Courts.",
+      "Open Courts. Review the Active and Offline counts. Sort by court, surface, environment or status. Use Show all courts if you arrived from Active Courts.",
       "Select Edit on the court. Change the name, surface or status. Environment is displayed for reference.",
       "Choose Save changes or Cancel. A successful save closes the editor and displays Court details saved. A court moved out of Active disappears from the active-only list.",
       "To reopen it, edit the court and select Active. Existing schedules and date exceptions apply again.",
@@ -49,7 +49,7 @@ export const venue = {
     fields: [
       ["Court name", "Required, up to 100 characters."],
       ["Surface type", "Optional, up to 50 characters. Clear the field to remove it."],
-      ["Operational status", "Active allows eligible reservations. Maintenance and Offline both prevent new holds and walk-ins until reactivation."],
+      ["Operational status", "Active allows eligible reservations. Offline prevents new holds and walk-ins until reactivation. Use Date exceptions for a closure on a specific date."],
       ["Court operations", "Weekly hours and Date exceptions change the calendar. These links depend on your permissions."],
     ],
     note: "An unended customer booking or live hold can prevent closure. Check the conflicting date and time. For a concurrent change, choose Reload court details and re-enter your edits.",
