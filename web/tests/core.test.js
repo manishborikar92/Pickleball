@@ -37,7 +37,7 @@ import {
   normalizeHoldResponse,
   normalizePaymentInitiationResponse,
 } from "../src/lib/normalizers.js";
-import { createBookingHold, confirmHeldBooking, runCheckout } from "../src/lib/services/checkout.js";
+import { createBookingHold, confirmHeldBooking, runCheckout, waitForPaymentOrder } from "../src/lib/services/checkout.js";
 
 test("route access uses permissions supplied by the verified API session", () => {
   assert.equal(canAccessRoute("/admin/pricing", ["edit_pricing"]), true);
@@ -577,7 +577,9 @@ test("normalizePaymentInitiationResponse discriminates confirmed vs checkout (ME
   assert.equal(checkout.kind, "checkout");
   assert.equal(checkout.orderId, "order_9");
   assert.equal(checkout.amountMinor, 10000);
-  assert.equal(normalizePaymentInitiationResponse({type:"order_pending"}).kind, "order_pending");
+  assert.deepEqual(normalizePaymentInitiationResponse({
+    type: "order_pending", booking_id: "b", payment_id: "p", expires_at: "2027-01-01T00:00:00Z",
+  }), { kind: "order_pending", bookingId: "b", paymentId: "p", expiresAt: "2027-01-01T00:00:00Z" });
   assert.equal(normalizePaymentInitiationResponse({type:"payment_pending"}).kind, "payment_pending");
   assert.equal(normalizePaymentInitiationResponse({type:"razorpay"}).kind, "error");
 });
@@ -1123,6 +1125,37 @@ test("formatCountdown renders m:ss with zero-padded seconds", () => {
   assert.equal(formatCountdown(0), "0:00");
   assert.equal(formatCountdown(-5), "0:00");
   assert.equal(formatCountdown(NaN), "0:00");
+});
+
+test("an unresolved order stops checking after 20 seconds and ignores a late response", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const pending = { kind: "order_pending", bookingId: "b", paymentId: "p", expiresAt: new Date(601000).toISOString() };
+  let release;
+  const status = new Promise(resolve => { release = resolve; });
+  let resumed = false;
+  const waiting = waitForPaymentOrder(pending, {
+    signal: new AbortController().signal,
+    getStatus: () => status,
+    resumePayment: async () => { resumed = true; },
+  });
+  t.mock.timers.tick(2000);
+  t.mock.timers.tick(18000);
+  assert.equal(await waiting, pending);
+  release({ ok: true, data: { status: "pending_payment", payments: [{ id: "p", status: "initiated" }] } });
+  await status;
+  assert.equal(resumed, false);
+});
+
+test("order recovery only opens checkout for the original payment", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const pending = { kind: "order_pending", bookingId: "b", paymentId: "p", expiresAt: new Date(601000).toISOString() };
+  const waiting = waitForPaymentOrder(pending, {
+    signal: new AbortController().signal,
+    getStatus: async () => ({ ok: true, data: { status: "pending_payment", payments: [{ id: "p", status: "initiated" }] } }),
+    resumePayment: async () => ({ kind: "checkout", bookingId: "b", paymentId: "different" }),
+  });
+  t.mock.timers.tick(2000);
+  assert.equal((await waiting).kind, "error");
 });
 
 test("keeps the committed hold when initiating Razorpay checkout times out", async () => {

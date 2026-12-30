@@ -42,6 +42,7 @@ export function AuthFlow({
   holdRemainingSeconds = 0,
   checkoutError = "",
   checkoutLoading = false,
+  orderPending = false,
   onAuthSuccess,
   confirmPayment,
   onReturnToGrid,
@@ -109,6 +110,7 @@ export function AuthFlow({
               holdRemainingSeconds={holdRemainingSeconds}
               checkoutError={checkoutError}
               checkoutLoading={checkoutLoading}
+              orderPending={orderPending}
               onConfirm={confirmPayment}
               onReturnToGrid={onReturnToGrid}
             />
@@ -152,6 +154,7 @@ function WaiverStep({
   holdRemainingSeconds,
   checkoutError,
   checkoutLoading,
+  orderPending,
   onConfirm,
   onReturnToGrid,
 }) {
@@ -171,6 +174,9 @@ function WaiverStep({
   }
 
   const holdActive = hold?.status === "active";
+  let payLabel = breakdown.amountPayable > 0 ? `Pay ${formatCurrency(breakdown.amountPayable)}` : "Confirm booking";
+  if (checkoutLoading) payLabel = orderPending ? "Preparing your payment…" : "Reserving & confirming...";
+  else if (orderPending) payLabel = "Retry";
 
   return (
     <div className="space-y-5">
@@ -264,6 +270,7 @@ function WaiverStep({
       {/* Waiver checkbox */}
       <WaiverCheckbox
         checked={allChecked || false}
+        disabled={checkoutLoading}
         onChange={(v) => setWaiver({ time: v, policy: v })}
         label={
           <span>
@@ -290,13 +297,10 @@ function WaiverStep({
         type="button"
         disabled={!allChecked || checkoutLoading}
         onClick={onConfirm}
+        aria-live="polite"
         className="w-full py-4 text-base font-bold disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {checkoutLoading
-          ? "Reserving & confirming..."
-          : breakdown.amountPayable > 0
-            ? `Pay ${formatCurrency(breakdown.amountPayable)}`
-            : "Confirm booking"}
+        {payLabel}
       </Button>
 
       {checkoutError && (
@@ -413,13 +417,14 @@ function HoldEndedPanel({ title, message, actionLabel, onAction, secondaryLabel,
  * @param {Function}  props.onChange  - Called with new boolean value on change
  * @param {ReactNode} props.label     - Label content (may contain JSX links)
  */
-function WaiverCheckbox({ checked, onChange, label }) {
+function WaiverCheckbox({ checked, disabled, onChange, label }) {
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line/30 bg-surface/30 p-3 transition-all hover:border-line/60 hover:bg-surface/60 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-background">
       <div className="relative mt-0.5 flex shrink-0 items-center justify-center">
         <input
           type="checkbox"
           checked={checked}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
           className="peer sr-only"
         />

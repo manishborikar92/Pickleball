@@ -232,7 +232,7 @@ export function normalizeHoldResponse(payload = {}) {
 export function normalizePaymentInitiationResponse(payload = {}) {
   const base = { bookingId: payload.booking_id, expiresAt: payload.expires_at };
   if (["wallet_only", "already_confirmed"].includes(payload.type)) return { ...base, kind: "confirmed" };
-  if (payload.type === "order_pending") return { ...base, kind: "order_pending" };
+  if (payload.type === "order_pending") return { ...base, kind: "order_pending", paymentId: payload.payment_id };
   if (payload.type === "payment_pending") return { ...base, kind: "payment_pending" };
   if (payload.type === "razorpay" && payload.key_id && payload.razorpay_order_id && payload.payment_id
       && Number.isSafeInteger(payload.amount_minor) && payload.amount_minor >= 100 && payload.currency === "INR") {

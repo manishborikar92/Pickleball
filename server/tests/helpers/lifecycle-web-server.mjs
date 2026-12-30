@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'error';
@@ -6,6 +7,10 @@ process.env.LOG_LEVEL = 'error';
 const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecycle-fixture.js');
 const { createAdminOperationsFixture, dateOffset, timeValue } = await import('./admin-operations-fixture.js');
 const { createBookingHistoryFixture } = await import('./booking-history-fixture.js');
+const { createDefaultBookingsRepository } = await import('../../src/modules/bookings/index.js');
+const { createPaymentsRepository } = await import('../../src/modules/payments/payments.repository.js');
+const { createPaymentsService } = await import('../../src/modules/payments/payments.service.js');
+const { RazorpayError } = await import('../../src/modules/payments/razorpay.js');
 const operations = await createAdminOperationsFixture({ primaryVenue: true });
 const operationsAdmin = await operations.person('manager');
 const operationsCourt = await operations.court(`Browser Operations Court ${randomUUID().slice(0, 8)}`, { withSchedule: false });
@@ -22,10 +27,34 @@ let failOverview = false;
 let failCourtAvailability = false;
 let managementCustomer;
 const customerAuthFixtures = new Map();
+const orders = [];
+const checkoutSecret = 'local-browser-test-only';
+const payments = createPaymentsRepository();
+const paymentsService = createPaymentsService({
+  repository: payments,
+  bookingRepository: createDefaultBookingsRepository(),
+  checkoutSecret,
+  razorpay: {
+    keyId: 'rzp_test_fixture',
+    findOrders: async () => ({ items: [] }),
+    async createOrder(input) {
+      // Simulate an accepted order whose response and first lookup were lost.
+      orders.push({ ...input, id: 'order_' + randomUUID().replaceAll('-', '') });
+      throw new RazorpayError('create_order', 503, { retryable: true });
+    },
+    fetchOrderPayments: async () => ({ items: [] }),
+    async fetchPayment(id) {
+      const order = orders.find(item => id === 'pay_' + item.id.slice(6));
+      return { id, order_id: order.id, amount: order.amount, currency: order.currency,
+        captured: true, status: 'captured', method: 'upi' };
+    },
+  },
+});
 let bookingHistory;
 let nextHistoryRead;
 const fixture = await createAdminLifecycleFixture({
   origin: 'http://127.0.0.1:5500',
+  paymentsService,
   readClock: () => new Date(Date.now() + lifecycleClockOffset),
   configureRoutes(router, { root, email, prisma, deliveries, lifecycle, venue, loginLimiter, otpLimiter }) {
     const browserEmails = Object.fromEntries(['staff', 'manager', 'super_admin'].map((role) => [role, email(`browser-${role}`)]));
@@ -77,6 +106,32 @@ const fixture = await createAdminLifecycleFixture({
       res.json({
         id, phones: phones.map((phone) => phone.slice(3)), slug: scope.venue.slug,
         date: dateOffset(scope.today, 1), court: court.name,
+      });
+    });
+    router.post('/__test/customer-auth/:id/order', async (req, res) => {
+      const entry = customerAuthFixtures.get(req.params.id);
+      if (!entry) return res.sendStatus(404);
+      const bookings = await prisma.booking.findMany({
+        where: { venueId: entry.scope.venue.id }, include: { payments: true },
+      });
+      const ledger = bookings.flatMap(booking => booking.payments);
+      const matching = orders.filter(order => ledger.some(payment => payment.receipt === order.receipt));
+      const [order] = matching;
+      const [payment] = ledger;
+      if (!order || !payment) return res.sendStatus(404);
+      // Release the delayed response only for this test venue's payment.
+      if (req.body.ready && payment.status === 'order_pending') {
+        await payments.attachOrder(payment.id, order, new Date());
+      }
+      const providerId = 'pay_' + order.id.slice(6);
+      res.json({
+        bookings: bookings.length, payments: ledger.length, orders: matching.length,
+        bookingId: bookings[0].id, bookingStatus: bookings[0].status, paymentStatus: payment.status,
+        orderId: order.id, amount: order.amount,
+        proof: {
+          razorpay_order_id: order.id, razorpay_payment_id: providerId,
+          razorpay_signature: createHmac('sha256', checkoutSecret).update(order.id + '|' + providerId).digest('hex'),
+        },
       });
     });
     router.get('/__test/customer-auth/:id/otp-count/:index', async (req, res) => {

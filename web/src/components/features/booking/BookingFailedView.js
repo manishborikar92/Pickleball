@@ -1,16 +1,20 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card } from "@/components/shared";
 import { XCircle, RefreshCw, ArrowRight, Loader2 } from "lucide-react";
-import { retryPaymentAction, verifyPaymentAction } from "@/lib/actions/booking";
+import { getBookingStatusAction, retryPaymentAction, verifyPaymentAction } from "@/lib/actions/booking";
+import { waitForPaymentOrder } from "@/lib/services/checkout";
 import { openRazorpayCheckout } from "@/lib/services/razorpayCheckout";
 
 export function BookingFailedView({ booking }) {
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
+  const orderWait = useRef(null);
   const bookingId = booking?.id;
+
+  useEffect(() => () => orderWait.current?.abort(), [bookingId]);
 
   async function handleRetry() {
     if (!bookingId || busy.current) return;
@@ -18,7 +22,18 @@ export function BookingFailedView({ booking }) {
     setRetrying(true);
     setError("");
     try {
-      const result = await retryPaymentAction(bookingId);
+      let result = await retryPaymentAction(bookingId);
+      if (result.kind === "order_pending") {
+        const controller = new AbortController();
+        orderWait.current = controller;
+        result = await waitForPaymentOrder(result, {
+          getStatus: getBookingStatusAction,
+          resumePayment: retryPaymentAction,
+          signal: controller.signal,
+        });
+        orderWait.current = null;
+        if (controller.signal.aborted) return;
+      }
       if (result.kind === "confirmed" || result.kind === "payment_pending" || result.code === "gone") {
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Reload the status page after the payment retry changes its state.
         window.location.assign(`/booking/${bookingId}`);
@@ -35,7 +50,7 @@ export function BookingFailedView({ booking }) {
         }
         return;
       }
-      setError(result.kind === "order_pending" ? "Your order is being prepared. Try again in a moment."
+      setError(result.kind === "order_pending" ? "Your payment is taking longer than expected. Try again before the hold expires."
         : result.message || "Could not restart the payment. Please try again.");
     } catch (error) {
       setError(error.message || "Could not restart the payment. Please try again.");

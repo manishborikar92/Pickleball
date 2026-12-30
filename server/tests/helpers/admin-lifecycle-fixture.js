@@ -12,7 +12,7 @@ import { createAdminAccountsService } from '../../src/modules/auth/admin-account
 export const testPassword = 'Local-Test-Password!';
 
 export const createAdminLifecycleFixture = async ({
-  origin = 'https://frontend.example.com', readClock, send, configureRoutes,
+  origin = 'https://frontend.example.com', readClock, send, configureRoutes, paymentsService,
 } = {}) => {
   const prisma = getPrisma();
   const suffix = randomUUID();
@@ -60,6 +60,7 @@ export const createAdminLifecycleFixture = async ({
   const otpLimiter = createOtpLimiter();
   const app = createApp({
     configOverrides,
+    paymentsService,
     configureRoutes(router) {
       router.use('/auth', createAuthRouter({ authService, adminLifecycle: lifecycle, adminLoginLimiter: loginLimiter, otpLimiter }));
       router.use('/admin/venues/:venueId', createAdminAccountsRouter({ service: createAdminAccountsService({ prisma, adminLifecycle: lifecycle, clock: readClock }) }));

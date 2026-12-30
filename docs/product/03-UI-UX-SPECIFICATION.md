@@ -206,6 +206,7 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
 - Final total amount.
 - CTA: "Confirm & Pay" → commits the booking in one server pass (`POST /bookings/hold` → waiver → initiate-payment), then opens the Razorpay payment sheet or confirms a wallet-only booking. Slot contention at commit shows a clear conflict message and refreshes the grid.
 - From the commit, a countdown timer shows the remaining 10-minute payment window. If the gateway step is cancelled or abandoned (popup dismissed, modal closed, reload), the payment can be resumed within the window — a "Resume checkout" banner on the grid shows the remaining time, and the backend reuses the initiated payment order. An expired window releases the slots and returns the user to selection.
+- While the order is pending, the button reads "Preparing your payment…" and the countdown continues. Razorpay opens automatically when the order is ready. After 20 seconds, Retry checks the same payment again. Closing checkout or reaching the hold deadline stops the automatic checks.
 
 ---
 

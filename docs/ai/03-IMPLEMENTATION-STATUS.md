@@ -114,6 +114,7 @@ We classify codebase features using the following lifecycle states:
 
 - [x] **Wallet balance and ledger**. `User.walletCredits` and `wallet_transactions` record internal credits.
 - [x] **Checkout reservation**. An open order keeps its wallet allocation across payment attempts until the hold ends or settles.
+- [x] **Pending Razorpay orders**. `waitForPaymentOrder` checks the existing booking and payment for up to 20 seconds, opens checkout when ready and supports Retry. Browser tests with a simulated gateway verify a single booking, payment and order, including dismissal and expiry.
 - [x] **Admin workflows**. Booking list and Walk-in booking use separate tabs. Overview links filter booked sessions and live holds. Calendar, pricing and reward edits use observed revisions. See ADR-017.
 - [x] **Facility-initiated cancellation**. Venue-scoped pre-start cancellation of confirmed and walk-in bookings enforces booking and global credit authority, changes all slot states, credits the recorded settlement (including redeemed wallet funds), voids booking notifications and writes the ledger and audit atomically. Matching submissions replay. The admin interface confirms and refreshes the operation. Automatic cancellation notices remain deferred.
 

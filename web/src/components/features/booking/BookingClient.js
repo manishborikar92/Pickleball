@@ -18,11 +18,13 @@ import { couponErrorMessage, isCouponError } from "@/lib/couponFeedback";
 import { useCountdown } from "@/hooks/useCountdown";
 import { formatCountdown } from "@/lib/bookingEngine";
 import { openRazorpayCheckout } from "@/lib/services/razorpayCheckout";
+import { waitForPaymentOrder } from "@/lib/services/checkout";
 import {
   checkoutBookingAction,
   confirmHeldBookingAction,
   getBookingStatusAction,
   getWalletBalanceAction,
+  retryPaymentAction,
   verifyPaymentAction,
 } from "@/lib/actions/booking";
 
@@ -125,8 +127,12 @@ export function BookingClient({
   const [waiver, setWaiver] = useState({ time: false, policy: false });
   const [checkoutError, setCheckoutError] = useState("");
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState(null);
+  const orderWait = useRef(null);
   const checkoutBusy = useRef(false);
   const commitRequest = useRef(null);
+
+  useEffect(() => () => orderWait.current?.abort(), []);
 
   const handleDateSelect = useCallback((date) => {
     selection.selectDate(date);
@@ -140,6 +146,8 @@ export function BookingClient({
    * everyone, including this user.
    */
   const handleHoldExpire = () => {
+    orderWait.current?.abort();
+    setPendingOrder(null);
     clearPersistedHold(venue.id);
     if (auth.step === "waiver") {
       setHold((current) => ({ ...current, status: "expired" }));
@@ -158,6 +166,7 @@ export function BookingClient({
 
   /** Releases all checkout state and returns the user to the selection grid. */
   const handleReturnToGrid = useCallback(() => {
+    setPendingOrder(null);
     clearPersistedHold(venue.id);
     setAuth(INITIAL_AUTH);
     setHold(INITIAL_HOLD);
@@ -233,7 +242,9 @@ export function BookingClient({
    * resume banner remains the way back into the payment.
    */
   const handleCloseModal = useCallback(() => {
-    if (checkoutBusy.current) return;
+    if (checkoutBusy.current && !orderWait.current) return;
+    orderWait.current?.abort();
+    setPendingOrder(null);
     if (hold.status === "expired") {
       handleReturnToGrid();
       return;
@@ -286,11 +297,14 @@ export function BookingClient({
           ? saved : { selectionKey, requestKey: crypto.randomUUID(), expiresAt: Date.now() + 10 * 60 * 1000 };
         persistCommitRequest(venue.id, commitRequest.current);
       }
-      const result = resuming
-        ? await confirmHeldBookingAction(hold.bookingId, { useWalletCredits: true })
-        : await checkoutBookingAction(selection.selectionPayload.value, {
+      let result = pendingOrder;
+      if (!result) {
+        result = resuming
+          ? await confirmHeldBookingAction(hold.bookingId, { useWalletCredits: true })
+          : await checkoutBookingAction(selection.selectionPayload.value, {
           useWalletCredits: true, requestKey: commitRequest.current.requestKey,
         });
+      }
 
       // Another user took one of the slots between preview and commit — back to
       // the grid with fresh availability so the user reselects against truth.
@@ -306,7 +320,7 @@ export function BookingClient({
 
       // The payment window lapsed before this attempt — release local state via
       // the same path as a client-observed expiry.
-      if (result.kind === "error" && result.code === "hold_expired") {
+      if (result.kind === "error" && ["hold_expired", "gone"].includes(result.code)) {
         commitRequest.current = null;
         persistCommitRequest(venue.id, null);
         clearPersistedHold(venue.id);
@@ -358,13 +372,31 @@ export function BookingClient({
           snapshot,
         });
 
-        if (result.kind === "payment_pending") {
+        if (result.kind === "order_pending") {
+          const controller = new AbortController();
+          orderWait.current = controller;
+          setPendingOrder(result);
+          result = await waitForPaymentOrder(result, {
+            getStatus: getBookingStatusAction,
+            resumePayment: retryPaymentAction,
+            signal: controller.signal,
+            immediate: Boolean(pendingOrder),
+          });
+          orderWait.current = null;
+          if (controller.signal.aborted) return;
+          if (Date.parse(expiresAt) <= Date.now()) {
+            handleHoldExpire();
+            return;
+          }
+          if (result.kind === "order_pending") {
+            setCheckoutError("Your payment is taking longer than expected. Retry while your slots are reserved.");
+            return;
+          }
+        }
+        setPendingOrder(null);
+        if (result.kind === "payment_pending" || result.kind === "confirmed" || result.code === "gone") {
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the current payment status in a fresh document request.
           window.location.assign(`/booking/${result.bookingId}`);
-          return;
-        }
-        if (result.kind === "order_pending") {
-          setCheckoutError("Your payment order is being prepared. Try again in a moment.");
           return;
         }
         if (result.kind === "checkout") {
@@ -505,6 +537,7 @@ export function BookingClient({
           holdRemainingSeconds={countdown.remainingSeconds}
           checkoutError={checkoutError}
           checkoutLoading={checkoutLoading}
+          orderPending={Boolean(pendingOrder)}
           onAuthSuccess={handleAuthSuccess}
           confirmPayment={handleConfirmPayment}
           onReturnToGrid={handleReturnToGrid}

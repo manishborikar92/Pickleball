@@ -174,3 +174,81 @@ test("checkout resends and ignores completion of an in-flight resend when dismis
     expect((await request.post(`${fixtureApi}/${fixture.id}/cleanup`)).ok()).toBe(true);
   }
 });
+
+for (const scenario of ["opens automatically", "offers Retry", "stops on dismissal", "stops on expiry"]) {
+  test(`pending Razorpay order ${scenario} without duplicating the booking or order`, async ({ page, request }) => {
+    const fixture = await createFixture(request);
+    const order = async (ready = false) => {
+      const response = await request.post(`${fixtureApi}/${fixture.id}/order`, { data: { ready } });
+      expect(response.ok()).toBe(true);
+      const state = await response.json();
+      expect(state).toMatchObject({ bookings: 1, payments: 1, orders: 1 });
+      return state;
+    };
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.clock.install();
+      await page.addInitScript(() => {
+        window.openedOrders = [];
+        window.Razorpay = class {
+          constructor(options) { window.checkoutOptions = options; }
+          on() {}
+          open() { window.openedOrders.push(window.checkoutOptions.order_id); }
+        };
+      });
+      await page.goto(`/venues/${fixture.slug}/book?date=${fixture.date}`);
+      await page.getByRole("region", { name: new RegExp(fixture.court) }).getByRole("button", { name: /^11:00 AM/i }).click();
+      await page.getByRole("button", { name: "Proceed to Pay" }).click();
+      const dialog = page.getByRole("dialog", { name: "Booking checkout" });
+      await dialog.getByLabel("Phone number").fill(fixture.phones[1]);
+      await dialog.getByRole("button", { name: /Send OTP/ }).click();
+      await dialog.getByLabel("Verification code").fill("123456");
+      await dialog.getByRole("button", { name: "Verify OTP" }).click();
+      await dialog.getByRole("checkbox").press("Space");
+      await expect(dialog.getByRole("checkbox")).toBeChecked();
+      await dialog.getByRole("button", { name: /^Pay ₹/ }).click();
+      await expect(dialog.getByRole("button", { name: "Preparing your payment…" })).toBeDisabled();
+      const timer = dialog.getByRole("timer");
+      const before = await timer.innerText();
+      const initial = await order();
+      expect(initial.paymentStatus).toBe("order_pending");
+      await page.clock.fastForward(2500);
+      await expect(timer).not.toHaveText(before);
+      expect(await page.evaluate(() => window.openedOrders)).toEqual([]);
+
+      if (scenario === "stops on dismissal" || scenario === "stops on expiry") {
+        if (scenario === "stops on dismissal") {
+          await dialog.getByRole("button", { name: "Close checkout" }).first().click();
+          await expect(page.getByRole("button", { name: "Resume checkout" })).toBeVisible();
+        } else {
+          await page.clock.fastForward(601000);
+          await expect(dialog.getByText("Your payment window has expired")).toBeVisible();
+        }
+        await order(true);
+        await page.clock.fastForward(5000);
+        expect(await page.evaluate(() => window.openedOrders)).toEqual([]);
+        return;
+      }
+
+      if (scenario === "offers Retry") {
+        await page.clock.fastForward(21000);
+        await expect(dialog.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+        await expect(timer).toBeVisible();
+        expect(await page.evaluate(() => window.openedOrders)).toEqual([]);
+        await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+        await expect(dialog.getByRole("button", { name: "Preparing your payment…" })).toBeDisabled();
+        expect((await order()).paymentStatus).toBe("order_pending");
+      }
+      await order(true);
+      await page.clock.fastForward(2500);
+      await expect.poll(() => page.evaluate(() => window.openedOrders)).toEqual([initial.orderId]);
+      expect(await page.evaluate(() => window.checkoutOptions.amount)).toBe(initial.amount);
+      await page.evaluate(proof => window.checkoutOptions.handler(proof), initial.proof);
+      await expect(page).toHaveURL(new RegExp(`/booking/${initial.bookingId}$`));
+      await expect(page.getByText(/Booking Confirmed/i).first()).toBeVisible();
+      expect(await order()).toMatchObject({ bookingStatus: "confirmed", paymentStatus: "success", orderId: initial.orderId });
+    } finally {
+      expect((await request.post(`${fixtureApi}/${fixture.id}/cleanup`)).ok()).toBe(true);
+    }
+  });
+}
