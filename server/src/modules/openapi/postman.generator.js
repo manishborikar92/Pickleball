@@ -101,6 +101,18 @@ const buildRequest = ({ path, method, operation, apiPrefix = '' }) => {
     '    }',
     '}',
   );
+  if (path.endsWith('/venues/{venueId}/availability') && method === 'get') tests.push(
+    'if (pm.response.code === 200) {',
+    '    pm.test("Availability exposes public schedule status", function () {',
+    '        const data = pm.response.json().data;',
+    '        pm.expect(data.venue_closed).to.be.a("boolean");',
+    '        data.courts.forEach(({ schedule }) => {',
+    '            pm.expect(schedule).to.have.all.keys("status", "effective_hours", "unavailable_reason");',
+    '            pm.expect(schedule.status).to.be.oneOf(["regular", "modified_hours", "closed", "unavailable"]);',
+    '        });',
+    '    });',
+    '}',
+  );
   const testEvent = tests.length ? [
     {
       listen: 'test',

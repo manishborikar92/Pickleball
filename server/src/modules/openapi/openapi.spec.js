@@ -109,15 +109,30 @@ export const createOpenApiSpec = ({ config } = {}) => {
           properties: { page: { type: 'integer' }, limit: { type: 'integer' }, total: { type: 'integer' }, total_pages: { type: 'integer' } },
         },
         VenueAvailability: {
-          type: 'object', required: ['date', 'booking_window', 'courts'],
+          type: 'object', required: ['date', 'booking_window', 'venue_closed', 'courts'],
           properties: {
             date: { type: 'string', format: 'date' },
             booking_window: { type: 'object', required: ['today', 'last_bookable_date'], properties: { today: { type: 'string', format: 'date' }, last_bookable_date: { type: 'string', format: 'date' } } },
+            venue_closed: { type: 'boolean', description: 'A full-day venue-wide closure applies on the requested date.' },
             courts: { type: 'array', items: {
-              type: 'object', required: ['court_id', 'court_name', 'environment', 'slot_duration_mins', 'slots'],
+              type: 'object', required: ['court_id', 'court_name', 'environment', 'slot_duration_mins', 'schedule', 'slots'],
               properties: {
                 court_id: { type: 'string', format: 'uuid' }, court_name: { type: 'string' }, environment: { type: 'string', enum: ['indoor', 'outdoor'] },
                 slot_duration_mins: { type: 'integer', enum: [30, 60, 90, 120] },
+                schedule: {
+                  type: 'object', required: ['status', 'effective_hours', 'unavailable_reason'], additionalProperties: false,
+                  properties: {
+                    status: { type: 'string', enum: ['regular', 'modified_hours', 'closed', 'unavailable'] },
+                    effective_hours: {
+                      type: 'object', nullable: true, required: ['open_time', 'close_time'], additionalProperties: false,
+                      description: 'Effective venue-local hours, including windows too short for a full slot. Null for closures or unusable schedules without a valid window.',
+                      properties: {
+                        open_time: { type: 'string', example: '09:00' }, close_time: { type: 'string', example: '12:00' },
+                      },
+                    },
+                    unavailable_reason: { type: 'string', enum: ['no_usable_schedule', 'window_too_short', null], nullable: true },
+                  },
+                },
                 slots: { type: 'array', items: { type: 'object', required: ['start_time', 'end_time', 'status'], properties: {
                   start_time: { type: 'string', example: '09:00' }, end_time: { type: 'string', example: '09:30' },
                   status: { type: 'string', enum: ['available', 'booked', 'blocked', 'pending', 'past'] }, unit_price: { type: 'number', minimum: 0 },
@@ -991,14 +1006,15 @@ export const createOpenApiSpec = ({ config } = {}) => {
         get: {
           tags: ['Venues'],
           summary: 'Get venue court availability for a date',
+          description: 'Includes the venue closure flag, per-court schedule status and venue-local effective hours. Unavailable courts have a public reason code. Timed exceptions mark overlapping slots blocked. Internal exception notes are private.',
           parameters: [
-            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
-            { name: 'date', in: 'query', required: true, schema: { type: 'string', format: 'date', example: '2026-06-18' } },
+            { name: 'venueId', in: 'path', required: true, schema: { type: 'string', format: 'uuid', example: '{{venueId}}' } },
+            { name: 'date', in: 'query', required: true, example: '{{slotDate}}', schema: { type: 'string', format: 'date' } },
           ],
           responses: {
-            200: { description: 'Generated availability with per-court slot durations and server prices', content: { 'application/json': { schema: { type: 'object', required: ['success', 'message', 'data'], properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { $ref: '#/components/schemas/VenueAvailability' } } } } } },
+            200: { description: 'Generated availability with schedule statuses, effective hours, slot durations, and server prices', content: { 'application/json': { schema: { type: 'object', required: ['success', 'message', 'data'], properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { $ref: '#/components/schemas/VenueAvailability' } } } } } },
             400: { description: 'Invalid date or outside booking window', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-            409: { description: 'Invalid or ambiguous calendar or price configuration', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+            409: { description: 'Invalid price configuration', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
           },
         },
       },

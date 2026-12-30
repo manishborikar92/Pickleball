@@ -116,6 +116,13 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: test.info().outputPath("date-exception-mobile.png"), animations: "disabled", fullPage: true });
   if (process.env.ADMIN_DESKTOP_AUDIT === "1") await page.setViewportSize({ width: 1440, height: 900 });
+  const customer = await browser.newPage();
+  const bookingUrl = `/venues/besa-nagpur/book?date=${fixture.tomorrow}`;
+  const court = customer.getByRole("region", { name: new RegExp(fixture.courtName) });
+  await customer.goto(bookingUrl);
+  const staleSlot = court.getByRole("button", { name: /^10:00 AM to 10:30 AM$/ });
+  await expect(staleSlot).toBeEnabled();
+
   await page.getByRole("button", { name: "Save exception" }).click();
   await expectConfirmation(page, "Exception saved.");
   await expect(newException).toHaveCount(0);
@@ -126,6 +133,12 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
     return (await result.json()).data.courts.find((court) => court.court_id === fixture.courtId).slots;
   };
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("blocked");
+  await staleSlot.click();
+  await expect(customer.getByRole("alert").filter({ hasText: "A selected court or time range is no longer available." })).toBeVisible();
+  await expect(court.getByRole("button", { name: /10:00 AM to 10:30 AM.*Blocked/ })).toBeDisabled();
+  await expect(court.getByRole("button", { name: /^10:00 AM to 10:30 AM.*selected/ })).toHaveCount(0);
+  await expect(customer.getByText("Court surface inspection", { exact: true })).toHaveCount(0);
+
   const exceptionUrl = `${fixtureApi}/admin/venues/${fixture.venueId}/exceptions`;
   const access = (await page.context().cookies()).find(({ name }) => name === COOKIE_NAMES.ACCESS_TOKEN);
   const headers = { Authorization: `Bearer ${access.value}` };
@@ -167,6 +180,10 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   const modifiedSlots = await publicSlots(fixture.tomorrow);
   expect(modifiedSlots[0].start_time).toBe("10:00");
   expect(modifiedSlots.at(-1).end_time).toBe("14:00");
+  await customer.reload();
+  await expect(court.getByText("Modified hours", { exact: true })).toBeVisible();
+  await expect(court).toContainText("10:00 AM–2:00 PM");
+  await expect(court.getByRole("button", { name: /^9:30 AM to 10:00 AM/ })).toHaveCount(0);
   await exception.getByRole("button", { name: "Edit exception" }).click();
   await page.getByLabel("What changes?").selectOption("closed");
   await expect(editException.getByLabel("Opens at")).toHaveCount(0);
@@ -174,6 +191,10 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await page.getByRole("button", { name: "Save exception" }).click();
   await expect(page.getByText("Close for the day", { exact: true })).toBeVisible();
   expect(await publicSlots(fixture.tomorrow)).toEqual([]);
+  await customer.reload();
+  await expect(court.getByText("Closed", { exact: true })).toBeVisible();
+  const firstCourt = customer.getByRole("region", { name: /^Court 1/ });
+  await expect(firstCourt.getByRole("button", { name: /^10:00 AM to 11:00 AM$/ })).toBeEnabled();
   const deleteException = exception.getByRole("button", { name: "Delete exception" });
   await deleteException.click();
   const confirmation = exception.getByRole("form", { name: "Delete exception" });
@@ -186,6 +207,56 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await expectConfirmation(page, "Exception deleted.");
   await expect(page.getByRole("heading", { name: "Date exceptions", exact: true })).toBeFocused();
   expect((await publicSlots(fixture.tomorrow)).find((slot) => slot.start_time === "10:00").status).toBe("available");
+
+  const venueExceptionNote = "Synthetic venue hours";
+  try {
+    await addException.click();
+    await newException.getByLabel("Date").fill(fixture.tomorrow);
+    await newException.getByLabel("Applies to").selectOption("all");
+    await newException.getByLabel("What changes?").selectOption("modified_hours");
+    await newException.getByLabel("Opens at").fill("10:00");
+    await newException.getByLabel("Closes at").fill("10:20");
+    await newException.getByText("Internal note (optional)", { exact: true }).click();
+    await newException.getByRole("textbox", { name: "Internal note", exact: true }).fill(venueExceptionNote);
+    await expect(newException).toContainText(`${fixture.tomorrow} · All courts · Change operating hours · 10:00–10:20`);
+    await newException.getByRole("button", { name: "Save exception" }).click();
+    await expect(newException.getByText("Leave enough time for at least one full slot on an affected court.")).toBeVisible();
+    await newException.getByLabel("Closes at").fill("10:30");
+    await newException.getByRole("button", { name: "Save exception" }).click();
+    const venueException = page.getByRole("listitem").filter({ hasText: venueExceptionNote });
+    await expect(venueException.getByText(/No full slot fits for Court 1 \(60 min\)/)).toBeVisible();
+
+    await customer.reload();
+    await expect(court.getByText("Modified hours", { exact: true })).toBeVisible();
+    await expect(firstCourt.getByText("Unavailable", { exact: true })).toBeVisible();
+    await expect(firstCourt).toContainText("too short for a 60-minute booking");
+    await expect(firstCourt.getByRole("button")).toHaveCount(0);
+    await court.getByRole("button", { name: /^10:00 AM to 10:30 AM$/ }).click();
+    await expect(court.getByRole("button", { name: /10:00 AM to 10:30 AM.*selected/ })).toHaveAttribute("aria-pressed", "true");
+
+    await venueException.getByRole("button", { name: "Edit exception" }).click();
+    const editVenueException = venueException.getByRole("form", { name: "Edit daily exception" });
+    await editVenueException.getByLabel("What changes?").selectOption("closed");
+    await editVenueException.getByRole("button", { name: "Save exception" }).click();
+    await expect(venueException.getByText("Close for the day", { exact: true })).toBeVisible();
+    await customer.reload();
+    await expect(customer.getByText("Venue closed on this date", { exact: true })).toBeVisible();
+    const datePicker = customer.getByRole("group", { name: "Select booking date" });
+    await datePicker.getByRole("button").first().click();
+    await expect(customer).toHaveURL(new RegExp("date=" + fixture.today));
+    await expect(customer.getByText("Venue closed on this date", { exact: true })).toHaveCount(0);
+    await expect(court.getByRole("button", { name: /^12:00 PM to 12:30 PM$/ })).toBeEnabled();
+  } finally {
+    const lookup = await request.get(exceptionUrl, { headers, params: { from: fixture.today, to: fixture.tomorrow } });
+    expect(lookup.ok()).toBeTruthy();
+    const saved = (await lookup.json()).data.find(({ reason }) => reason === venueExceptionNote);
+    if (saved) {
+      const cleanup = await request.delete(exceptionUrl + "/" + saved.id, {
+        headers, params: { expected_updated_at: saved.updated_at },
+      });
+      expect(cleanup.status()).toBe(204);
+    }
+  }
 
   const replacement = await request.post(exceptionUrl, { headers, data: {
     exception_date: fixture.tomorrow, exception_type: "closed", court_id: fixture.courtId,
@@ -276,9 +347,7 @@ test("operate hours, date exceptions, walk-ins and cancellations", async ({ page
   await expect(page.getByLabel("Through", { exact: true })).toHaveValue("");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 
-  const customer = await browser.newPage();
-  await customer.goto(`/venues/besa-nagpur/book?date=${fixture.tomorrow}`);
-  const court = customer.getByRole("region", { name: new RegExp(fixture.courtName) });
+  await customer.goto(bookingUrl);
   await expect(court.getByRole("button", { name: /^12:00 PM to 12:30 PM$/ })).toBeEnabled();
   const slot = court.getByRole("button", { name: /^12:30 PM to 1:00 PM$/ });
   await expect(slot).toBeEnabled();

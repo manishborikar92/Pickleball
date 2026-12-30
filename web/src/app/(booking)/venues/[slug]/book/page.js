@@ -113,8 +113,7 @@ export default async function BookPage({ params, searchParams }) {
         <BookingClient
           venue={venue}
           courts={venue.courts}
-          availability={availability.courts}
-          initialDate={availability.date}
+          availability={availability}
           todayDate={availability.bookingWindow?.today || todayDate}
           lastBookableDate={availability.bookingWindow?.last_bookable_date}
           session={session}

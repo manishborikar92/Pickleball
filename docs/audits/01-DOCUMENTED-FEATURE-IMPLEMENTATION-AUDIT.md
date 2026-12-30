@@ -10,11 +10,11 @@
 
 | Classification | Count | Scope Notes |
 |---|---:|---|
-| **Approved Admin Dashboard Work (Active Scope)** | **2** | Gaps 1.4 and 3.4, tracked in items 27–28 in Section 4 |
+| **Approved Admin Dashboard Work (Active Scope)** | **1** | Gap 1.4, tracked in item 27 in Section 4 |
 | **Approved UI Follow-Up (Issues 7–9)** | **3** | Gaps 10.2–10.4, tracked in items 32–34 in Section 4 |
 | **Deferred Feature Work** | **8** | Section 3, grouped into items 18–25 in Section 4 |
 | **Explicitly Deferred / Planned / External Ops** | **17** | Items 1–17 in Section 4 |
-| **Total Outstanding Items** | **30** | Items 26 and 29–31 are complete and retained for traceability |
+| **Total Outstanding Items** | **29** | Items 26 and 28–31 are complete and retained for traceability |
 
 ---
 
@@ -22,7 +22,7 @@
 
 ### 2.1 Scope and Tracking
 
-Section 3 retains the original gap identifiers for cross-references. Two admin dashboard items and three UI items remain open. Gaps 3.5, 4.4, 5.4 and 10.1 are complete. Approval covers the direction and audit documentation for issues 7–9. Implementation requires review and explicit approval of the implementation plan. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
+Section 3 retains the original gap identifiers for cross-references. One admin dashboard item and three UI items remain open. Gaps 3.4, 3.5, 4.4, 5.4 and 10.1 are complete. Approval covers the direction and audit documentation for issues 7–9. Implementation requires review and explicit approval of the implementation plan. Each entry records its source references, current status, remaining work, relevant dependencies and priority.
 
 * **Implemented admin workflows** — Overview links use matching booking groups. Schedule and pricing editors check revisions. Rewards supports configuration windows. Notifications shows the transport mode and filters dispatch activity by type and status. See [`ADR-017`](../adrs/ADR-017-admin-workflows.md).
 * **Completed administrator documentation** — Administration → Documentation provides 25 searchable topics with control references and 43 authenticated screenshots. The guide follows current venue permissions and includes the access and recovery flows. See [`ADR-018`](../adrs/ADR-018-admin-documentation.md).
@@ -33,16 +33,16 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 * **Customer directory scope** — Exact phone lookup and the administrator account directory are implemented. A venue-scoped customer directory is new work (Gap 1.4).
 * **Court management** — Court editing is implemented. Court statuses are Active and Offline (Gap 3.5). Planned interruptions use Date Exceptions.
-* **Availability status contract** — The public API and calendar use `blocked` for timed Date Exceptions (Gap 3.4).
+* **Availability status contract** — The public API exposes the venue closure flag, per-court effective hours and public reason codes. The calendar and booking grid use `blocked` for timed Date Exceptions (Gap 3.4).
 * **Pricing status and subtotal meaning** — The dashboard manages base rates, price adjustments and coupons. The database specification now matches booking writes. `bookings.base_amount` stores the adjusted subtotal before coupon and tax (Gap 5.4).
 
 ### 2.3 Booking Pages — Findings for Separate Review
 
-* **Scope restriction** — Issues 7–9 exclude every page under `web/src/app/(booking)/`, including booking, checkout, receipt, payment status and review. Keep their loading implementations, layouts, date and time selection and business logic intact. A related component may change only where strictly necessary for a loading fix discussed and explicitly approved in advance. The existing schedule findings in Gap 3.4 do not authorize booking-page edits.
-* **Confirmed loading issue — separate approval required** — A single date change on `/venues/besa-nagpur/book` produced two availability requests for the same date. During the second delayed read the new date was selected while the previous day’s grid remained visible. Pointer input was blocked, but Enter selected an old slot. The selection cleared when the response arrived. No booking was submitted. See [`useBookingSelection.js`](../../web/src/hooks/useBookingSelection.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
-* **Discussion proposal only** — Review whether the navigation snapshot can supply the grid once per date, with explicit refreshes for retry, contention and hold changes. Until the date and snapshot match, prevent stale slot activation and checkout by pointer and keyboard. If separately approved, verify slow and rapid changes, late responses, keyboard access, retry and hold recovery. Compare before-and-after captures of the pending grid at matching desktop and mobile sizes without redesigning it.
+* **Scope restriction** — Issues 7–9 exclude every page under `web/src/app/(booking)/`, including booking, checkout, receipt, payment status and review. Keep their loading implementations, layouts, date and time selection and business logic intact for that work. Booking availability changes for schedule exceptions were separately approved under Gap 3.4.
+* **Pre-change loading observation** — A single date change on `/venues/besa-nagpur/book` produced two availability requests for the same date. During the second delayed read, Enter could select a slot from the prior date. Gap 3.4 binds the grid and closure messages to the returned date and disables slot activation and checkout while availability is pending. See [`useBookingSelection.js`](../../web/src/hooks/useBookingSelection.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
+* **Discussion proposal only** — Review whether the navigation snapshot can supply the grid once per date, with explicit refreshes for retry, contention and hold changes. If separately approved, verify slow and rapid changes, late responses, keyboard access, retry and hold recovery. Compare before-and-after captures of the pending grid at matching desktop and mobile sizes without redesigning it.
 * **Existing loading coverage** — Booking and review have dedicated route skeletons. The booking client also has a null Suspense fallback, and receipt and payment status use the broader route fallback. Price calculation, OTP, payment verification, hold countdown, retries and review submission have local feedback. The fallback differences alone do not establish a blank-screen defect.
-* **Date observations outside the approved changes** — At 320 px a deep link to the last bookable day left the selected button offscreen after reload. An invalid `?date=2025-02-29` displayed venue today while retaining the invalid URL. The date strip uses the server’s initial booking window. Later availability reads return only courts, which risks stale dates across midnight or rollover. The full calendar trigger remains deferred. See [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js), [`ScrollableNav.js`](../../web/src/components/shared/ScrollableNav.js) and [`availability.js`](../../web/src/lib/dal/availability.js).
+* **Date observations outside the approved changes** — At 320 px a deep link to the last bookable day left the selected button offscreen after reload. An invalid `?date=2025-02-29` displayed venue today while retaining the invalid URL. The date strip uses the server’s initial booking window. Refreshing the window at midnight or rollover and the full calendar trigger remain deferred. See [`DatePicker.js`](../../web/src/components/features/booking/DatePicker.js), [`ScrollableNav.js`](../../web/src/components/shared/ScrollableNav.js) and [`availability.js`](../../web/src/lib/dal/availability.js).
 * **Validation and formatting observations** — Direct checks of the booking selection schema accepted `2026-02-29`, year `0000` and `25:70`. The API rejects these values. In a formatter check, parsing `2026-12-29` as an instant using the receipt’s approach displayed 28 Dec in Los Angeles. See [`bookingSelection.js`](../../web/src/lib/schemas/bookingSelection.js), [`common.validator.js`](../../server/src/validators/common.validator.js) and [`BookingDetailView.js`](../../web/src/components/features/booking/BookingDetailView.js).
 * **Date proposals for separate review only** — Reveal the selected day on deep links, give each date a full accessible label, and align invalid or out-of-window URLs with the date shown. Refresh the booking window at venue midnight and rollover. Align action validation with the API and display receipt dates as calendar dates. These proposals remain outside issues 7–9 implementation.
 
@@ -50,7 +50,7 @@ Before public launch, verify live provider delivery and payments (items 1–3), 
 
 ## 3. Feature Implementation Register
 
-The remaining approved scope covers Gaps 1.4, 3.4 and 10.2–10.4. Booking-page restrictions apply to issues 7–9. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
+The remaining approved scope covers Gaps 1.4 and 10.2–10.4. Booking-page restrictions apply to issues 7–9. Eight feature gaps remain deferred. Item 19 covers the remaining checkout presentation work in Gap 6.3.
 
 ### 3.1 Admin Authentication and User Management
 
@@ -80,17 +80,15 @@ The remaining approved scope covers Gaps 1.4, 3.4 and 10.2–10.4. Booking-page 
 * **Dependencies / relevant areas:** `server/src/modules/venues/`, [`schema.prisma`](../../server/prisma/schema.prisma).
 * **Priority / severity:** **Medium** — Operators need database edits for venue fields and an environment change for tax configuration.
 
-#### Gap 3.4: Schedule Exception Status and Effective Hours in Booking UI — Partially Implemented
+#### Gap 3.4: Schedule Exception Status and Effective Hours in Booking UI — Completed
 
 * **Source documentation references** — [`02-BUSINESS-LOGIC.md`](../product/02-BUSINESS-LOGIC.md#3-scheduling-system) (§3), [`02-API-SPECIFICATION.md`](../specs/02-API-SPECIFICATION.md#6-scheduling--availability-endpoints) (§6), and [`ADR-014`](../adrs/ADR-014-admin-calendar-consistency.md).
 * **Documented requirement** — Communicate the effect of exceptions from `/admin/schedule?tab=exceptions` on `/venues/besa-nagpur/book` within the existing admin and customer UI structure and design.
-* **Current implementation status** — **Partially implemented**. The calendar enforces exceptions. The booking UI lacks specific closure and modified-hours explanations, and the admin editor accepts modified hours too short for one slot.
-* **Existing implementation** — Court-specific and venue-wide closures return empty slot arrays, leaving headings with no buttons or explanation. The generic empty message only appears when the entire court list is empty. Modified hours omit slots outside the effective window. Timed Date Exceptions return `blocked`, which the grid labels **Closed**. Weekly operating hours already require enough time for one full slot. See [`admin-calendar.service.js`](../../server/src/modules/venues/admin-calendar.service.js), [`venue-calendar.js`](../../server/src/modules/venues/venue-calendar.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
-* **Remaining gap** — Pass effective hours and public-safe reasons to the existing booking layout. Show **Venue closed on this date** for a venue closure and keep the date picker usable. Show **Closed** in an affected court’s section and keep other eligible courts bookable. Show **Modified hours** with the effective opening and closing times. Show **Blocked** on disabled slots affected by a timed schedule exception and **Unavailable** with a short explanation when no usable schedule or full slot exists. Keep internal exception notes private. Validate that modified hours fit a full slot and identify affected courts when a venue-wide exception spans different slot durations. Preserve the grid, selection rules, closure precedence, and checks against committed bookings and live holds.
-* **Functional verification** — Using synthetic venues, courts and reservations in the local development database, check venue and court closures, modified hours, timed exceptions and regular opening hours through the schedule UI, availability API and booking page. Exercise a shortened window, mixed slot durations, attempts to select blocked times, and conflicts with existing bookings and live holds. Confirm that public responses expose only public-safe reasons.
-* **Required before-and-after screenshots** — Pair captures of `/admin/schedule?tab=exceptions` and `/venues/besa-nagpur/book` from before implementation and after the change for venue and court closures, modified hours, and a timed exception. Match the synthetic date, role and viewport, label the scenarios, and include desktop and mobile comparisons in the review to show the existing layouts and grid were preserved.
-* **Finalization** — Update the availability API documentation for the resulting behavior, rerun schedule and booking regressions, and record the results and any remaining limitations for this gap.
-* **Dependencies / relevant areas** — `server/src/modules/venues/`, [`ScheduleManager.js`](../../web/src/components/features/admin/ScheduleManager.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
+* **Current implementation status** — **Complete**. The booking grid shows **Venue closed on this date**, court-specific **Closed**, **Modified hours** with effective times, **Blocked** on timed exceptions, and **Unavailable** with a reason. The date picker and eligible courts remain usable. Internal exception notes stay private.
+* **Modified-hours validation** — The editor requires a full slot on the selected court or on at least one active court governed by a venue-wide override. It identifies affected courts whose full slots do not fit. The calendar uses each court’s slot duration and preserves exception precedence and checks for committed bookings and live holds.
+* **Functional verification (2026-12-30)** — The full run passed 341 backend and 137 frontend tests and 20 Chromium workflows on synthetic PostgreSQL data. Focused availability, OpenAPI/Postman, database, and final schedule and checkout browser reruns also passed. Coverage included missing schedules, short windows, mixed court durations, note privacy, stale-slot recovery, booking rejection, and concurrent calendar and reservation writes. Lint, Prisma validation and generation, and the production build passed.
+* **Before-and-after screenshots** — The implementation review includes 32 paired captures for venue closure, court closure, modified hours, and a timed exception. Each scenario uses the same synthetic date, role, and viewport for the Date Exceptions editor and booking page at 1440 × 900 and 390 × 844.
+* **Dependencies / relevant areas** — [`admin-calendar.service.js`](../../server/src/modules/venues/admin-calendar.service.js), [`venue-calendar.js`](../../server/src/modules/venues/venue-calendar.js), [`DateExceptions.js`](../../web/src/components/features/admin/DateExceptions.js) and [`SlotGrid.js`](../../web/src/components/features/booking/SlotGrid.js).
 * **Priority / severity** — **Unassigned**.
 
 #### Gap 3.5: Admin Court Status Simplification (Active and Offline) — Completed
@@ -280,7 +278,7 @@ The remaining approved scope covers Gaps 1.4, 3.4 and 10.2–10.4. Booking-page 
 
 ## 4. Outstanding Work, Planned Follow-Up, and External Setup
 
-These **30 outstanding items** cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Items 27–28 reference the remaining approved admin dashboard gaps. Items 26 and 29–31 record completed feedback, court, booking and pricing work. Items 32–34 cover the approved UI direction for issues 7–9. The booking observations in Section 2.3 are for separate review.
+These **29 outstanding items** cover deferred work, approved follow-up, and pending external setup. Items 18–25 reference the deferred gaps in Section 3. Item 27 references the remaining approved admin dashboard gap. Items 26 and 28–31 record completed feedback, schedule, court, booking and pricing work. Items 32–34 cover the approved UI direction for issues 7–9. The remaining booking observations in Section 2.3 are for separate review.
 
 | # | Area | Feature / Requirement | Documented Classification | Source Documentation | Outstanding Work |
 |---|---|---|---|---|---|
@@ -311,7 +309,7 @@ These **30 outstanding items** cover deferred work, approved follow-up, and pend
 | 25 | **Booking UI** | Independent booking-time confirmation and waiver-policy acknowledgement controls | Deferred (Gap 6.2) | [UI/UX specification](../product/03-UI-UX-SPECIFICATION.md) §2.4, [Business logic](../product/02-BUSINESS-LOGIC.md) §§5.2, 6.3 | Require separate booking-time and policy acknowledgements with the full session time in the confirmation text. |
 | 26 | **UI Feedback** | Shared accessible toasts | Completed (Gap 10.1) | [Gap 10.1](#gap-101-accessible-toast-feedback-for-admin-and-customer-workflows--complete) | Admin confirmations and customer profile saves use one host. Validation and recovery remain in context. |
 | 27 | **Customer Management** | Venue-scoped customer directory | Approved Follow-Up (Gap 1.4) | [Gap 1.4](#gap-14-venue-scoped-customer-directory-adminusers--missing) | Add search, filters, and pagination for Managers and Super Admins. Retain Staff phone lookup. |
-| 28 | **Schedule / Booking UI** | Availability explanations and modified-hours validation | Approved Follow-Up (Gap 3.4) | [Gap 3.4](#gap-34-schedule-exception-status-and-effective-hours-in-booking-ui--partially-implemented) | Explain closures and effective hours in the existing layout, and validate that the modified window fits a full slot. |
+| 28 | **Schedule / Booking UI** | Availability explanations and modified-hours validation | Completed (Gap 3.4) | [Gap 3.4](#gap-34-schedule-exception-status-and-effective-hours-in-booking-ui--completed) | The booking grid explains closures, effective hours and unavailable courts. The editor validates modified hours against affected slot durations. |
 | 29 | **Courts** | Active and Offline statuses | Completed (Gap 3.5) | [Gap 3.5](#gap-35-admin-court-status-simplification-active-and-offline--completed) | Verified two statuses, reservation conflicts, reactivation and matched browser captures. |
 | 30 | **Bookings** | Remove Court Blocks | Completed (Gap 4.4) | [Gap 4.4](#gap-44-administrative-court-blocks--removed) | Planned interruptions use Date Exceptions. |
 | 31 | **Pricing** | Base-rate management and clear adjustments | Implemented (Gap 5.4) | [Gap 5.4](#gap-54-admin-base-court-rates-and-effective-price-preview-adminpricing--implemented) | Per-slot editing, pricing-only preview, unified adjustment editing, audited deletion, recurring timed discounts, rate warnings and updated specifications verified. |

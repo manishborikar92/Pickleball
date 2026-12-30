@@ -6,7 +6,7 @@ import { formatTime12Hour } from "@/lib/formatters";
 const STATUS_LABELS = {
   booked: "Booked",
   pending: "Hold",
-  blocked: "Closed",
+  blocked: "Blocked",
   past: "Past",
 };
 
@@ -24,7 +24,8 @@ const STATUS_LABELS = {
  * (03-UI-UX-SPECIFICATION §2.2).
  *
  * @param {Object}   props
- * @param {Array}    props.availability    - Array of { courtId, slots[] } per court
+ * @param {Array}    props.availability    - Schedule and slots per court
+ * @param {boolean}  props.venueClosed     - Venue-wide closure for the selected date
  * @param {Array}    props.courts          - Array of court config objects
  * @param {Map}      props.courtSelections - Map<courtId, { startTime, endTime }>
  * @param {Set}      props.sharedSlotTimes - Start times available on all courts
@@ -33,23 +34,26 @@ const STATUS_LABELS = {
  */
 export function SlotGrid({
   availability,
+  venueClosed,
   courts,
   courtSelections,
   sharedSlotTimes,
   selectionNotice,
   isFetching = false,
+  availabilityError,
   onSlotSelect,
 }) {
-  if (!availability || availability.length === 0) {
+  if (availabilityError) return null;
+  if (venueClosed || availability.length === 0) {
     return (
-      <div className="mt-6 rounded-xl border border-line/50 bg-surface/30 p-6 text-center text-sm text-muted">
-        No courts are available for the selected date.
+      <div role="status" className="mt-6 rounded-xl border border-line/50 bg-surface/30 p-6 text-center text-sm text-muted">
+        {isFetching ? "Loading availability…" : venueClosed ? "Venue closed on this date" : "No courts are available for the selected date."}
       </div>
     );
   }
 
   return (
-    <div className={`mt-5 space-y-8 border-t border-line pt-5 sm:mt-6 sm:pt-6 transition-opacity duration-200 ${isFetching ? "opacity-60 pointer-events-none" : "opacity-100"}`}>
+    <div aria-busy={isFetching} className={`mt-5 space-y-8 border-t border-line pt-5 sm:mt-6 sm:pt-6 transition-opacity duration-200 ${isFetching ? "opacity-60 pointer-events-none" : "opacity-100"}`}>
       {availability.map((courtAvailability) => {
         const court = courts.find((c) => c.id === courtAvailability.courtId);
         if (!court) return null;
@@ -57,7 +61,8 @@ export function SlotGrid({
           <CourtSlots
             key={court.id}
             court={court}
-            slots={courtAvailability.slots}
+            availability={courtAvailability}
+            isFetching={isFetching}
             selection={courtSelections.get(court.id) || null}
             sharedSlotTimes={availability.length > 1 ? sharedSlotTimes : undefined}
             notice={selectionNotice?.courtId === court.id ? selectionNotice.message : ""}
@@ -69,7 +74,31 @@ export function SlotGrid({
   );
 }
 
-function CourtSlots({ court, slots, selection, sharedSlotTimes, notice, onSlotSelect }) {
+function ScheduleNotice({ schedule, slotDurationMins }) {
+  const { status, effectiveHours, unavailableReason } = schedule;
+  if (status === "regular") return null;
+
+  const timeRange = effectiveHours && (
+    formatTime12Hour(effectiveHours.openTime) + "–" + formatTime12Hour(effectiveHours.closeTime)
+  );
+  if (status === "closed") {
+    return <p className="mt-2 text-sm font-semibold text-muted">Closed</p>;
+  }
+  if (status === "modified_hours") {
+    return <p className="mt-2 text-sm text-muted"><strong className="text-foreground">Modified hours</strong> · {timeRange}</p>;
+  }
+  return (
+    <p className="mt-2 text-sm text-muted">
+      <strong className="text-foreground">Unavailable</strong>{" · "}
+      {unavailableReason === "window_too_short"
+        ? `The ${timeRange} window is too short for a ${slotDurationMins}-minute booking.`
+        : "This court has no bookable hours on this date."}
+    </p>
+  );
+}
+
+function CourtSlots({ court, availability, isFetching, selection, sharedSlotTimes, notice, onSlotSelect }) {
+  const { slots, schedule, slotDurationMins } = availability;
   // Compute which slots are in the selected range
   const selectedStartIdx = selection
     ? slots.findIndex((s) => s.startTime === selection.startTime)
@@ -95,6 +124,8 @@ function CourtSlots({ court, slots, selection, sharedSlotTimes, notice, onSlotSe
         </span>
       </h4>
 
+      <ScheduleNotice schedule={schedule} slotDurationMins={slotDurationMins} />
+
       {notice && (
         <div
           role="alert"
@@ -105,7 +136,7 @@ function CourtSlots({ court, slots, selection, sharedSlotTimes, notice, onSlotSe
       )}
 
       {/* Grid columns bounded strictly between 3 (min) and 5 (max) */}
-      <div className="relative mt-3 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5">
+      {slots.length > 0 && <div className="relative mt-3 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-5">
         {slots.map((slot, idx) => {
           const inRange = isInRange(idx);
           const isFirst = idx === selectedStartIdx;
@@ -121,11 +152,12 @@ function CourtSlots({ court, slots, selection, sharedSlotTimes, notice, onSlotSe
               isLast={isLast}
               isSingle={isSingle}
               isShared={Boolean(sharedSlotTimes?.has(slot.startTime))}
+              isFetching={isFetching}
               onSelect={() => onSlotSelect(slot)}
             />
           );
         })}
-      </div>
+      </div>}
 
       {selection && selectedStartIdx !== -1 && (
         <p className="mt-2 text-xs font-medium text-accent">
@@ -142,7 +174,7 @@ function CourtSlots({ court, slots, selection, sharedSlotTimes, notice, onSlotSe
   );
 }
 
-function SlotButton({ slot, inRange, isFirst, isLast, isSingle, isShared, onSelect }) {
+function SlotButton({ slot, inRange, isFirst, isLast, isSingle, isShared, isFetching, onSelect }) {
   const isAvailable = slot.status === "available";
   const formattedStart = formatTime12Hour(slot.startTime);
   const formattedEnd = formatTime12Hour(slot.endTime);
@@ -179,7 +211,7 @@ function SlotButton({ slot, inRange, isFirst, isLast, isSingle, isShared, onSele
   } else if (slot.status === "booked") {
     baseStyle = "rounded-xl border border-line/40 bg-surface/20 text-foreground/60 opacity-60 cursor-not-allowed";
   } else if (slot.status === "blocked") {
-    baseStyle = "rounded-xl border border-line/40 bg-surface/20 text-foreground/50 opacity-50 cursor-not-allowed";
+    baseStyle = "rounded-xl border border-line/40 bg-surface/20 text-muted cursor-not-allowed";
   } else if (slot.status === "past") {
     baseStyle = "rounded-xl border border-line/30 bg-surface/10 text-muted opacity-30 cursor-not-allowed";
   } else if (slot.status === "disabled") {
@@ -192,7 +224,7 @@ function SlotButton({ slot, inRange, isFirst, isLast, isSingle, isShared, onSele
   return (
     <button
       type="button"
-      disabled={!isAvailable}
+      disabled={isFetching || !isAvailable}
       onClick={onSelect}
       aria-pressed={inRange}
       aria-label={`${formattedStart} to ${formattedEnd}${
@@ -233,8 +265,6 @@ function SlotButton({ slot, inRange, isFirst, isLast, isSingle, isShared, onSele
             ? "text-black/80"
             : slot.status === "booked"
             ? "text-muted/50"
-            : slot.status === "blocked"
-            ? "text-muted/40"
             : "text-muted"
         }`}
       >
@@ -247,7 +277,7 @@ function SlotButton({ slot, inRange, isFirst, isLast, isSingle, isShared, onSele
           className={`mt-2 text-[10px] font-semibold leading-none ${
             slot.status === "pending"
               ? "text-amber-300"
-              : slot.status === "booked" || slot.status === "blocked"
+              : slot.status === "booked"
               ? "text-muted/60"
               : "text-muted"
           }`}

@@ -30,7 +30,7 @@ export const venue = {
     ],
     fields: [
       ["Close for the day", "Closes the entire day. An all-courts closure overrides court-specific hours."],
-      ["Change operating hours", "Enter Opens at and Closes at. Court-specific hours take precedence over general modified hours. The weekly slot duration applies, or 60 minutes without a template."],
+      ["Change operating hours", "Enter Opens at and Closes at. Court-specific hours take precedence over general modified hours. The weekly slot duration applies, or 60 minutes without a template. Leave enough time for a full slot on at least one affected court. After a venue-wide save, the editor names any affected courts that cannot fit a full slot."],
       ["Close for part of the day", "Enter Start time and End time. Every slot that overlaps the interval becomes unavailable."],
       ["From, Through and Court", "Both dates are inclusive. Select a court to see entries assigned to it. All courts includes venue-wide exceptions."],
       ["Internal note", "Optional, up to 500 characters. Visible to operators with schedule access."],

@@ -123,6 +123,16 @@ const savedException = object({
   open_time: { ...exception.open_time, nullable: true },
   close_time: { ...exception.close_time, nullable: true },
 });
+const exceptionWriteResult = {
+  ...savedException,
+  properties: {
+    ...savedException.properties,
+    courts_without_full_slot: {
+      ...array(object({ court_id: uuid(), slot_duration_mins: schedule.slot_duration_mins })),
+      description: 'Included for a saved venue-wide hours override when some affected courts have no full slot.',
+    },
+  },
+};
 const bookingState = { type: 'string', enum: bookingStatuses };
 const bookingType = { type: 'string', enum: ['online', 'walk_in'] };
 const previewAdjustment = object({
@@ -310,16 +320,17 @@ export const adminOperationsPaths = {
     }),
     post: operation({
       summary: 'Create a daily exception', permission: 'edit_schedule', properties: exception,
-      required: ['exception_type', 'exception_date'], successSchema: courtResponse(savedException),
-      statuses: { 201: 'Created exception', 409: 'EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' },
-      detail: 'Use today or a later venue-local date. Omit court_id or send null for all courts. Omit times for a full-day closure. Supply both times for modified hours and timed closures.',
+      required: ['exception_type', 'exception_date'], successSchema: courtResponse(exceptionWriteResult),
+      bodyExample: { exception_date: '{{slotDate}}', court_id: null, exception_type: 'modified_hours', open_time: '09:00', close_time: '18:00' },
+      statuses: { 201: 'Created exception', 400: 'Invalid input or INVALID_MODIFIED_HOURS', 409: 'EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' },
+      detail: 'Use today or a later venue-local date. Omit court_id or send null for all courts. Omit times for a full-day closure. Supply both times for modified hours and timed closures. A modified window must fit a full slot on at least one affected court.',
     }),
   },
   [`${root}/exceptions/{id}`]: {
     patch: operation({ summary: 'Update a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId')], properties: { ...exception, expected_updated_at: revision('exception') },
       required: ['expected_updated_at'], minProperties: 2, bodyExample: { expected_updated_at: '{{exceptionUpdatedAt}}', reason: 'Holiday' },
-      successSchema: courtResponse(savedException),
-      statuses: { 200: 'Updated exception', 409: 'STALE_ADMIN_EDIT or EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' } }),
+      successSchema: courtResponse(exceptionWriteResult),
+      statuses: { 200: 'Updated exception', 400: 'Invalid input or INVALID_MODIFIED_HOURS', 409: 'STALE_ADMIN_EDIT or EXCEPTION_OVERLAP or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' } }),
     delete: operation({ summary: 'Delete a daily exception', permission: 'edit_schedule', parameters: [item('exceptionId'), { name: 'expected_updated_at', in: 'query', required: true, example: '{{exceptionUpdatedAt}}', schema: revision('exception') }], statuses: { 204: 'Exception deleted', 409: 'STALE_ADMIN_EDIT or CALENDAR_BOOKING_CONFLICT', 503: 'CALENDAR_BUSY' } }),
   },
   [`${root}/bookings`]: {

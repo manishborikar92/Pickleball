@@ -590,7 +590,7 @@ Optional `group` intersects with `status` before pagination. `upcoming` returns 
 
 ### `GET /venues/:venueId/availability`
 
-*Public.* Returns available slot arrays for all courts on a given date. The frontend uses this to render the per-court slot grids. Users can select multiple courts and multiple consecutive slots from this response — the selection is accumulated client-side and submitted as a batch to `/bookings/hold`.
+*Public.* Returns the venue closure flag, effective schedule, and generated slot states for the active courts on a given date. The frontend uses this to render the per-court slot grids. Users can select multiple courts and multiple consecutive available slots from this response — the selection is accumulated client-side and submitted as a batch to `/bookings/hold`.
 
 **Query params:** `date` (YYYY-MM-DD, required).
 
@@ -602,12 +602,18 @@ Optional `group` intersects with `status` before pagination. `upcoming` returns 
   "data": {
     "date": "2025-05-17",
     "booking_window": { "today": "2025-05-17", "last_bookable_date": "2025-05-23" },
+    "venue_closed": false,
     "courts": [
       {
         "court_id": "<uuid>",
         "court_name": "Court 1",
         "environment": "indoor",
         "slot_duration_mins": 60,
+        "schedule": {
+          "status": "modified_hours",
+          "effective_hours": { "open_time": "08:00", "close_time": "12:00" },
+          "unavailable_reason": null
+        },
         "slots": [
           { "start_time": "08:00", "end_time": "09:00", "status": "available", "unit_price": 500.00 },
           { "start_time": "09:00", "end_time": "10:00", "status": "booked" },
@@ -620,6 +626,11 @@ Optional `group` intersects with `status` before pagination. `upcoming` returns 
         "court_name": "Court 2",
         "environment": "indoor",
         "slot_duration_mins": 60,
+        "schedule": {
+          "status": "regular",
+          "effective_hours": { "open_time": "08:00", "close_time": "12:00" },
+          "unavailable_reason": null
+        },
         "slots": [
           { "start_time": "08:00", "end_time": "09:00", "status": "available", "unit_price": 550.00 },
           { "start_time": "09:00", "end_time": "10:00", "status": "available", "unit_price": 660.00 },
@@ -636,10 +647,21 @@ Optional `group` intersects with `status` before pagination. `upcoming` returns 
 
 **`status` values:** `available`, `booked` (confirmed/walk-in), `pending` (locked by another user's 10-minute hold), `blocked` (timed Date Exception), `past` (slots whose start time has already passed for the same day).
 
+**Schedule status**
+
+| `schedule.status` | Meaning | `effective_hours` | `unavailable_reason` |
+|---|---|---|---|
+| `regular` | Weekly operating hours apply | Venue-local opening and closing times | `null` |
+| `modified_hours` | A date exception supplies an effective window that fits a complete slot | Venue-local opening and closing times | `null` |
+| `closed` | A venue-wide or court-specific full-day closure applies | `null` | `null` |
+| `unavailable` | No usable schedule exists or the effective window cannot fit a complete slot | `null` or the short effective window | `no_usable_schedule` or `window_too_short` |
+
 **Notes:**
 - Only dates within the advance booking window are returned with slot data.
 - Each court includes `slot_duration_mins`. Use the actual unit intervals to validate a contiguous selection with matching grids across courts.
 - `booking_window` provides `today` and `last_bookable_date` in the venue's timezone.
+- `venue_closed` is true for a full-day venue-wide closure, which takes precedence over court overrides.
+- Closed and unavailable courts have empty slot arrays. Timed exceptions use the slot-level `blocked` status for overlapping generated slots. Public availability omits internal exception notes and records.
 
 ---
 
@@ -1074,6 +1096,8 @@ Admin operations require a valid JWT from an active admin password session. The 
 Schedule creation requires `court_id`, `day_of_week` (unique integers, Sunday = 0), `open_time`, `close_time`, and `slot_duration_mins` (30, 60, 90, or 120). `is_active` defaults to true. PATCH accepts any of these fields except `court_id`. Only one active template may cover a court on a given weekday.
 
 An exception has `exception_date`, `exception_type` (`closed`, `modified_hours`, or `blocked`), optional `court_id` (null for all courts), and optional `reason` up to 500 characters. Modified hours and timed closures require `open_time` and `close_time` in increasing 24-hour `HH:mm` order. Omit both times for a full-day closure. Exception writes apply to today and later in the venue's timezone. List filters are `from`, `to`, `court_id`, `page`, and `limit`.
+
+Modified hours must fit at least one full slot. Court-specific writes use the selected court's duration for the weekday. Venue-wide writes evaluate active courts governed by the proposed window independently, respecting court-specific overrides. Without a matching weekly template, modified hours use a 60-minute slot. A window that fits none of the affected courts returns `400 INVALID_MODIFIED_HOURS`. A successful venue-wide write includes `courts_without_full_slot` entries with `court_id` and `slot_duration_mins` when some affected courts cannot fit a full slot.
 
 The reason is an internal operator note. Send null to clear it. The audit event records the applicable date, court scope, exception type, and times before and after the write where available. Public availability and audit metadata omit the note.
 

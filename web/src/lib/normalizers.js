@@ -48,19 +48,33 @@ export function normalizeVenueResponse(venue = {}) {
   return enrichVenueConfiguration(normalized);
 }
 
-export function normalizeAvailabilityResponse(payload = {}) {
-  return (payload.courts || []).map((court) => ({
-    courtId: court.court_id,
-    courtName: court.court_name,
-    environment: court.environment,
-    slots: (court.slots || []).map((slot) => ({
-      startTime: slot.start_time,
-      endTime: slot.end_time,
-      status: slot.status,
-      // `??` not `||` so a genuinely free slot priced 0 isn't treated as missing (LO-1).
-      price: Number(slot.unit_price ?? 0),
+export function normalizeAvailabilityResponse(payload) {
+  return {
+    date: payload.date,
+    bookingWindow: payload.booking_window,
+    venueClosed: payload.venue_closed,
+    courts: payload.courts.map((court) => ({
+      courtId: court.court_id,
+      courtName: court.court_name,
+      environment: court.environment,
+      slotDurationMins: court.slot_duration_mins,
+      schedule: {
+        status: court.schedule.status,
+        effectiveHours: court.schedule.effective_hours && {
+          openTime: court.schedule.effective_hours.open_time,
+          closeTime: court.schedule.effective_hours.close_time,
+        },
+        unavailableReason: court.schedule.unavailable_reason,
+      },
+      slots: court.slots.map((slot) => ({
+        startTime: slot.start_time,
+        endTime: slot.end_time,
+        status: slot.status,
+        // `??` not `||` so a genuinely free slot priced 0 isn't treated as missing (LO-1).
+        price: Number(slot.unit_price ?? 0),
+      })),
     })),
-  }));
+  };
 }
 
 export function normalizePricePreviewResponse(payload = {}) {

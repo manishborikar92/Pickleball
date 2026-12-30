@@ -45,6 +45,27 @@ const assertFutureDate = (date, today) => {
   if (date < today) throw new BadRequestError('Past exceptions can only be viewed', { code: 'EXCEPTION_IN_PAST' });
 };
 
+const validateModifiedHours = ({ proposal, courts, schedules, exceptions }) => {
+  const date = toDateOnly(proposal.exceptionDate);
+  const calendars = courts.map(({ id }) => ({
+    id, calendar: resolveCourtCalendar({ courtId: id, date, schedules, exceptions }),
+  })).filter(({ calendar }) => calendar.override === proposal);
+
+  if (!calendars.some(({ calendar }) => calendar.fitsFullSlot)) {
+    const [target] = calendars;
+    const message = proposal.courtId && target && !target.calendar.closed
+      ? `Leave at least ${target.calendar.duration} minutes for one full slot on this court.`
+      : calendars.length ? 'Leave enough time for at least one full slot on an affected court.'
+        : 'No active courts would use these modified hours on this date.';
+    throw new BadRequestError('These modified hours cannot be saved', {
+      code: 'INVALID_MODIFIED_HOURS', errors: [{ path: 'close_time', message }],
+    });
+  }
+  return calendars.filter(({ calendar }) => !calendar.fitsFullSlot).map(({ id, calendar }) => ({
+    court_id: id, slot_duration_mins: calendar.duration,
+  }));
+};
+
 const assertCommitments = ({ rows, schedules, exceptions, nextSchedules, nextExceptions, timezone, now }) => {
   const calendars = new Map();
   for (const row of rows) {
@@ -71,9 +92,12 @@ const assertCommitments = ({ rows, schedules, exceptions, nextSchedules, nextExc
 
 export const createAdminCalendarService = ({ repository, clock = () => new Date() }) => {
   const validateCourt = async (tx, venueId, courtId) => {
-    if (courtId && !await repository.findCourt(tx, venueId, courtId)) {
+    if (!courtId) return null;
+    const court = await repository.findCourt(tx, venueId, courtId);
+    if (!court) {
       throw new BadRequestError('Select a court at this venue', { code: 'INVALID_COURT' });
     }
+    return court;
   };
 
   return {
@@ -149,6 +173,7 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         // Check the revision under the venue lock before merging a partial edit into changed values.
         const revision = current && nextRevision(current, remove ? expected : input.expected_updated_at, now);
         let data;
+        let court;
         if (!remove) {
           const date = input.exception_date ?? toDateOnly(current?.exceptionDate);
           assertFutureDate(date, today);
@@ -161,7 +186,7 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
             openTime: input.open_time ? timeValue(input.open_time) : current?.openTime,
             closeTime: input.close_time ? timeValue(input.close_time) : current?.closeTime,
           };
-          await validateCourt(tx, venueId, data.courtId);
+          court = await validateCourt(tx, venueId, data.courtId);
           if (data.exceptionType === 'closed') {
             if (input.open_time || input.close_time) throw new BadRequestError('A closure has no opening or closing time');
             data.openTime = null;
@@ -190,12 +215,20 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
         for (const row of scopes) assertFutureDate(toDateOnly(row.exceptionDate), venueLocalDateTime(checkedAt, timezone).date);
         if (current && data) data.updatedAt = revision;
         const rows = await repository.findCommitments(tx, venueId, { dates, courtIds, now: checkedAt });
-        if (rows.length) {
+        const proposal = data && { ...data, id };
+        const nextExceptions = replace(exceptions, id, proposal);
+        const modifiedHours = proposal?.exceptionType === 'modified_hours';
+        const courtsWithoutFullSlot = [];
+        if (rows.length || modifiedHours) {
           const schedules = await repository.findSchedules(tx, venueId, courtIds?.length === 1 ? courtIds[0] : undefined);
-          assertCommitments({
-            rows, schedules, exceptions, timezone, nextSchedules: schedules,
-            nextExceptions: replace(exceptions, id, data && { ...data, id }), now: checkedAt,
-          });
+          if (modifiedHours) {
+            // Validate court-specific hours even when a venue closure temporarily takes precedence.
+            const courts = court ? [court] : await repository.findActiveCourts(tx, venueId);
+            courtsWithoutFullSlot.push(...validateModifiedHours({
+              proposal, courts, schedules, exceptions: court ? [proposal] : nextExceptions,
+            }));
+          }
+          assertCommitments({ rows, schedules, exceptions, timezone, nextSchedules: schedules, nextExceptions, now: checkedAt });
         }
         const result = remove ? await repository.deleteException(tx, id)
           : await repository.saveException(tx, id, id ? data : { ...data, createdBy: actorId });
@@ -204,13 +237,16 @@ export const createAdminCalendarService = ({ repository, clock = () => new Date(
           ...(current && { previous: exceptionEffect(current) }),
           ...(!remove && { current: exceptionEffect(result) }),
         });
-        return result;
+        return { result, courtsWithoutFullSlot };
       });
       audit({
         operation: remove ? 'exception:delete' : id ? 'exception:update' : 'exception:create',
-        venueId, actorId, requestId, resourceId: saved.id,
+        venueId, actorId, requestId, resourceId: saved.result.id,
       });
-      return remove ? null : serializeException(saved);
+      return remove ? null : {
+        ...serializeException(saved.result),
+        ...(saved.courtsWithoutFullSlot.length && { courts_without_full_slot: saved.courtsWithoutFullSlot }),
+      };
     },
   };
 };

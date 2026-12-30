@@ -334,6 +334,8 @@ Availability is determined by layering three sources in order of precedence:
 
 Slots are generated on-the-fly by the backend. Only slots whose **entire duration fits within the open/close window** are created. Partial trailing windows are silently dropped.
 
+Customer availability reports the effective venue-local hours and a schedule status for each active court. A venue-wide closure leaves the date picker available. A court with no usable schedule or a window too short for a full slot is unavailable for that date. Other courts keep their own schedules and slots. Timed exceptions disable overlapping slots, and internal exception notes stay in the admin calendar.
+
 > **Example:** Open 09:00–12:00, slot duration 90 minutes → generates 09:00–10:30 and 10:30–12:00 only.
 
 Changing the `slot_duration_mins` on a schedule takes effect immediately for future slot calculations. Existing reservations keep their stored times, and courts selected together must share the same slot intervals.
@@ -665,7 +667,7 @@ Operators with `edit_schedule` at the venue can:
 
 Weekly hours and date exceptions lock relevant pending bookings before rechecking commitments. Calendar changes that would newly displace an in-progress or future customer session or an active hold return a conflict with the affected booking.
 
-Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions. For each date and scope, one full-day closure or hours override can coexist with non-overlapping timed closures. Modified hours retain the weekly slot duration, or use 60 minutes without a matching template. A window shorter than one slot produces no slots.
+Operators can filter daily exceptions by date and explicit court assignment. Selecting all courts includes venue-wide exceptions. For each date and scope, one full-day closure or hours override can coexist with non-overlapping timed closures. Modified hours retain each court's weekly slot duration, or use 60 minutes without a matching template. A court-specific exception must fit a full slot on that court. A venue-wide exception must fit a full slot on at least one active court governed by that window. The editor identifies affected courts that cannot fit a full slot.
 
 Admins with `manage_courts` may edit court name, nullable surface type and operational status from `/admin/courts`. Offline disables new reservations until the court is reactivated. Use Date Exceptions for date-specific interruptions. Changing to Offline conflicts with in-progress or future confirmed bookings, walk-ins and unexpired holds on that court, including multi-court bookings. Completed, cancelled and ended reservations and expired holds do not prevent closure. Existing schedules and Date Exceptions apply after reactivation. Status updates use the existing reservation/calendar lock and synchronize with pending booking confirmation. Stale conflicting edits require the operator to reload court details. Court identity and static images are retained when metadata changes.
 

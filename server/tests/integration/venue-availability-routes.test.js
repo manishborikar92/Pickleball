@@ -29,10 +29,12 @@ test('venue and availability routes expose server-owned booking metadata', async
       return {
         venue_id: venueId,
         date,
+        venue_closed: false,
         courts: [{
           court_id: '22222222-2222-4222-8222-222222222221',
           court_name: 'Court 1',
           slot_duration_mins: 60,
+          schedule: { status: 'modified_hours', effective_hours: { open_time: '09:00', close_time: '10:00' }, unavailable_reason: null },
           slots: [{ start_time: '09:00', end_time: '10:00', status: 'available', unit_price: 500 }],
         }],
       };
@@ -52,6 +54,10 @@ test('venue and availability routes expose server-owned booking metadata', async
   const availability = await request(app)
     .get('/api/v1/venues/11111111-1111-4111-8111-111111111111/availability?date=2026-06-18');
   assert.equal(availability.status, 200);
+  assert.equal(availability.body.data.venue_closed, false);
+  assert.deepEqual(availability.body.data.courts[0].schedule, {
+    status: 'modified_hours', effective_hours: { open_time: '09:00', close_time: '10:00' }, unavailable_reason: null,
+  });
   assert.equal(availability.body.data.courts[0].slot_duration_mins, 60);
   assert.equal(availability.body.data.courts[0].slots[0].unit_price, 500);
 });

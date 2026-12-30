@@ -83,6 +83,15 @@ test('generated customer OTP requests validate cooldown and customer session con
   assert.ok(verify.event[0].script.exec.some((line) => line.includes('set("accessToken"')));
 });
 
+test('generated availability request uses the local fixture date and checks the public schedule contract', () => {
+  const collections = createPostmanCollections(createOpenApiSpec());
+  const venues = collections.find(({ info }) => info.name === 'Venues');
+  const availability = venues.item.find(({ request }) => request.url.raw.includes('/availability?'));
+  assert.deepEqual(availability.request.url.query, [{ key: 'date', value: '{{slotDate}}' }]);
+  assert.deepEqual(availability.request.url.variable, [{ key: 'venueId', value: '{{venueId}}' }]);
+  assert.match(availability.event[0].script.exec.join('\n'), /effective_hours.*unavailable_reason/);
+});
+
 test('generated customer booking history request exposes opt-in pagination and status filters', () => {
   const users = createPostmanCollections(createOpenApiSpec()).find(({ info }) => info.name === 'Users');
   const history = users.item.find(({ request }) => request.url.raw.endsWith('/users/me/bookings')).request;

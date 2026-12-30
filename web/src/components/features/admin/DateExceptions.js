@@ -29,6 +29,7 @@ function describeException(row, courts) {
 export function DateExceptions({ calendar, exceptions, pagination, query, filterError }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [modifiedHoursWarning, setModifiedHoursWarning] = useState(null);
   const { editor, editorId, fallbackFocus, closeEditor, toggleEditor, disclosure, canLeaveEditor } = useInlineEditor(pending);
 
   function openEditor(event, row = null, remove = false) {
@@ -36,7 +37,8 @@ export function DateExceptions({ calendar, exceptions, pagination, query, filter
     toggleEditor(event, { key, row, remove });
   }
 
-  function onSaved() {
+  function onSaved(result) {
+    setModifiedHoursWarning(result?.courts_without_full_slot?.length ? result : null);
     closeEditor({ focusSection: editor.remove });
     router.refresh();
   }
@@ -74,6 +76,10 @@ export function DateExceptions({ calendar, exceptions, pagination, query, filter
                     {effects[row.exception_type]}{row.open_time && ` · ${row.open_time}–${row.close_time}`}
                   </p>
                   {row.reason && <p className="text-sm text-muted">{row.reason}</p>}
+                  {modifiedHoursWarning?.id === row.id && <p role="status" className="mt-1 text-sm text-muted">
+                    No full slot fits for {modifiedHoursWarning.courts_without_full_slot.map(({ court_id, slot_duration_mins }) =>
+                      `${courtName(calendar.courts, court_id)} (${slot_duration_mins} min)`).join(", ")}.
+                  </p>}
                 </div>
                 {row.exception_date >= calendar.today && (
                   <div className="flex flex-wrap gap-2">
@@ -181,7 +187,7 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
         : await saveScheduleException(venueId, row?.id, input);
       if (result.ok) {
         showSuccess(remove ? "Exception deleted." : "Exception saved.");
-        onSaved();
+        onSaved(result.data);
       } else {
         setError(result.error);
         if (row && (result.error.code === "STALE_ADMIN_EDIT" || result.error.status === 404)) {
@@ -269,7 +275,7 @@ function ExceptionEditor({ editor, calendar, pending, startTransition, onSaved, 
               </div>
               <p className="text-sm text-muted">
                 {timed ? "Any slot that overlaps this time becomes unavailable."
-                  : "The court keeps its slot duration. A window shorter than one slot offers no booking times."}
+                  : "Leave time for at least one full slot. Each court keeps its own slot duration."}
               </p>
             </div>}
             <details open={initial.reason || fieldError("reason") ? true : undefined}>

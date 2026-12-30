@@ -49,6 +49,11 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.ok(response.body.paths['/venues/{venueId}']);
   assert.ok(response.body.paths['/venues/slug/{slug}']);
   assert.ok(response.body.paths['/venues/{venueId}/availability']);
+  const availability = response.body.components.schemas.VenueAvailability.properties;
+  assert.equal(availability.venue_closed.type, 'boolean');
+  const publicSchedule = availability.courts.items.properties.schedule;
+  assert.deepEqual(publicSchedule.properties.status.enum, ['regular', 'modified_hours', 'closed', 'unavailable']);
+  assert.deepEqual(Object.keys(publicSchedule.properties), ['status', 'effective_hours', 'unavailable_reason']);
   const courtPatch = response.body.paths['/admin/venues/{venueId}/courts/{courtId}'].patch;
   const courtInput = courtPatch.requestBody.content['application/json'].schema;
   assert.deepEqual(courtInput.properties.status.enum, ['active', 'offline']);
@@ -78,7 +83,11 @@ test('OpenAPI JSON documents auth and onboarding endpoints', async () => {
   assert.equal(saved.open_time.nullable, true);
   assert.equal(saved.close_time.nullable, true);
   assert.equal(saved.updated_at.format, 'date-time');
-  assert.deepEqual(exceptions.post.responses['201'].content['application/json'].schema.properties.data, list.data.items);
+  const writtenException = exceptions.post.responses['201'].content['application/json'].schema.properties.data;
+  const { courts_without_full_slot: courtsWithoutFullSlot, ...savedFields } = writtenException.properties;
+  assert.deepEqual(savedFields, saved);
+  assert.equal(courtsWithoutFullSlot.type, 'array');
+  assert.ok(exceptions.post.responses['400']);
   assert.ok(response.body.paths['/bookings/price-preview']);
   assert.ok(response.body.paths['/bookings/hold']);
   assert.ok(response.body.paths['/bookings/{bookingId}/waiver']);

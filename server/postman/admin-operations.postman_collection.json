@@ -864,7 +864,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"exception_date\": \"{{slotDate}}\",\n  \"court_id\": \"{{courtId}}\",\n  \"exception_type\": \"modified_hours\",\n  \"open_time\": \"09:00\",\n  \"close_time\": \"18:00\",\n  \"reason\": \"Adjusted hours\"\n}",
+          "raw": "{\n  \"exception_date\": \"{{slotDate}}\",\n  \"court_id\": null,\n  \"exception_type\": \"modified_hours\",\n  \"open_time\": \"09:00\",\n  \"close_time\": \"18:00\"\n}",
           "options": {
             "raw": {
               "language": "json"

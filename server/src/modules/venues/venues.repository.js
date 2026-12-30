@@ -103,6 +103,7 @@ export const createVenuesRepository = ({ prisma } = {}) => {
             venueId,
             exceptionDate: slotDate,
           },
+          select: { courtId: true, exceptionDate: true, exceptionType: true, openTime: true, closeTime: true },
         });
         const bookingSlots = await client.bookingSlot.findMany({
           where: {

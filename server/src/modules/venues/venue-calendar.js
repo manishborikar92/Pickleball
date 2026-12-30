@@ -1,4 +1,5 @@
 import {
+  formatTime,
   getAdvanceWindow,
   getUtcDayOfWeek,
   intervalsOverlap,
@@ -11,6 +12,8 @@ import {
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/api-error.js';
 
 export const occupyingStatuses = ['pending_payment', 'confirmed', 'walk_in'];
+
+const isVenueClosure = (row) => !row.courtId && row.exceptionType === 'closed';
 
 export const resolveCourtCalendar = ({ schedules, exceptions, courtId, date }) => {
   const weekday = getUtcDayOfWeek(date);
@@ -27,21 +30,41 @@ export const resolveCourtCalendar = ({ schedules, exceptions, courtId, date }) =
     || matchingSchedules.length > 1
     || hours.filter((row) => !row.courtId).length > 1
     || hours.filter((row) => row.courtId === courtId).length > 1;
-  const override = hours.find((row) => !row.courtId && row.exceptionType === 'closed')
+  const override = hours.find(isVenueClosure)
     || hours.find((row) => row.courtId === courtId)
     || hours.find((row) => !row.courtId);
   const window = override || schedule;
   const duration = schedule?.slotDurationMins ?? 60;
+  const windowMins = timeToMinutes(window?.closeTime) - timeToMinutes(window?.openTime);
   const invalidWindow = window && override?.exceptionType !== 'closed' && (
-    ![30, 60, 90, 120].includes(duration) || !(timeToMinutes(window.closeTime) > timeToMinutes(window.openTime))
+    ![30, 60, 90, 120].includes(duration) || !(windowMins > 0)
   );
+  const configurationInvalid = invalid || Boolean(invalidWindow);
+  const closed = configurationInvalid || !window || override?.exceptionType === 'closed';
   return {
     openTime: window?.openTime,
     closeTime: window?.closeTime,
-    closed: invalid || Boolean(invalidWindow) || !window || override?.exceptionType === 'closed',
-    configurationInvalid: invalid || Boolean(invalidWindow),
+    closed,
+    configurationInvalid,
+    override,
+    fitsFullSlot: !closed && windowMins >= duration,
     duration,
     blocks,
+  };
+};
+
+const publicSchedule = (calendar) => {
+  const closedByException = calendar.override?.exceptionType === 'closed';
+  const unavailableReason = closedByException || calendar.fitsFullSlot ? null
+    : calendar.closed ? 'no_usable_schedule' : 'window_too_short';
+  return {
+    status: closedByException ? 'closed' : unavailableReason ? 'unavailable'
+      : calendar.override ? 'modified_hours' : 'regular',
+    effective_hours: calendar.closed ? null : {
+      open_time: formatTime(calendar.openTime),
+      close_time: formatTime(calendar.closeTime),
+    },
+    unavailable_reason: unavailableReason,
   };
 };
 
@@ -49,6 +72,7 @@ const hasBlockedInterval = ({ blocks }, start, end) => blocks.some((row) => (
   intervalsOverlap(start, end, row.openTime, row.closeTime)
 ));
 
+// Existing bookings keep their stored intervals when the slot grid changes.
 export const calendarAllowsInterval = (calendar, start, end) => (
   !calendar.closed
   && timeToMinutes(start) >= timeToMinutes(calendar.openTime)
@@ -93,13 +117,13 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
     .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
     .map((court) => {
       const calendar = resolveCourtCalendar({ schedules, exceptions: scheduleExceptions, courtId: court.id, date });
-      if (calendar.configurationInvalid) {
+      if (kind !== 'customer' && calendar.configurationInvalid) {
         throw new ConflictError('Court calendar configuration is ambiguous or invalid', {
           code: 'INVALID_CALENDAR_CONFIGURATION', court_id: court.id, slot_date: date,
         });
       }
       const slots = [];
-      if (!calendar.closed) {
+      if (calendar.fitsFullSlot) {
         const close = timeToMinutes(calendar.closeTime);
         for (let cursor = timeToMinutes(calendar.openTime); cursor + calendar.duration <= close; cursor += calendar.duration) {
           const start = minutesToTime(cursor);
@@ -117,12 +141,16 @@ export const buildVenueAvailability = ({ context, date, now, kind = 'customer', 
       return {
         court_id: court.id, court_name: court.name, environment: court.environment,
         slot_duration_mins: calendar.duration, slots,
+        ...(kind === 'customer' && { schedule: publicSchedule(calendar) }),
       };
     });
 
   return {
     date,
     booking_window: bookingWindow,
+    ...(kind === 'customer' && {
+      venue_closed: scheduleExceptions.some((row) => isVenueClosure(row) && toDateOnly(row.exceptionDate) === date),
+    }),
     courts,
   };
 };

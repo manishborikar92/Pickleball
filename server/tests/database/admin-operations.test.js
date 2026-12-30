@@ -12,6 +12,77 @@ const auth = (call, person) => call.set('Authorization', `Bearer ${person.token}
 const mutation = (call, person, key = randomUUID()) => auth(call, person).set('Idempotency-Key', key);
 const layout = { day_of_week: [0, 1, 2, 3, 4, 5, 6], open_time: '00:00', close_time: '23:59', slot_duration_mins: 60 };
 
+test('modified hours validate the affected courts and govern public availability and booking writes', async (t) => {
+  const fixture = await createAdminOperationsFixture();
+  t.after(() => fixture.cleanUp());
+  const { venue, today } = fixture;
+  const http = request(fixture.app);
+  const base = `${api}/admin/venues/${venue.id}`;
+  const manager = await fixture.person('manager');
+  const customer = await fixture.person(null, 'customer_otp');
+  const short = await fixture.court('60-minute court');
+  const long = await fixture.court('90-minute court', { withSchedule: false });
+  const unscheduled = await fixture.court('Unscheduled court', { withSchedule: false });
+  const date = dateOffset(today, 1);
+  const blockedDate = dateOffset(today, 2);
+  const create = (exception) => auth(http.post(`${base}/exceptions`), manager).send(exception);
+  const availability = (day) => http.get(`${api}/venues/${venue.id}/availability`).query({ date: day }).expect(200);
+  const courtOn = (result, id) => result.body.data.courts.find(({ court_id }) => court_id === id);
+  const booking = (path, courtId, day, startTime) => auth(http.post(`${api}/bookings/${path}`), customer).send({
+    venue_id: venue.id, court_ids: [courtId], slot_date: day, slot_start_times: [startTime],
+  });
+  await auth(http.post(`${base}/schedules`), manager).send({ ...layout, court_id: long.id, slot_duration_mins: 90 }).expect(201);
+  const regular = await availability(date);
+  assert.equal(courtOn(regular, short.id).schedule.status, 'regular');
+  assert.equal(courtOn(regular, unscheduled.id).schedule.unavailable_reason, 'no_usable_schedule');
+
+  const modified = {
+    exception_date: date, exception_type: 'modified_hours', open_time: '10:00', close_time: '11:00',
+    reason: 'Private modified-hours note',
+  };
+  const tooShort = await create({ ...modified, court_id: long.id }).expect(400);
+  assert.equal(tooShort.body.data.code, 'INVALID_MODIFIED_HOURS');
+  assert.match(tooShort.body.data.errors[0].message, /90 minutes/);
+  await create({ ...modified, close_time: '10:29' }).expect(400);
+  await create({ exception_date: date, exception_type: 'closed', court_id: unscheduled.id }).expect(201);
+  const saved = (await create(modified).expect(201)).body.data;
+  assert.deepEqual(saved.courts_without_full_slot, [{ court_id: long.id, slot_duration_mins: 90 }]);
+  const rejectedEdit = await auth(http.patch(`${base}/exceptions/${saved.id}`), manager)
+    .send({ expected_updated_at: saved.updated_at, close_time: '10:59' }).expect(400);
+  assert.equal(rejectedEdit.body.data.code, 'INVALID_MODIFIED_HOURS');
+
+  const mixed = await availability(date);
+  assert.equal(mixed.body.data.venue_closed, false);
+  assert.doesNotMatch(JSON.stringify(mixed.body), /Private modified-hours note|courts_without_full_slot/);
+  assert.deepEqual(courtOn(mixed, short.id).slots.map(({ start_time, end_time }) => [start_time, end_time]), [['10:00', '11:00']]);
+  assert.deepEqual(courtOn(mixed, long.id).schedule, {
+    status: 'unavailable', effective_hours: { open_time: '10:00', close_time: '11:00' }, unavailable_reason: 'window_too_short',
+  });
+  assert.equal(courtOn(mixed, unscheduled.id).schedule.status, 'closed');
+  await booking('price-preview', short.id, date, '09:00').expect(409);
+  await booking('hold', long.id, date, '10:00').expect(409);
+  await booking('hold', short.id, date, '10:00').expect(201);
+
+  await create({
+    exception_date: blockedDate, court_id: short.id, exception_type: 'blocked', open_time: '10:15', close_time: '10:45',
+  }).expect(201);
+  const blocked = courtOn(await availability(blockedDate), short.id).slots.find(({ start_time }) => start_time === '10:00');
+  assert.equal(blocked.status, 'blocked');
+  assert.equal((await booking('hold', short.id, blockedDate, '10:00').expect(409)).body.data.code, 'SLOT_NOT_AVAILABLE');
+
+  const fallback = { ...modified, exception_date: blockedDate, court_id: unscheduled.id };
+  await create({ ...fallback, close_time: '10:59' }).expect(400);
+  await create(fallback).expect(201);
+  assert.equal(courtOn(await availability(blockedDate), unscheduled.id).slot_duration_mins, 60);
+  await create({ exception_date: blockedDate, exception_type: 'closed', court_id: short.id }).expect(201);
+  // The closed court and the court with its own override cannot qualify the venue-wide window.
+  await create({ ...modified, exception_date: blockedDate }).expect(400);
+  await create({ exception_date: blockedDate, exception_type: 'closed' }).expect(201);
+  const venueClosed = await availability(blockedDate);
+  assert.equal(venueClosed.body.data.venue_closed, true);
+  assert.ok(venueClosed.body.data.courts.every(({ schedule, slots }) => schedule.status === 'closed' && !slots.length));
+});
+
 test('admin calendar and reservations enforce venue permissions and commit operational state', async (t) => {
   const fixture = await createAdminOperationsFixture();
   t.after(() => fixture.cleanUp());
@@ -196,6 +267,10 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     const closure = await auth(http.post(`${base}/exceptions`), manager).send({ exception_date: today, exception_type: 'closed' }).expect(409);
     assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
     assert.equal(closure.body.data.booking_id, id);
+    const modified = await auth(http.post(`${base}/exceptions`), manager).send({
+      exception_date: today, exception_type: 'modified_hours', open_time: '14:00', close_time: '16:00',
+    }).expect(409);
+    assert.equal(modified.body.data.booking_id, id);
   });
 
   await t.test('customer holds, walk-ins and calendar edits cannot claim the same court time', async () => {
@@ -221,6 +296,10 @@ test('admin calendar and reservations enforce venue permissions and commit opera
     }).expect(409);
     assert.equal(closure.body.data.code, 'CALENDAR_BOOKING_CONFLICT');
     assert.equal(closure.body.data.booking_id, hold.body.data.booking_id);
+    const modified = await auth(http.post(`${base}/exceptions`), manager).send({
+      exception_date: dates.tomorrow, court_id: court.id, exception_type: 'modified_hours', open_time: '16:00', close_time: '17:00',
+    }).expect(409);
+    assert.equal(modified.body.data.booking_id, hold.body.data.booking_id);
   });
 
   await t.test('an independent connection rejects differently aligned active intervals', async () => {

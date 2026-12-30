@@ -93,7 +93,6 @@ export function BookingClient({
   venue,
   courts,
   availability,
-  initialDate,
   todayDate,
   lastBookableDate,
   session: activeSession,
@@ -103,7 +102,6 @@ export function BookingClient({
     venue,
     courts,
     initialAvailability: availability,
-    initialDate,
     todayDate,
     lastBookableDate,
   });
@@ -482,7 +480,7 @@ export function BookingClient({
             />
 
             {selection.availabilityError && (
-              <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-200">
+              <div role="alert" className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-200">
                 {selection.availabilityError}
               </div>
             )}
@@ -494,11 +492,13 @@ export function BookingClient({
 
             <SlotGrid
               availability={selection.availabilityData}
+              venueClosed={selection.venueClosed}
               courts={courts}
               courtSelections={selection.courtSelections}
               sharedSlotTimes={selection.sharedSlotTimes}
               selectionNotice={selection.selectionNotice}
               isFetching={selection.isFetchingAvailability || selection.isNavigating}
+              availabilityError={selection.availabilityError}
               onSlotSelect={selection.selectSlot}
             />
           </Card>

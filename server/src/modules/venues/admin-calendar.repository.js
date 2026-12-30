@@ -60,6 +60,14 @@ export const createAdminCalendarRepository = ({ prisma } = {}) => {
       return tx.court.findFirst({ where: { id, venueId, deletedAt: null }, include: { basePrice: true } });
     },
 
+    findActiveCourts(tx, venueId) {
+      return tx.court.findMany({
+        where: { venueId, status: 'active', deletedAt: null },
+        select: { id: true },
+        orderBy: courtOrder,
+      });
+    },
+
     lockPendingBookings(tx, venueId, { courtIds, startDate, dates }) {
       const courts = courtIds ? Prisma.sql`AND s.court_id IN (${Prisma.join(courtIds.map(id => Prisma.sql`${id}::uuid`))})` : Prisma.empty;
       const days = dates ? Prisma.sql`s.slot_date IN (${Prisma.join(dates)})` : Prisma.sql`s.slot_date >= ${startDate}::date`;

@@ -18,7 +18,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 
 import { apiRequest } from "@/lib/dal/httpClient";
-import { getAvailability } from "@/lib/dal/availability";
+import { getAvailabilitySnapshot } from "@/lib/dal/availability";
 import { getBooking } from "@/lib/dal/bookings";
 import { getWallet } from "@/lib/dal/wallet";
 import { verifySession } from "@/lib/dal/session";
@@ -48,7 +48,7 @@ async function readTokens() {
  */
 export async function getAvailabilityAction(venueId, date) {
   try {
-    const data = await getAvailability({ venueId, date });
+    const data = await getAvailabilitySnapshot({ venueId, date });
     return ok(data);
   } catch (error) {
     return fail(error, { message: "Could not load availability." });

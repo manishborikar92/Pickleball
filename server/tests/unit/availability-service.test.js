@@ -76,6 +76,10 @@ test('availability generates slots from active schedules with server unit prices
   });
 
   assert.equal(result.date, '2026-06-18');
+  assert.equal(result.venue_closed, false);
+  assert.deepEqual(result.courts[0].schedule, {
+    status: 'regular', effective_hours: { open_time: '09:00', close_time: '12:00' }, unavailable_reason: null,
+  });
   assert.equal(result.courts[0].slot_duration_mins, 60);
   assert.equal(result.courts.length, 2);
   assert.deepEqual(result.courts[0].slots.map((slot) => slot.start_time), ['09:00', '10:00', '11:00']);
@@ -95,12 +99,19 @@ test('an available slot with a missing or invalid rate fails the venue response 
     assert.equal((await service.getAvailability({ ...input, kind: 'overview' })).courts.length, 2);
   }
   const closed = createService({ courts: [courts[0], { ...courts[1], basePrice: null }], schedules: [schedules[0]] });
-  assert.equal((await closed.getAvailability({ venueId: venue.id, date: '2026-06-18' })).courts[1].slots.length, 0);
+  const unscheduled = (await closed.getAvailability({ venueId: venue.id, date: '2026-06-18' })).courts[1];
+  assert.deepEqual(unscheduled.slots, []);
+  assert.deepEqual(unscheduled.schedule, { status: 'unavailable', effective_hours: null, unavailable_reason: 'no_usable_schedule' });
 });
 
-test('ambiguous court schedules close availability instead of selecting an arbitrary record', async () => {
+test('ambiguous schedules make only the affected court unavailable to customers', async () => {
   const service = createService({ schedules: [...schedules, { ...schedules[0], id: 'duplicate' }] });
-  await assert.rejects(service.getAvailability({ venueId: venue.id, date: '2026-06-18' }), (error) => error.details.code === 'INVALID_CALENDAR_CONFIGURATION');
+  const args = { venueId: venue.id, date: '2026-06-18' };
+  const result = await service.getAvailability(args);
+  assert.deepEqual(result.courts[0].slots, []);
+  assert.deepEqual(result.courts[0].schedule, { status: 'unavailable', effective_hours: null, unavailable_reason: 'no_usable_schedule' });
+  assert.equal(result.courts[1].slots[0].status, 'available');
+  await assert.rejects(service.getAvailability({ ...args, kind: 'overview' }), (error) => error.details.code === 'INVALID_CALENDAR_CONFIGURATION');
 });
 
 test('availability overlays booking slot states without exposing expired holds as pending', async () => {
@@ -165,7 +176,32 @@ test('availability applies closed and modified-hours exceptions by court', async
   });
 
   assert.deepEqual(result.courts[0].slots, []);
+  assert.equal(result.courts[0].schedule.status, 'closed');
+  assert.equal(result.courts[0].schedule.effective_hours, null);
+  assert.equal(result.venue_closed, false);
+  assert.deepEqual(result.courts[1].schedule, {
+    status: 'modified_hours', effective_hours: { open_time: '10:00', close_time: '12:00' }, unavailable_reason: null,
+  });
   assert.deepEqual(result.courts[1].slots.map((slot) => slot.start_time), ['10:00', '11:00']);
+});
+
+test('one modified window can fit a full slot on only some courts', async () => {
+  const date = '2026-06-18';
+  const service = createService({
+    schedules: [schedules[0], { ...schedules[1], slotDurationMins: 90 }],
+    scheduleExceptions: [{
+      exceptionDate: new Date(date + 'T00:00:00Z'), exceptionType: 'modified_hours',
+      openTime: time('10:00'), closeTime: time('11:20'), reason: 'Private maintenance note',
+    }],
+  });
+  const result = await service.getAvailability({ venueId: venue.id, date });
+  const [short, long] = result.courts;
+  assert.deepEqual(short.slots, [{ start_time: '10:00', end_time: '11:00', status: 'available', unit_price: 500 }]);
+  assert.deepEqual(long.slots, []);
+  assert.deepEqual(long.schedule, {
+    status: 'unavailable', effective_hours: { open_time: '10:00', close_time: '11:20' }, unavailable_reason: 'window_too_short',
+  });
+  assert.doesNotMatch(JSON.stringify(result), /Private maintenance note/);
 });
 
 test('availability overrides same-day past slots to status past', async () => {
@@ -221,7 +257,9 @@ test('timed blocks and regridded bookings cover intersecting slots, including mi
       { exceptionDate: date, exceptionType: 'closed' },
     ],
   });
-  assert.ok((await closure.getAvailability({ venueId: venue.id, date: '2026-06-18' })).courts.every(({ slots }) => slots.length === 0));
+  const closed = await closure.getAvailability({ venueId: venue.id, date: '2026-06-18' });
+  assert.equal(closed.venue_closed, true);
+  assert.ok(closed.courts.every(({ slots, schedule }) => !slots.length && schedule.status === 'closed' && !schedule.effective_hours));
 });
 
 test('walk-in availability accepts in-progress slots unless an earlier session occupied part of the interval', async () => {

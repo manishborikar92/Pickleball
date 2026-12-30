@@ -146,17 +146,27 @@ test("formatTime12Hour formats 24-hour time strings into 12-hour format with AM/
 test("booking API normalization maps server availability and price preview shapes", () => {
   const availability = normalizeAvailabilityResponse({
     date: "2026-06-18",
+    booking_window: { today: "2026-06-17", last_bookable_date: "2026-06-23" },
+    venue_closed: false,
     courts: [{
       court_id: "court-1",
       court_name: "Court 1",
       environment: "outdoor",
+      slot_duration_mins: 60,
+      schedule: { status: "modified_hours", effective_hours: { open_time: "09:00", close_time: "10:00" }, unavailable_reason: null },
       slots: [{ start_time: "09:00", end_time: "10:00", status: "available", unit_price: 500 }],
     }],
   });
 
-  assert.equal(availability[0].courtId, "court-1");
-  assert.equal(availability[0].slots[0].startTime, "09:00");
-  assert.equal(availability[0].slots[0].price, 500);
+  assert.equal(availability.date, "2026-06-18");
+  assert.equal(availability.venueClosed, false);
+  const [court] = availability.courts;
+  assert.equal(court.courtId, "court-1");
+  assert.deepEqual(court.schedule, {
+    status: "modified_hours", effectiveHours: { openTime: "09:00", closeTime: "10:00" }, unavailableReason: null,
+  });
+  assert.equal(court.slots[0].startTime, "09:00");
+  assert.equal(court.slots[0].price, 500);
 
   const quote = normalizePricePreviewResponse({
     price_breakdown: {
