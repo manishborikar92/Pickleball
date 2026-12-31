@@ -18,6 +18,7 @@ export const createUsersService = ({ repository }) => ({
   },
 
   getMyOverview: ({ userId }) => repository.getMyOverview({ userId }),
+  getMyActiveHolds: ({ userId }) => repository.getMyActiveHolds({ userId }),
   getWalletTransactions: (query) => repository.getWalletTransactions(query),
 
   async getMyWallet({ userId }) {

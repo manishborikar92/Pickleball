@@ -183,11 +183,57 @@ test("checkout resends and ignores completion of an in-flight resend when dismis
   }
 });
 
-for (const scenario of ["opens automatically", "offers Retry", "stops on dismissal", "stops on expiry", "rejects a server-expired hold on resume"]) {
-  test(`pending Razorpay order ${scenario} without duplicating the booking or order`, async ({ page, request }) => {
+test("the dashboard recovers a hold created before waiver acceptance", async ({ page, context, request }) => {
+  const fixture = await createFixture(request);
+  const api = new URL(fixtureApi).origin + "/api/v1";
+  try {
+    await page.goto("/login?next=/dashboard/overview");
+    await page.getByLabel("Phone number").fill(fixture.phones[1]);
+    await page.getByRole("button", { name: /Send OTP/ }).click();
+    await page.getByLabel("Verification code").fill("123456");
+    await page.getByRole("button", { name: "Verify OTP" }).click();
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard/overview");
+    const access = (await context.cookies()).find(cookie => cookie.name === COOKIE_NAMES.ACCESS_TOKEN);
+    expect(access).toBeDefined();
+    const headers = { Authorization: `Bearer ${access.value}` };
+    const hold = await request.post(`${api}/bookings/hold`, {
+      headers,
+      data: { venue_id: fixture.venueId, court_ids: [fixture.courtId], slot_date: fixture.date, slot_start_times: ["11:00"] },
+    });
+    expect(hold.status()).toBe(201);
+    const { booking_id: bookingId } = (await hold.json()).data;
+    const status = async () => {
+      const response = await request.get(`${api}/bookings/${bookingId}`, { headers });
+      expect(response.ok()).toBe(true);
+      return (await response.json()).data;
+    };
+
+    await page.close();
+    const fresh = await context.newPage();
+    await fresh.goto("/dashboard/overview");
+    const resume = fresh.getByRole("link", { name: "Resume checkout" });
+    await expect(resume).toHaveAttribute("href", `/booking/${bookingId}`);
+    await resume.click();
+    const proceed = fresh.getByRole("button", { name: "Continue payment" });
+    await expect(proceed).toBeDisabled();
+    expect(await status()).toMatchObject({ waiver_accepted: false, payments: [] });
+    await fresh.getByRole("checkbox").press("Space");
+    await proceed.click();
+    await expect.poll(async () => (await status()).payments?.[0]?.status).toBe("order_pending");
+    expect(await status()).toMatchObject({ id: bookingId, waiver_accepted: true });
+  } finally {
+    expect((await request.post(`${fixtureApi}/${fixture.id}/cleanup`)).ok()).toBe(true);
+  }
+});
+
+for (const scenario of [
+  "opens automatically", "offers Retry", "stops on dismissal", "stops on expiry", "rejects a server-expired hold on resume",
+  "recovers from a closed tab", "recovers a failed attempt", "waits while payment is settling",
+]) {
+  test(`pending Razorpay order ${scenario} without duplicating the booking or order`, async ({ page, context, request }) => {
     const fixture = await createFixture(request);
-    const order = async (ready = false, expire = false) => {
-      const response = await request.post(`${fixtureApi}/${fixture.id}/order`, { data: { ready, expire } });
+    const order = async (ready = false, expire = false, attempt) => {
+      const response = await request.post(`${fixtureApi}/${fixture.id}/order`, { data: { ready, expire, attempt } });
       expect(response.ok()).toBe(true);
       const state = await response.json();
       expect(state).toMatchObject({ bookings: 1, payments: 1, orders: 1 });
@@ -196,7 +242,7 @@ for (const scenario of ["opens automatically", "offers Retry", "stops on dismiss
     try {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.clock.install();
-      await page.addInitScript(() => {
+      await context.addInitScript(() => {
         window.openedOrders = [];
         window.Razorpay = class {
           constructor(options) { window.checkoutOptions = options; }
@@ -231,22 +277,71 @@ for (const scenario of ["opens automatically", "offers Retry", "stops on dismiss
 
       if (scenario === "rejects a server-expired hold on resume") {
         await dialog.getByRole("button", { name: "Close checkout" }).first().click();
-        const resume = page.getByRole("button", { name: "Resume checkout" });
-        await expect(resume).toBeVisible();
+        await expect(page.getByRole("button", { name: "Resume checkout" })).toBeVisible();
         const pageErrors = [];
         page.on("pageerror", error => pageErrors.push(error.message));
         await page.reload();
-        await expect(resume).toBeVisible();
+        const resume = page.getByRole("link", { name: "Resume checkout" });
+        await expect(resume).toHaveAttribute("href", `/booking/${initial.bookingId}`);
         expect(pageErrors).toEqual([]);
-        await order(false, true);
         await resume.click();
-        const waiver = dialog.getByRole("checkbox");
-        if (!(await waiver.isChecked())) await waiver.press("Space");
-        await expect(waiver).toBeChecked();
-        await dialog.getByRole("button", { name: /^Pay ₹/ }).click();
-        await expect(dialog.getByText("Your payment window has expired")).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Payment Pending" })).toBeVisible();
+        const proceed = page.getByRole("button", { name: "Continue payment" });
+        await expect(proceed).toBeEnabled();
+        await order(false, true);
+        await proceed.click();
+        await expect(page.getByRole("heading", { name: "Slot Hold Expired" })).toBeVisible();
         expect(await page.evaluate(() => window.openedOrders)).toEqual([]);
         expect((await order()).bookingStatus).toBe("expired");
+        return;
+      }
+
+      if (["recovers from a closed tab", "recovers a failed attempt", "waits while payment is settling"].includes(scenario)) {
+        const failed = scenario === "recovers a failed attempt";
+        const settling = scenario === "waits while payment is settling";
+        await order(true);
+        await expect.poll(() => page.evaluate(() => window.openedOrders)).toEqual([initial.orderId]);
+        if (failed || settling) await order(false, false, failed ? "failed" : "authorized");
+        const calendar = page.url();
+        await page.close();
+
+        const fresh = await context.newPage();
+        await fresh.goto(calendar);
+        expect(await fresh.evaluate(() => Object.keys(window.sessionStorage).some(key => key.startsWith("pb:hold:")))).toBe(false);
+        const resume = fresh.getByRole("link", { name: "Resume checkout" });
+        await expect(resume).toHaveAttribute("href", `/booking/${initial.bookingId}`);
+        await fresh.reload();
+        await resume.click();
+        await expect(fresh.getByRole("heading", { name: failed ? "Payment Failed" : "Payment Pending" })).toBeVisible();
+        await expect(fresh.getByText(court, { exact: false }).first()).toBeVisible();
+        await expect(fresh.getByRole("checkbox")).toHaveCount(0);
+
+        const proceed = fresh.getByRole("button", { name: failed ? "Try Again" : "Continue payment", exact: true });
+        if (settling) {
+          await proceed.click();
+          await expect(fresh.getByRole("heading", { name: "Processing Payment" })).toBeVisible();
+          expect(await fresh.evaluate(() => window.openedOrders)).toEqual([]);
+          expect((await order()).expiresAt).toBe(initial.expiresAt);
+          await order(false, false, "clear");
+          await fresh.getByRole("button", { name: "Check and continue" }).click();
+        } else if (failed) {
+          await proceed.click();
+        } else {
+          const second = await context.newPage();
+          await second.goto(fresh.url());
+          await Promise.all([proceed.click(), second.getByRole("button", { name: "Continue payment", exact: true }).click()]);
+          await expect.poll(() => second.evaluate(() => window.openedOrders)).toEqual([initial.orderId]);
+          await second.close();
+        }
+
+        await expect.poll(() => fresh.evaluate(() => window.openedOrders)).toEqual([initial.orderId]);
+        expect(await fresh.evaluate(() => window.checkoutOptions.amount)).toBe(initial.amount);
+        expect((await order()).expiresAt).toBe(initial.expiresAt);
+        await fresh.evaluate(proof => window.checkoutOptions.handler(proof), initial.proof);
+        await expect(fresh.getByText(/Booking Confirmed/i).first()).toBeVisible();
+        expect(await order()).toMatchObject({ bookingId: initial.bookingId, bookingStatus: "confirmed", paymentStatus: "success", orderId: initial.orderId });
+        await fresh.goto(calendar);
+        await expect(fresh.getByRole("link", { name: "Resume checkout" })).toHaveCount(0);
         return;
       }
 

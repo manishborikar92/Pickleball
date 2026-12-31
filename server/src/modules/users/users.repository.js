@@ -161,6 +161,25 @@ export const createUsersRepository = ({ prisma } = {}) => {
       return updateUserName({ userId, name });
     },
 
+    async getMyActiveHolds({ userId }) {
+      const holds = await db().booking.findMany({
+        where: { userId, status: 'pending_payment', bookingType: 'online', expiresAt: { gt: new Date() } },
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }], take: 2,
+        select: {
+          id: true, expiresAt: true, slotDate: true, sessionStartTime: true, sessionEndTime: true,
+          venue: { select: { id: true, slug: true, name: true } },
+          slots: { select: { court: { select: { name: true } } } },
+        },
+      });
+      return holds.map(row => ({
+        id: row.id, expires_at: row.expiresAt, venue: row.venue,
+        court_names: [...new Set(row.slots.map(slot => slot.court.name))].sort(),
+        slot_date: toDateOnly(row.slotDate),
+        session_start_time: formatTime(row.sessionStartTime),
+        session_end_time: formatTime(row.sessionEndTime),
+      }));
+    },
+
     async getMyOverview({ userId }) {
       const [upcoming, completed, pending, wallet, recent, holds] = await Promise.all([
         this.getMyBookings({ userId, group: 'upcoming', limit: 4 }),
@@ -169,14 +188,10 @@ export const createUsersRepository = ({ prisma } = {}) => {
         this.getMyWallet({ userId }),
         db().booking.findMany({ where: { userId },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 4, include: summaryInclude() }),
-        db().booking.findMany({
-          where: { userId, status: 'pending_payment', bookingType: 'online', expiresAt: { gt: new Date() } },
-          orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }], take: 2,
-          select: { id: true, expiresAt: true, venue: { select: { id: true, slug: true, name: true } } },
-        }),
+        this.getMyActiveHolds({ userId }),
       ]);
       return {
-        active_holds: holds.map(row => ({ id: row.id, expires_at: row.expiresAt, venue: row.venue })),
+        active_holds: holds,
         upcoming_count: upcoming.pagination.total, completed_count: completed,
         pending_reward_count: pending, wallet_balance: wallet.balance,
         upcoming_bookings: upcoming.data, recent_bookings: recent.map(serializeBookingSummary),

@@ -24,6 +24,7 @@ export const createUsersRouter = ({
   router.patch('/me', requireAuth, onboardingMiddleware, validate(profileUpdateSchema), controller.updateProfile);
   router.get('/me/bookings', requireAuth, onboardingMiddleware, validate(myBookingsQuerySchema, 'query'), controller.myBookings);
   router.get('/me/overview', requireAuth, onboardingMiddleware, controller.myOverview);
+  router.get('/me/active-holds', requireAuth, onboardingMiddleware, controller.myActiveHolds);
   router.get('/me/wallet/transactions', requireAuth, onboardingMiddleware, validate(walletQuerySchema, 'query'), controller.walletTransactions);
   router.get('/me/wallet', requireAuth, onboardingMiddleware, controller.myWallet);
 

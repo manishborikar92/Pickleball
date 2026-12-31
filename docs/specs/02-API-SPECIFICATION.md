@@ -444,7 +444,11 @@ Only `name` is accepted. Leading/trailing whitespace is trimmed, runs of whitesp
 
 ### `GET /users/me/overview`
 
-*Protected, onboarding required.* The authenticated customer receives `upcoming_count`, `completed_count`, `pending_reward_count` (unexpired), `wallet_balance`, up to four booking summaries each in `upcoming_bookings` and `recent_bookings` (newest created first), and up to two unexpired online payment holds in `active_holds` (`id`, `expires_at`, `venue`, soonest expiry first).
+*Protected, onboarding required.* The authenticated customer receives `upcoming_count`, `completed_count`, `pending_reward_count` (unexpired), `wallet_balance`, up to four booking summaries each in `upcoming_bookings` and `recent_bookings` (newest created first), and up to two unexpired online payment holds in `active_holds`.
+
+### `GET /users/me/active-holds`
+
+*Protected, onboarding required.* Returns the same owner-scoped holds as the overview array, soonest expiry first. Each hold includes `id`, `expires_at`, `venue` (`id`, `slug`, `name`), `court_names`, `slot_date`, `session_start_time`, and `session_end_time`. Use the booking detail and payment initiation endpoints to open and continue the selected hold.
 
 ---
 

@@ -3,8 +3,7 @@ import { resolveBookingResult } from "@/lib/services/bookingStatus";
 import { getRewardsForBooking } from "@/lib/dal/rewards";
 import {
   BookingDetailView,
-  BookingPendingView,
-  BookingFailedView,
+  BookingPaymentView,
   BookingErrorView,
 } from "@/components/features/booking";
 
@@ -26,11 +25,8 @@ export default async function BookingStatusOrchestrator(props) {
       {result.status === "success" && (
         <BookingDetailView booking={result.booking} receipt={result.receipt} rewards={rewards} />
       )}
-      {result.status === "pending" && (
-        <BookingPendingView bookingId={bookingId} booking={result.booking} />
-      )}
-      {result.status === "failed" && (
-        <BookingFailedView booking={result.booking} />
+      {(result.status === "pending" || result.status === "failed") && (
+        <BookingPaymentView key={bookingId} booking={result.booking} failed={result.status === "failed"} />
       )}
       {result.status === "expired" && (
         <BookingErrorView type="expired" booking={result.booking} />

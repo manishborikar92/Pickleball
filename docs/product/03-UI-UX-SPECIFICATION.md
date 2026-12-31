@@ -206,7 +206,7 @@ If `GET /users/me` returns a user with `name IS NOT NULL` and the JWT is valid, 
   2. "I accept the Terms & Conditions and Liability Waiver."
 - Final total amount.
 - CTA: "Confirm & Pay" → commits the booking in one server pass (`POST /bookings/hold` → waiver → initiate-payment), then opens the Razorpay payment sheet or confirms a wallet-only booking. Slot contention at commit shows a clear conflict message and refreshes the grid.
-- From the commit, a countdown timer shows the remaining 10-minute payment window. If the gateway step is cancelled or abandoned (popup dismissed, modal closed, reload), the payment can be resumed within the window — a "Resume checkout" banner on the grid shows the remaining time, and the backend reuses the initiated payment order. An expired window releases the slots and returns the user to selection.
+- From the commit, the countdown shows the remaining payment window. If checkout is dismissed, reloaded, or reopened in a fresh tab, the signed-in customer can resume an active hold from the calendar or dashboard. The booking page shows the held session and remaining time. The backend reuses an eligible payment order. An expired window releases the slots.
 - While the order is pending, the button reads "Preparing your payment…" and the countdown continues. Razorpay opens automatically when the order is ready. After 20 seconds, Retry checks the same payment again. Closing checkout or reaching the hold deadline stops the automatic checks.
 
 ---
@@ -467,7 +467,7 @@ On every app load or page navigation, a top-level `AuthProvider` component (wrap
 > **Implemented behavior.** `/venues/[slug]/book` implements the **Hybrid Persistence Architecture** for complete state preservation across page refreshes (F5) and payment gateway redirects:
 > 1. **URL Date Parameter (`?date=YYYY-MM-DD`)**: Synchronizes calendar date selection to the browser URL for deep-linking and sharing. Next.js 16 Server Components (`BookPage`) read `searchParams` during SSR to pre-fetch date availability on the first HTTP request with zero client waterfalls.
 > 2. **Session Storage Draft Selection (`pb:draft:${venueId}`)**: Persists uncommitted court selections, slot time ranges, and applied coupon codes in `sessionStorage` with schema versioning (`version: 1`), venue isolation, and a 2-hour TTL. Restored selections are intersected with live server availability on mount; if a slot became booked or past, it is deselected gracefully with a user notice.
-> 3. **Session Storage Active Payment Hold (`pb:hold:${venueId}`)**: Persists the active 10-minute server slot reservation snapshot and `bookingId`, allowing seamless payment resumption after gateway returns, full-page reloads, or cancelled payment popups.
+> 3. **Server-backed payment recovery**: The signed-in customer can open an active reservation from the calendar or dashboard after checkout dismissal, a reload, or a fresh-tab return. The booking page retrieves the held slots and original deadline.
 
 ### 2A.8 Admin Auth Architecture
 

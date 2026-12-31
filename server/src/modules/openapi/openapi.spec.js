@@ -96,6 +96,18 @@ export const createOpenApiSpec = ({ config } = {}) => {
             pending_reward_id: { type: 'string', format: 'uuid', nullable: true },
           },
         },
+        ActiveBookingHold: {
+          type: 'object',
+          required: ['id', 'expires_at', 'venue', 'court_names', 'slot_date', 'session_start_time', 'session_end_time'],
+          properties: {
+            id: { type: 'string', format: 'uuid' }, expires_at: { type: 'string', format: 'date-time' },
+            venue: { type: 'object', properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' }, slug: { type: 'string' } } },
+            court_names: { type: 'array', items: { type: 'string' } },
+            slot_date: { type: 'string', format: 'date' },
+            session_start_time: { type: 'string', example: '09:00' },
+            session_end_time: { type: 'string', example: '10:00' },
+          },
+        },
         BookingHistoryPagination: {
           type: 'object', required: ['page', 'limit', 'total'], additionalProperties: false,
           properties: {
@@ -923,14 +935,27 @@ export const createOpenApiSpec = ({ config } = {}) => {
           responses: {
             200: { description: 'All-history totals, wallet balance and up to four upcoming and recent bookings', content: { 'application/json': { schema: {
               type: 'object', properties: { data: { type: 'object', properties: {
-                active_holds: { type: 'array', maxItems: 2, items: { type: 'object', properties: {
-                  id: { type: 'string', format: 'uuid' }, expires_at: { type: 'string', format: 'date-time' }, venue: { type: 'object' },
-                } } },
+                active_holds: { type: 'array', maxItems: 2, items: { $ref: '#/components/schemas/ActiveBookingHold' } },
                 upcoming_count: { type: 'integer' }, completed_count: { type: 'integer' },
                 pending_reward_count: { type: 'integer' }, wallet_balance: { type: 'number' },
                 upcoming_bookings: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } },
                 recent_bookings: { type: 'array', items: { $ref: '#/components/schemas/BookingSummary' } },
               } } },
+            } } } },
+            401: { description: 'Authentication required' }, 403: { description: 'Onboarding required' },
+          },
+        },
+      },
+      ['/users/me/active-holds']: {
+        get: {
+          tags: ['Users'], summary: 'List current customer payment holds', security: [{ bearerAuth: [] }],
+          description: 'Requires onboarding. Returns up to two unexpired online holds belonging to the authenticated user, soonest expiry first.',
+          responses: {
+            200: { description: 'Owner-scoped payment holds', content: { 'application/json': { schema: {
+              type: 'object', required: ['success', 'message', 'data'], properties: {
+                success: { type: 'boolean' }, message: { type: 'string' },
+                data: { type: 'array', maxItems: 2, items: { $ref: '#/components/schemas/ActiveBookingHold' } },
+              },
             } } } },
             401: { description: 'Authentication required' }, 403: { description: 'Onboarding required' },
           },

@@ -33,6 +33,7 @@ let failCourtAvailability = false;
 let managementCustomer;
 const customerAuthFixtures = new Map();
 const orders = [];
+const orderAttempts = new Map();
 const checkoutSecret = 'local-browser-test-only';
 const payments = createPaymentsRepository();
 const paymentsService = createPaymentsService({
@@ -47,7 +48,7 @@ const paymentsService = createPaymentsService({
       orders.push({ ...input, id: 'order_' + randomUUID().replaceAll('-', '') });
       throw new RazorpayError('create_order', 503, { retryable: true });
     },
-    fetchOrderPayments: async () => ({ items: [] }),
+    fetchOrderPayments: async (id) => ({ items: orderAttempts.get(id) || [] }),
     async fetchPayment(id) {
       const order = orders.find(item => id === 'pay_' + item.id.slice(6));
       return { id, order_id: order.id, amount: order.amount, currency: order.currency,
@@ -110,7 +111,7 @@ const fixture = await createAdminLifecycleFixture({
       customerAuthFixtures.set(id, { scope, phones });
       res.json({
         id, phones: phones.map((phone) => phone.slice(3)), slug: scope.venue.slug,
-        date: dateOffset(scope.today, 1), court: court.name,
+        date: dateOffset(scope.today, 1), court: court.name, courtId: court.id, venueId: scope.venue.id,
       });
     });
     router.post('/__test/customer-auth/:id/next-court', (req, res) => {
@@ -147,9 +148,18 @@ const fixture = await createAdminLifecycleFixture({
         await payments.attachOrder(payment.id, order, new Date());
       }
       const providerId = 'pay_' + order.id.slice(6);
+      if (req.body?.attempt === 'authorized') {
+        orderAttempts.set(order.id, [{
+          id: providerId, order_id: order.id, amount: order.amount, currency: order.currency,
+          status: 'authorized', captured: false, method: 'upi',
+        }]);
+      }
+      if (req.body?.attempt === 'failed') await payments.recordFailedAttempt(payment.id, new Date());
+      if (req.body?.attempt === 'clear') orderAttempts.delete(order.id);
       res.json({
         bookings: bookings.length, payments: ledger.length, orders: matching.length,
         bookingId: bookings[0].id, bookingStatus: bookings[0].status, paymentStatus: payment.status,
+        expiresAt: bookings[0].expiresAt,
         orderId: order.id, amount: order.amount,
         proof: {
           razorpay_order_id: order.id, razorpay_payment_id: providerId,

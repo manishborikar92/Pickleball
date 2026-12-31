@@ -5,6 +5,7 @@ import { getLiveVenue, getVenue } from "@/lib/dal/venues";
 import { getAvailabilitySnapshot } from "@/lib/dal/availability";
 import { getWallet } from "@/lib/dal/wallet";
 import { verifySession } from "@/lib/dal/session";
+import { readAccount } from "@/lib/dal/account";
 import { JsonLd } from "@/components/seo";
 import { getPageMetadata } from "@/config/metadata.config";
 import { getTodayDateString, buildDateWindow } from "@/lib/bookingEngine";
@@ -50,16 +51,20 @@ export default async function BookPage({ params, searchParams }) {
   const { slug } = await params;
   const { date: paramDate } = (await searchParams) || {};
   const [liveVenue, session] = await Promise.all([getLiveVenue(slug), verifySession()]);
-  const [calendar, wallet] = await Promise.all([
+  const [calendar, wallet, holdResponse] = await Promise.all([
     loadBookingCalendar(liveVenue, paramDate),
     // Wallet credits are applied at checkout; fetch the balance for signed-in
     // customers so the summary can show the UPI-vs-wallet split up front. Anonymous
     // users (or a failed read) simply get no wallet line. verifySession() is
     // request-cached, so getWallet() reuses the same /users/me round-trip.
     session?.user ? getWallet().catch(() => null) : Promise.resolve(null),
+    session?.user.onboarded
+      ? readAccount("active-holds").catch(() => null)
+      : Promise.resolve(null),
   ]);
   const { venue, todayDate, availability } = calendar;
   const walletBalance = wallet?.balance ?? 0;
+  const activeHolds = holdResponse?.data?.filter((hold) => hold.venue.id === venue.id) ?? [];
 
   const locationSchema = {
     "@context": "https://schema.org",
@@ -118,6 +123,7 @@ export default async function BookPage({ params, searchParams }) {
           lastBookableDate={availability.bookingWindow?.last_bookable_date}
           session={session}
           walletBalance={walletBalance}
+          activeHolds={activeHolds}
         />
       </Suspense>
     </>

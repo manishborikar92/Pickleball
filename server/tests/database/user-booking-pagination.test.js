@@ -76,14 +76,25 @@ test('dashboard groups use venue time, protect ownership and cover complete hist
   assert.equal(updated.upcoming_count, 2);
   assert.equal(updated.upcoming_bookings[0].id, future[1].id);
   assert.equal((await get('users/me/bookings?group=upcoming&limit=1&page=2').expect(200)).body.data[0].id, future[0].id);
-  const hold = await prisma.booking.create({ data: {
+  const holdData = {
     userId: customer.user.id, venueId: fixture.venue.id, status: 'pending_payment', bookingType: 'online',
     slotDate: new Date(Date.now() + 86400000), sessionStartTime: new Date('1970-01-01T12:00Z'),
     sessionEndTime: new Date('1970-01-01T13:00Z'), sessionDurationMins: 60, courtCount: 1, slotUnitCount: 1,
     baseAmount: 500, totalAmount: 500, expiresAt: new Date(Date.now() + 600000),
-  } });
-  assert.equal((await get('users/me/overview').expect(200)).body.data.active_holds[0].id, hold.id);
+  };
+  const hold = await prisma.booking.create({ data: holdData });
+  const sooner = await prisma.booking.create({ data: { ...holdData, expiresAt: new Date(Date.now() + 300000) } });
+  await prisma.booking.create({ data: { ...holdData, expiresAt: new Date(Date.now() - 1000) } });
+  const active = (await get('users/me/active-holds').expect(200)).body.data;
+  assert.deepEqual(active.map(row => row.id), [sooner.id, hold.id]);
+  assert.equal(active[0].session_start_time, '12:00');
+  assert.equal(active[0].session_end_time, '13:00');
+  assert.equal(active[0].venue.id, fixture.venue.id);
+  assert.deepEqual((await get('users/me/overview').expect(200)).body.data.active_holds, active);
+  assert.deepEqual((await get('users/me/active-holds', other).expect(200)).body.data, []);
   assert.deepEqual((await get('users/me/overview', other).expect(200)).body.data.active_holds, []);
+  await request(app).get('/api/v1/users/me/active-holds').expect(401);
+  await get(`bookings/${hold.id}`, other).expect(404);
   const rewards = 'rewards/instances?booking_id=' + rewardBooking.id;
   assert.equal((await get(rewards).expect(200)).body.data[0].outcome, undefined);
   assert.deepEqual((await get(rewards, other).expect(200)).body.data, []);

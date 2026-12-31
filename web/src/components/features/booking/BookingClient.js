@@ -1,12 +1,11 @@
 "use client";
 
-import { readPersistedHold, persistHold, clearPersistedHold } from "@/lib/holdStorage";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { TimerReset } from "lucide-react";
 
 import { Button, Card } from "@/components/shared";
+import { ActiveHold } from "./ActiveHold";
 import { AuthFlow } from "./AuthFlow";
 import { BookingHeader } from "./BookingHeader";
 import { DatePicker } from "./DatePicker";
@@ -36,14 +35,7 @@ const INITIAL_AUTH = {
   error: "",
 };
 
-/**
- * sessionStorage persistence for the active hold. The hold otherwise lives only
- * in component state, so a reload or navigating away would strand the user: the booking stays held
- * server-side — its slots even show as "pending" on the grid — with no way to
- * resume paying for it. Persisting {hold + selection snapshot} lets the page
- * restore checkout and resume the same payment within the hold's TTL.
- * Session-scoped on purpose: it survives navigation in the tab but not new tabs.
- */
+// Reuse the request key if an initial commit loses its response.
 function readCommitRequest(venueId) {
   try {
     return JSON.parse(window.sessionStorage.getItem(`pb:commit:${venueId}`));
@@ -65,15 +57,12 @@ function persistCommitRequest(venueId, request) {
 //   active  — Confirm & Pay reserved the slots and initiated payment; the
 //             countdown runs from `expiresAt` until the gateway step completes
 //   expired — the 10-minute payment window lapsed before payment
-// `selectionKey` fingerprints the selection the hold covers. `resume` carries
-// the checkout-view snapshot (date, courts, quote) — once a hold exists its
-// slots read as "pending" in availability, so the live selection/price-preview
-// pipeline cannot re-derive the view; the snapshot is what checkout renders.
+// Keep the current modal's summary while its slots are reserved. Returning
+// customers recover the booking from the server through the booking page.
 const INITIAL_HOLD = {
   status: "idle",
   bookingId: "",
   expiresAt: null,
-  selectionKey: "",
   resume: null,
 };
 
@@ -86,8 +75,7 @@ const INITIAL_HOLD = {
  * preview and reserves NOTHING; the whole hold → waiver → initiate-payment
  * transaction runs on the server only when the user clicks Confirm & Pay
  * (`checkoutBookingAction`, HI-13). From that moment the 10-minute payment
- * window counts down, and an abandoned gateway step (cancelled popup, closed
- * modal, reload) can be resumed via `confirmHeldBookingAction` until it lapses.
+ * window counts down. A dismissed gateway can resume in place until expiry.
  */
 export function BookingClient({
   venue,
@@ -96,6 +84,7 @@ export function BookingClient({
   lastBookableDate,
   session: activeSession,
   walletBalance: initialWalletBalance = 0,
+  activeHolds = [],
 }) {
   const selection = useBookingSelection({
     venue,
@@ -131,7 +120,6 @@ export function BookingClient({
   const handleHoldExpire = () => {
     orderWait.current?.abort();
     setPendingOrder(null);
-    clearPersistedHold(venue.id);
     if (auth.step === "waiver") {
       setHold((current) => ({ ...current, status: "expired" }));
     } else {
@@ -150,50 +138,13 @@ export function BookingClient({
   /** Releases all checkout state and returns the user to the selection grid. */
   const handleReturnToGrid = useCallback(() => {
     setPendingOrder(null);
-    clearPersistedHold(venue.id);
     setAuth(INITIAL_AUTH);
     setHold(INITIAL_HOLD);
     setWaiver({ time: false, policy: false });
     setCheckoutError("");
     clearSelections();
     refreshAvailability();
-  }, [clearSelections, refreshAvailability, venue.id]);
-
-  // Browser storage is unavailable during server rendering. Restore only after
-  // the owner-scoped read verifies the hold and returns its current deadline.
-  useEffect(() => {
-    const saved = readPersistedHold(venue.id);
-    if (!saved) return;
-    let cancelled = false;
-    getBookingStatusAction(saved.bookingId)
-      .then((result) => {
-        if (cancelled || checkoutBusy.current) return;
-        if (!result.ok) {
-          if ([401, 403, 404].includes(result.error?.status)) clearPersistedHold(venue.id);
-          return;
-        }
-        const { status, expiresAt } = result.data;
-        if (status === "confirmed" || status === "completed") {
-          clearPersistedHold(venue.id);
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the confirmed booking in a fresh document request.
-          window.location.assign(`/booking/${saved.bookingId}`);
-          return;
-        }
-        if (status !== "pending_payment" || !(Date.parse(expiresAt) > Date.now())) {
-          clearPersistedHold(venue.id);
-          return;
-        }
-        setHold(current => current.status === "idle" ? {
-          status: "active",
-          bookingId: saved.bookingId,
-          expiresAt,
-          selectionKey: saved.selectionKey,
-          resume: saved.snapshot,
-        } : current);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [venue.id]);
+  }, [clearSelections, refreshAvailability]);
 
   /** Opens the checkout modal at the right step for the session state. */
   function openCheckoutModal() {
@@ -221,8 +172,7 @@ export function BookingClient({
   }
 
   /**
-   * Reopens checkout for an already-active hold (dismissed gateway popup,
-   * closed modal, or hold restored after a reload). No selection validation —
+   * Reopens checkout for the hold created in this page. No selection validation —
    * the held booking is the source of truth and Pay resumes its payment.
    */
   function handleResumeCheckout() {
@@ -286,8 +236,8 @@ export function BookingClient({
     setCheckoutError("");
 
     try {
-      const selectionKey = resuming ? hold.selectionKey : JSON.stringify(selection.selectionPayload.value);
       if (!resuming) {
+        const selectionKey = JSON.stringify(selection.selectionPayload.value);
         const saved = commitRequest.current || readCommitRequest(venue.id);
         commitRequest.current = saved?.selectionKey === selectionKey && saved.expiresAt > Date.now()
           ? saved : { selectionKey, requestKey: crypto.randomUUID(), expiresAt: Date.now() + 10 * 60 * 1000 };
@@ -325,8 +275,7 @@ export function BookingClient({
           courtsData: selection.selectedCourtsData,
           quote: selection.quote,
         };
-        setHold({ status: "active", bookingId, expiresAt, selectionKey, resume: snapshot });
-        persistHold(venue.id, { bookingId, expiresAt, selectionKey, snapshot });
+        setHold({ status: "active", bookingId, expiresAt, resume: snapshot });
 
         if (result.kind === "order_pending") {
           const controller = new AbortController();
@@ -350,7 +299,6 @@ export function BookingClient({
 
       if (result.kind === "confirmed" || result.kind === "payment_pending") {
         persistCommitRequest(venue.id, null);
-        if (result.kind === "confirmed") clearPersistedHold(venue.id);
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read current payment status in a fresh document request.
         window.location.assign(`/booking/${bookingId}`);
         return;
@@ -364,7 +312,6 @@ export function BookingClient({
       if (isCouponError(result.code)) {
         commitRequest.current = null;
         persistCommitRequest(venue.id, null);
-        clearPersistedHold(venue.id);
         setHold(INITIAL_HOLD);
         setAuth(INITIAL_AUTH);
         selection.removeCoupon(couponErrorMessage(result.code));
@@ -379,7 +326,6 @@ export function BookingClient({
         if (outcome.kind === "submitted") {
           const verification = await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => null);
           if (isCouponError(verification?.error?.code)) {
-            clearPersistedHold(venue.id);
             selection.removeCoupon();
           }
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the verified payment status in a fresh document request.
@@ -401,7 +347,7 @@ export function BookingClient({
   }
 
   // What the checkout modal displays: the live selection normally, or the
-  // persisted snapshot when resuming a restored hold (the held slots read as
+  // in-memory snapshot when resuming the current hold (the held slots read as
   // "pending" in availability by then, so the live pipeline can't rebuild it).
   const checkoutView = hold.resume ?? {
     date: selection.selectedDate,
@@ -417,9 +363,11 @@ export function BookingClient({
         <div className="min-w-0 space-y-5 sm:space-y-6">
           <VenueHero venue={venue} />
 
-          {/* An active hold with the checkout modal closed (popup dismissed,
-              page reloaded, back from the gateway) — offer to resume the same
-              payment before the window runs out. */}
+          {activeHolds.filter((item) => item.id !== hold.bookingId).map((item) => (
+            <ActiveHold key={item.id} hold={item} />
+          ))}
+
+          {/* Resume in place after dismissing checkout on this page. */}
           {hold.status === "active" && auth.step === "closed" && (
             <div className="flex flex-col gap-3 rounded-2xl border border-accent/30 bg-accent/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <div className="flex items-start gap-2.5">

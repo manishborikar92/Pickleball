@@ -1,4 +1,4 @@
-import { ActiveHold } from "./ActiveHold";
+import { ActiveHold } from "@/components/features/booking/ActiveHold";
 import Link from "next/link";
 import { CalendarCheck, ChevronRight, Gift, History, Wallet } from "lucide-react";
 import { Button, Card, SectionHeader } from "@/components/shared";

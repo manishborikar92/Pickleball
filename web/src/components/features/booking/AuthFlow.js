@@ -272,23 +272,6 @@ function WaiverStep({
         checked={allChecked || false}
         disabled={checkoutLoading}
         onChange={(v) => setWaiver({ time: v, policy: v })}
-        label={
-          <span>
-            I agree to the{" "}
-            <Link
-              href="/terms"
-              target="_blank"
-              className="font-semibold text-accent underline hover:text-accent-dim focus-visible:outline-none"
-            >
-              Terms of Service &amp; Liability Waiver
-            </Link>{" "}
-            and acknowledge the strict{" "}
-            <span className="font-semibold text-accent">
-              non-refundable policy
-            </span>
-            .
-          </span>
-        }
       />
 
       {/* Pay CTA — commits the booking (reserve + pay) on first click; with an
@@ -330,7 +313,7 @@ function WaiverStep({
  * @param {Object}  props
  * @param {number}  props.remainingSeconds - Seconds left on the payment window
  */
-function HoldCountdown({ remainingSeconds }) {
+export function HoldCountdown({ remainingSeconds }) {
   const urgent = remainingSeconds <= 60;
 
   return (
@@ -415,9 +398,8 @@ function HoldEndedPanel({ title, message, actionLabel, onAction, secondaryLabel,
  * @param {Object}    props
  * @param {boolean}   props.checked   - Current checked state
  * @param {Function}  props.onChange  - Called with new boolean value on change
- * @param {ReactNode} props.label     - Label content (may contain JSX links)
  */
-function WaiverCheckbox({ checked, disabled, onChange, label }) {
+export function WaiverCheckbox({ checked, disabled, onChange }) {
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line/30 bg-surface/30 p-3 transition-all hover:border-line/60 hover:bg-surface/60 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-background">
       <div className="relative mt-0.5 flex shrink-0 items-center justify-center">
@@ -450,8 +432,16 @@ function WaiverCheckbox({ checked, disabled, onChange, label }) {
           )}
         </div>
       </div>
-      <span className="select-none text-sm leading-snug text-muted">
-        {label}
+      <span className="select-none text-left text-sm leading-snug text-muted">
+        I agree to the{" "}
+        <Link
+          href="/terms"
+          target="_blank"
+          className="font-semibold text-accent underline hover:text-accent-dim focus-visible:outline-none"
+        >
+          Terms of Service &amp; Liability Waiver
+        </Link>{" "}
+        and acknowledge the strict <span className="font-semibold text-accent">non-refundable policy</span>.
       </span>
     </label>
   );

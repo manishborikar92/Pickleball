@@ -164,6 +164,7 @@ test('OpenAPI JSON covers every built-in HTTP route', async () => {
     'GET /api/v1/users/me/bookings',
     'GET /api/v1/users/me/wallet',
     'GET /api/v1/users/me/overview',
+    'GET /api/v1/users/me/active-holds',
     'GET /api/v1/users/me/wallet/transactions',
     'GET /api/v1/admin/venues/{venueId}/accounts',
     'PATCH /api/v1/admin/venues/{venueId}/accounts/{id}',

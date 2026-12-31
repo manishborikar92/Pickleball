@@ -2,12 +2,13 @@ import { useState, useEffect, useEffectEvent } from "react";
 import { getBookingStatusAction } from "@/lib/actions/booking";
 import { getLatestPayment } from "@/lib/bookingEngine";
 
-export function useBookingStatusPoll({ bookingId, onComplete, showFailed = false, maxPolls = 15 }) {
+export function useBookingStatusPoll({ bookingId, onComplete, showFailed = false, maxPolls = 15, enabled = true }) {
   const [message, setMessage] = useState("");
   const [cycle, setCycle] = useState(0);
   const complete = useEffectEvent(onComplete);
 
   useEffect(() => {
+    if (!enabled) return;
     let stopped = false;
     let timer;
     let polls = 0;
@@ -38,7 +39,7 @@ export function useBookingStatusPoll({ bookingId, onComplete, showFailed = false
 
     timer = setTimeout(poll, cycle ? 0 : 2000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [bookingId, cycle, maxPolls, showFailed]);
+  }, [bookingId, cycle, maxPolls, showFailed, enabled]);
 
   function refresh() {
     setMessage("");

@@ -42,6 +42,10 @@ export const createUsersController = ({ userService }) => ({
     res.json(ApiResponse.success(await userService.getMyOverview({ userId: req.auth.subject })));
   }),
 
+  myActiveHolds: asyncHandler(async (req, res) => {
+    res.json(ApiResponse.success(await userService.getMyActiveHolds({ userId: req.auth.subject })));
+  }),
+
   walletTransactions: asyncHandler(async (req, res) => {
     const result = await userService.getWalletTransactions({ ...req.validated.query, userId: req.auth.subject });
     res.json(ApiResponse.paginated(result.data, result.pagination));
