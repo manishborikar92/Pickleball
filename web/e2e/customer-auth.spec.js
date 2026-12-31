@@ -131,8 +131,16 @@ test("checkout resends and ignores completion of an in-flight resend when dismis
     await page.clock.install();
     await page.goto(`/venues/${fixture.slug}/book?date=${fixture.date}`);
     const court = page.getByRole("region", { name: new RegExp(fixture.court) });
+    const hydrationErrors = [];
+    page.on("pageerror", error => hydrationErrors.push(error.message));
     await court.getByRole("button", { name: /^11:00 AM/i }).click();
-    await page.getByRole("button", { name: "Proceed to Pay" }).click();
+    const proceed = page.getByRole("button", { name: "Proceed to Pay" });
+    await expect(proceed).toBeEnabled();
+    await page.reload();
+    await expect(court.getByRole("button", { name: /^11:00 AM.*selected/i })).toBeVisible();
+    await expect(proceed).toBeEnabled();
+    expect(hydrationErrors).toEqual([]);
+    await proceed.click();
     const dialog = page.getByRole("dialog", { name: "Booking checkout" });
     await dialog.getByLabel("Phone number").fill(fixture.phones[1]);
     await dialog.getByRole("button", { name: /Send OTP/ }).click();
@@ -175,11 +183,11 @@ test("checkout resends and ignores completion of an in-flight resend when dismis
   }
 });
 
-for (const scenario of ["opens automatically", "offers Retry", "stops on dismissal", "stops on expiry"]) {
+for (const scenario of ["opens automatically", "offers Retry", "stops on dismissal", "stops on expiry", "rejects a server-expired hold on resume"]) {
   test(`pending Razorpay order ${scenario} without duplicating the booking or order`, async ({ page, request }) => {
     const fixture = await createFixture(request);
-    const order = async (ready = false) => {
-      const response = await request.post(`${fixtureApi}/${fixture.id}/order`, { data: { ready } });
+    const order = async (ready = false, expire = false) => {
+      const response = await request.post(`${fixtureApi}/${fixture.id}/order`, { data: { ready, expire } });
       expect(response.ok()).toBe(true);
       const state = await response.json();
       expect(state).toMatchObject({ bookings: 1, payments: 1, orders: 1 });
@@ -196,8 +204,13 @@ for (const scenario of ["opens automatically", "offers Retry", "stops on dismiss
           open() { window.openedOrders.push(window.checkoutOptions.order_id); }
         };
       });
+      let court = fixture.court;
+      if (scenario === "opens automatically") {
+        expect((await request.post(`${fixtureApi}/${fixture.id}/next-court`)).ok()).toBe(true);
+        court = "Newly available court";
+      }
       await page.goto(`/venues/${fixture.slug}/book?date=${fixture.date}`);
-      await page.getByRole("region", { name: new RegExp(fixture.court) }).getByRole("button", { name: /^11:00 AM/i }).click();
+      await page.getByRole("region", { name: new RegExp(court) }).getByRole("button", { name: /^11:00 AM/i }).click();
       await page.getByRole("button", { name: "Proceed to Pay" }).click();
       const dialog = page.getByRole("dialog", { name: "Booking checkout" });
       await dialog.getByLabel("Phone number").fill(fixture.phones[1]);
@@ -215,6 +228,27 @@ for (const scenario of ["opens automatically", "offers Retry", "stops on dismiss
       await page.clock.fastForward(2500);
       await expect(timer).not.toHaveText(before);
       expect(await page.evaluate(() => window.openedOrders)).toEqual([]);
+
+      if (scenario === "rejects a server-expired hold on resume") {
+        await dialog.getByRole("button", { name: "Close checkout" }).first().click();
+        const resume = page.getByRole("button", { name: "Resume checkout" });
+        await expect(resume).toBeVisible();
+        const pageErrors = [];
+        page.on("pageerror", error => pageErrors.push(error.message));
+        await page.reload();
+        await expect(resume).toBeVisible();
+        expect(pageErrors).toEqual([]);
+        await order(false, true);
+        await resume.click();
+        const waiver = dialog.getByRole("checkbox");
+        if (!(await waiver.isChecked())) await waiver.press("Space");
+        await expect(waiver).toBeChecked();
+        await dialog.getByRole("button", { name: /^Pay ₹/ }).click();
+        await expect(dialog.getByText("Your payment window has expired")).toBeVisible();
+        expect(await page.evaluate(() => window.openedOrders)).toEqual([]);
+        expect((await order()).bookingStatus).toBe("expired");
+        return;
+      }
 
       if (scenario === "stops on dismissal" || scenario === "stops on expiry") {
         if (scenario === "stops on dismissal") {

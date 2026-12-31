@@ -39,7 +39,7 @@ The Prisma adapter now serializes relation reads and other statements per transa
 ### 2.2 Frontend Tests (`web/tests/`)
 - **Framework**: Node.js native test runner for pure logic (RBAC, Zod schemas — including the reward
   mechanism editor's, normalizers, booking engine, the checkout service, review-status resolvers, and notifications schemas/normalizers).
-- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, server-backed My Bookings pagination and filtering, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against the local development database with synthetic records. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state.
+- **Browser coverage**: The Playwright suites exercise customer login, resend, onboarding and checkout auth, server-backed My Bookings pagination and filtering, admin account lifecycle, user management, login UX, admin scheduling, court editing and booking operations against the local development database with synthetic records. The shared loopback fixture resets its login and OTP quotas between independent browser scenarios. Browser workflows run serially to isolate changes to the seeded venue and shared fixture state. Run the integrated suite with a dedicated synthetic seed and a fixed production build. Existing venue activity and pricing can change the expected totals, and rebuilding while Next.js is serving tests can invalidate the active browser assets.
 - **Execution Command**:
   ```bash
   cd web/

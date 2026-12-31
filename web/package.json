@@ -15,7 +15,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node ../scripts/run-node-tests.mjs tests --",
-    "test:e2e": "playwright test"
+    "test:e2e": "node ../server/tests/helpers/run-browser-tests.mjs"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",

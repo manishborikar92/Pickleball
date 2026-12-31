@@ -94,7 +94,7 @@ npm run test
 
 Use `npm run test:unit` or `npm run test:integration` for one database-independent suite. The shared test launcher discovers the selected `.test.js` files and forwards Node test options before the file paths on all supported Node versions. For example, `npm run test:pure -- --test-name-pattern=pricing` filters by test name. The full and database suites enforce serial execution.
 
-Apply the migrations and seed the local development database before running the full suite. Database and browser fixtures write synthetic records and can temporarily change the seeded venue. Use a local database without real customer or booking data. Automated tests use local fakes for provider interactions.
+Apply the migrations and seed a local database with synthetic data before running the backend database suite. Playwright creates and seeds its own disposable database using the connection from `server/.env.local`. Automated tests use local fakes for provider interactions.
 
 Customer OTP tests cover the 30-second send cooldown, retry metadata, latest-code verification, concurrent sends and consumption on PostgreSQL, and linked admin identity isolation. The generated Auth Postman collection validates resend timing and the customer scope on verification. Test mode uses the configured deterministic OTP without live WhatsApp delivery.
 

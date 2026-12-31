@@ -177,7 +177,7 @@ test("court details, closure conflicts, stale edits and daily exception filters"
       expect((await request.patch(`${base}/courts/${fixture.first.id}`, { headers: directHeaders,
         data: { status: "offline", expected_updated_at: live.updated_at } })).ok()).toBeTruthy();
       await secondCourt.getByRole("button", { name: /^2:00 PM to 3:00 PM$/ }).click();
-      await expect(customerPage.getByRole("alert").filter({ hasText: "A selected court is no longer available" })).toBeVisible();
+      await expect(customerPage.getByRole("alert").filter({ hasText: "A selected court or time range is no longer available." })).toBeVisible();
       await expect(firstCourt).toHaveCount(0);
       await expect(secondCourt.getByRole("button", { name: /^2:00 PM to 3:00 PM$/ })).toHaveAttribute("aria-pressed", "false");
       await expect(customerPage.getByRole("button", { name: "Proceed to Pay" })).toBeDisabled();

@@ -111,8 +111,8 @@ export default async function BookPage({ params, searchParams }) {
       <JsonLd data={locationSchema} />
       <Suspense fallback={null}>
         <BookingClient
+          key={venue.id}
           venue={venue}
-          courts={venue.courts}
           availability={availability}
           todayDate={availability.bookingWindow?.today || todayDate}
           lastBookableDate={availability.bookingWindow?.last_bookable_date}

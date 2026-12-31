@@ -1168,6 +1168,29 @@ test("order recovery only opens checkout for the original payment", async (t) =>
   assert.equal((await waiting).kind, "error");
 });
 
+test("reports the server's expired hold before the browser countdown reaches zero", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const pending = { kind: "order_pending", bookingId: "b", paymentId: "p", expiresAt: new Date(601000).toISOString() };
+  const waiting = waitForPaymentOrder(pending, {
+    signal: new AbortController().signal,
+    getStatus: async () => ({ ok: true, data: { status: "pending_payment", expiresAt: new Date(2000).toISOString() } }),
+    resumePayment: async () => assert.fail("An expired hold cannot be resumed"),
+  });
+  t.mock.timers.tick(2000);
+  assert.deepEqual(await waiting, { kind: "error", bookingId: "b", code: "hold_expired" });
+});
+
+test("normalizes a hold that expires while checkout is committing", async () => {
+  const expiresAt = "2026-07-19T10:10:00.000Z";
+  const result = await runCheckout({
+    createHold: async () => ({ bookingId: "b", expiresAt }),
+    acceptWaiver: async () => { throw Object.assign(new Error("Booking hold has expired"), { status: 410, code: "BOOKING_EXPIRED" }); },
+    initiatePayment: async () => assert.fail("An expired hold cannot be paid"),
+  }, { selection: {} });
+  assert.equal(result.code, "hold_expired");
+  assert.equal(result.bookingId, "b");
+});
+
 test("keeps the committed hold when initiating Razorpay checkout times out", async () => {
   const expiresAt = "2026-07-19T10:10:00.000Z";
   const result = await runCheckout({

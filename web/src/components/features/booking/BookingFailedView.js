@@ -34,7 +34,7 @@ export function BookingFailedView({ booking }) {
         orderWait.current = null;
         if (controller.signal.aborted) return;
       }
-      if (result.kind === "confirmed" || result.kind === "payment_pending" || result.code === "gone") {
+      if (result.kind === "confirmed" || result.kind === "payment_pending" || result.code === "hold_expired") {
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Reload the status page after the payment retry changes its state.
         window.location.assign(`/booking/${bookingId}`);
         return;

@@ -24,6 +24,13 @@ export async function confirmHeldBooking({ acceptWaiver, initiatePayment }, { bo
   return { ...payment, bookingId };
 }
 
+export function checkoutErrorCode(error) {
+  if (error?.status === 410 || error?.code === "BOOKING_EXPIRED" || error?.code === "gone") {
+    return "hold_expired";
+  }
+  return error?.code || "api_error";
+}
+
 export async function runCheckout(deps, { selection, useWalletCredits = true }) {
   const hold = await createBookingHold(deps, { selection });
   try {
@@ -32,7 +39,7 @@ export async function runCheckout(deps, { selection, useWalletCredits = true }) 
   } catch (error) {
     return {
       kind: "error", bookingId: hold.bookingId, expiresAt: hold.expiresAt,
-      code: error?.code === "gone" ? "hold_expired" : error?.code || "api_error",
+      code: checkoutErrorCode(error),
       message: error?.message || "Could not start payment. Please try again.",
     };
   }
@@ -67,6 +74,9 @@ export function waitForPaymentOrder(pending, { getStatus, resumePayment, signal,
       if (stopped || Date.now() >= deadline) return;
       if (status?.ok) {
         const booking = status.data;
+        if (booking.status === "expired" || (booking.status === "pending_payment" && Date.parse(booking.expiresAt) <= Date.now())) {
+          return finish({ kind: "error", bookingId, code: "hold_expired" });
+        }
         if (booking.status !== "pending_payment") return finish({ kind: "payment_pending", bookingId });
         const payment = booking.payments.find((item) => item.id === paymentId);
         if (!payment || payment.status === "failed" || payment.lastAttemptFailed) {
@@ -79,10 +89,10 @@ export function waitForPaymentOrder(pending, { getStatus, resumePayment, signal,
           if (result.kind === "checkout" && (result.paymentId !== paymentId || result.bookingId !== bookingId)) {
             return finish({ kind: "error", message: "Could not verify your payment order. Please retry." });
           }
-          return finish(result);
+          if (result.kind !== "order_pending") return finish(result);
         }
       } else if ([400, 401, 403, 404].includes(status?.error?.status)) {
-        return finish({ kind: "error", message: status.error.message });
+        return finish({ kind: "error", bookingId, code: checkoutErrorCode(status.error), message: status.error.message });
       }
       timer = setTimeout(check, 2000);
     }

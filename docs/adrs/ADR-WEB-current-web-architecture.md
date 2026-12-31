@@ -42,7 +42,7 @@ The current product remains JavaScript with JSDoc documentation. Optional `check
 
 ## ADR-W008 — Testing
 
-Current tests use the native Node.js runner and Playwright. Component test expansion, CI, and additional performance instrumentation remain deferred. Database-backed fixtures use the initialized local development database configured in `server/.env.local`.
+Current tests use the native Node.js runner and Playwright. Component test expansion, CI, and additional performance instrumentation remain deferred. Backend database tests use the initialized local database configured in `server/.env.local`. The Playwright runner uses that connection to create a fresh, migrated and seeded database for each browser run and removes it on exit.
 
 ## ADR-W009 — Module boundaries
 

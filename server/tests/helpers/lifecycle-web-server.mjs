@@ -4,6 +4,11 @@ import { createHmac } from 'node:crypto';
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'error';
 
+const databaseName = process.env.DATABASE_URL && new URL(process.env.DATABASE_URL).pathname.slice(1);
+if (!/^pickleball_e2e_[a-f0-9]{32}$/.test(databaseName || '')) {
+  throw new Error('Run npm run test:e2e to provision the browser fixture database');
+}
+
 const { createAdminLifecycleFixture, emailLink } = await import('./admin-lifecycle-fixture.js');
 const { createAdminOperationsFixture, dateOffset, timeValue } = await import('./admin-operations-fixture.js');
 const { createBookingHistoryFixture } = await import('./booking-history-fixture.js');
@@ -108,6 +113,21 @@ const fixture = await createAdminLifecycleFixture({
         date: dateOffset(scope.today, 1), court: court.name,
       });
     });
+    router.post('/__test/customer-auth/:id/next-court', (req, res) => {
+      const entry = customerAuthFixtures.get(req.params.id);
+      if (!entry) return res.sendStatus(404);
+      entry.addCourtOnAvailability = true;
+      res.sendStatus(204);
+    });
+    router.use('/venues/:venueId/availability', async (req, _res, next) => {
+      const entry = [...customerAuthFixtures.values()].find(({ scope, addCourtOnAvailability }) =>
+        addCourtOnAvailability && scope.venue.id === req.params.venueId);
+      if (req.method === 'GET' && entry) {
+        entry.addCourtOnAvailability = false;
+        await entry.scope.court('Newly available court');
+      }
+      next();
+    });
     router.post('/__test/customer-auth/:id/order', async (req, res) => {
       const entry = customerAuthFixtures.get(req.params.id);
       if (!entry) return res.sendStatus(404);
@@ -119,8 +139,11 @@ const fixture = await createAdminLifecycleFixture({
       const [order] = matching;
       const [payment] = ledger;
       if (!order || !payment) return res.sendStatus(404);
+      if (req.body?.expire && bookings[0].status === 'pending_payment') {
+        await prisma.booking.update({ where: { id: bookings[0].id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      }
       // Release the delayed response only for this test venue's payment.
-      if (req.body.ready && payment.status === 'order_pending') {
+      if (req.body?.ready && payment.status === 'order_pending') {
         await payments.attachOrder(payment.id, order, new Date());
       }
       const providerId = 'pay_' + order.id.slice(6);

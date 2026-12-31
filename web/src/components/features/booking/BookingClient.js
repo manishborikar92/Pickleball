@@ -91,7 +91,6 @@ const INITIAL_HOLD = {
  */
 export function BookingClient({
   venue,
-  courts,
   availability,
   todayDate,
   lastBookableDate,
@@ -100,27 +99,13 @@ export function BookingClient({
 }) {
   const selection = useBookingSelection({
     venue,
-    courts,
     initialAvailability: availability,
     todayDate,
     lastBookableDate,
   });
 
   const [auth, setAuth] = useState(INITIAL_AUTH);
-  const [hold, setHold] = useState(() => {
-    // Optimistically restore a persisted hold before the first render (faster than
-    // an effect that triggers a second render, and avoids the set-state-in-effect
-    // lint rule). The verification effect below checks the server asynchronously.
-    const saved = readPersistedHold(venue.id);
-    if (!saved) return INITIAL_HOLD;
-    return {
-      status: "active",
-      bookingId: saved.bookingId,
-      expiresAt: saved.expiresAt,
-      selectionKey: saved.selectionKey,
-      resume: saved.snapshot,
-    };
-  });
+  const [hold, setHold] = useState(INITIAL_HOLD);
   const [walletBalance, setWalletBalance] = useState(initialWalletBalance);
   const [waiver, setWaiver] = useState({ time: false, policy: false });
   const [checkoutError, setCheckoutError] = useState("");
@@ -174,28 +159,41 @@ export function BookingClient({
     refreshAvailability();
   }, [clearSelections, refreshAvailability, venue.id]);
 
-  // Verify the optimistically restored hold in the background — if the server
-  // reports it's paid/expired/missing, clear the stale local state.
+  // Browser storage is unavailable during server rendering. Restore only after
+  // the owner-scoped read verifies the hold and returns its current deadline.
   useEffect(() => {
-    if (hold.status !== "active" || !hold.bookingId) return undefined;
-    if (!hold.resume) return undefined; // only verify restored holds, not fresh ones
-
+    const saved = readPersistedHold(venue.id);
+    if (!saved) return;
     let cancelled = false;
-    getBookingStatusAction(hold.bookingId)
-      .then((res) => {
-        if (cancelled) return;
-        if (res.ok && res.data.status === "confirmed") {
+    getBookingStatusAction(saved.bookingId)
+      .then((result) => {
+        if (cancelled || checkoutBusy.current) return;
+        if (!result.ok) {
+          if ([401, 403, 404].includes(result.error?.status)) clearPersistedHold(venue.id);
+          return;
+        }
+        const { status, expiresAt } = result.data;
+        if (status === "confirmed" || status === "completed") {
           clearPersistedHold(venue.id);
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the confirmed booking in a fresh document request.
-          window.location.assign(`/booking/${hold.bookingId}`);
-        } else if ((res.ok && res.data.status !== "pending_payment") || res.error?.status === 404) {
-          clearPersistedHold(venue.id);
-          setHold(INITIAL_HOLD);
+          window.location.assign(`/booking/${saved.bookingId}`);
+          return;
         }
+        if (status !== "pending_payment" || !(Date.parse(expiresAt) > Date.now())) {
+          clearPersistedHold(venue.id);
+          return;
+        }
+        setHold(current => current.status === "idle" ? {
+          status: "active",
+          bookingId: saved.bookingId,
+          expiresAt,
+          selectionKey: saved.selectionKey,
+          resume: saved.snapshot,
+        } : current);
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [venue.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [venue.id]);
 
   /** Opens the checkout modal at the right step for the session state. */
   function openCheckoutModal() {
@@ -300,8 +298,8 @@ export function BookingClient({
         result = resuming
           ? await confirmHeldBookingAction(hold.bookingId, { useWalletCredits: true })
           : await checkoutBookingAction(selection.selectionPayload.value, {
-          useWalletCredits: true, requestKey: commitRequest.current.requestKey,
-        });
+            useWalletCredits: true, requestKey: commitRequest.current.requestKey,
+          });
       }
 
       // Another user took one of the slots between preview and commit — back to
@@ -316,59 +314,19 @@ export function BookingClient({
         return;
       }
 
-      // The payment window lapsed before this attempt — release local state via
-      // the same path as a client-observed expiry.
-      if (result.kind === "error" && ["hold_expired", "gone"].includes(result.code)) {
+      const expiresAt = result.expiresAt || hold.expiresAt;
+      const bookingId = result.bookingId || hold.bookingId;
+      if (bookingId && expiresAt && ["checkout", "order_pending", "payment_pending", "error"].includes(result.kind)
+          && result.code !== "hold_expired" && !isCouponError(result.code)) {
         commitRequest.current = null;
         persistCommitRequest(venue.id, null);
-        clearPersistedHold(venue.id);
-        setHold((current) => ({ ...current, status: "expired" }));
-        selection.refreshAvailability();
-        return;
-      }
-
-      if (result.kind === "error" && isCouponError(result.code)) {
-        commitRequest.current = null;
-        persistCommitRequest(venue.id, null);
-        clearPersistedHold(venue.id);
-        setHold(INITIAL_HOLD);
-        setAuth(INITIAL_AUTH);
-        selection.removeCoupon(couponErrorMessage(result.code));
-        selection.refreshAvailability();
-        return;
-      }
-
-      // Wallet-only / already-confirmed — go straight to the unified status page.
-      if (result.kind === "confirmed") {
-        persistCommitRequest(venue.id, null);
-        clearPersistedHold(venue.id);
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the confirmed booking in a fresh document request.
-        window.location.assign(`/booking/${result.bookingId}`);
-        return;
-      }
-
-      if (result.bookingId && (result.expiresAt || hold.expiresAt)) {
-        commitRequest.current = null;
-        persistCommitRequest(venue.id, null);
-        const expiresAt = result.expiresAt || hold.expiresAt;
         const snapshot = hold.resume ?? {
           date: selection.selectedDate,
           courtsData: selection.selectedCourtsData,
           quote: selection.quote,
         };
-        setHold({
-          status: "active",
-          bookingId: result.bookingId,
-          expiresAt,
-          selectionKey,
-          resume: snapshot,
-        });
-        persistHold(venue.id, {
-          bookingId: result.bookingId,
-          expiresAt,
-          selectionKey,
-          snapshot,
-        });
+        setHold({ status: "active", bookingId, expiresAt, selectionKey, resume: snapshot });
+        persistHold(venue.id, { bookingId, expiresAt, selectionKey, snapshot });
 
         if (result.kind === "order_pending") {
           const controller = new AbortController();
@@ -382,43 +340,55 @@ export function BookingClient({
           });
           orderWait.current = null;
           if (controller.signal.aborted) return;
-          if (Date.parse(expiresAt) <= Date.now()) {
-            handleHoldExpire();
-            return;
-          }
-          if (result.kind === "order_pending") {
+          if (result.kind === "order_pending" && Date.parse(expiresAt) > Date.now()) {
             setCheckoutError("Your payment is taking longer than expected. Retry while your slots are reserved.");
             return;
           }
         }
-        setPendingOrder(null);
-        if (result.kind === "payment_pending" || result.kind === "confirmed" || result.code === "gone") {
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the current payment status in a fresh document request.
-          window.location.assign(`/booking/${result.bookingId}`);
+      }
+      setPendingOrder(null);
+
+      if (result.kind === "confirmed" || result.kind === "payment_pending") {
+        persistCommitRequest(venue.id, null);
+        if (result.kind === "confirmed") clearPersistedHold(venue.id);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read current payment status in a fresh document request.
+        window.location.assign(`/booking/${bookingId}`);
+        return;
+      }
+      if (result.code === "hold_expired" || (expiresAt && Date.parse(expiresAt) <= Date.now())) {
+        commitRequest.current = null;
+        persistCommitRequest(venue.id, null);
+        handleHoldExpire();
+        return;
+      }
+      if (isCouponError(result.code)) {
+        commitRequest.current = null;
+        persistCommitRequest(venue.id, null);
+        clearPersistedHold(venue.id);
+        setHold(INITIAL_HOLD);
+        setAuth(INITIAL_AUTH);
+        selection.removeCoupon(couponErrorMessage(result.code));
+        selection.refreshAvailability();
+        return;
+      }
+      if (result.kind === "checkout") {
+        const outcome = await openRazorpayCheckout({ ...result, expiresAt }, {
+          contact: auth.phone,
+          onFailure: () => setCheckoutError("Payment failed. You can retry in Razorpay or close checkout."),
+        });
+        if (outcome.kind === "submitted") {
+          const verification = await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => null);
+          if (isCouponError(verification?.error?.code)) {
+            clearPersistedHold(venue.id);
+            selection.removeCoupon();
+          }
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the verified payment status in a fresh document request.
+          window.location.assign(`/booking/${bookingId}`);
           return;
         }
-        if (result.kind === "checkout") {
-          const outcome = await openRazorpayCheckout({ ...result, expiresAt }, {
-            contact: auth.phone,
-            onFailure: () => setCheckoutError("Payment failed. You can retry in Razorpay or close checkout."),
-          });
-          if (outcome.kind === "submitted") {
-            const verification = await verifyPaymentAction(result.paymentId, outcome.proof).catch(() => null);
-            if (isCouponError(verification?.error?.code)) {
-              clearPersistedHold(venue.id);
-              selection.removeCoupon();
-            }
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Read the verified payment status in a fresh document request.
-            window.location.assign(`/booking/${result.bookingId}`);
-            return;
-          }
-          if (outcome.kind === "failed") {
-            setCheckoutError("Payment failed. You can retry before your hold expires.");
-            return;
-          }
-          setCheckoutError("Checkout closed. You can resume payment before your hold expires.");
-          return;
-        }
+        setCheckoutError(outcome.kind === "failed" ? "Payment failed. You can retry before your hold expires."
+          : "Checkout closed. You can resume payment before your hold expires.");
+        return;
       }
 
       setCheckoutError(result.message || "Payment could not be initiated. Please try again.");
@@ -493,7 +463,7 @@ export function BookingClient({
             <SlotGrid
               availability={selection.availabilityData}
               venueClosed={selection.venueClosed}
-              courts={courts}
+              courts={venue.courts}
               courtSelections={selection.courtSelections}
               sharedSlotTimes={selection.sharedSlotTimes}
               selectionNotice={selection.selectionNotice}

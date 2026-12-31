@@ -44,7 +44,7 @@ export async function resolveBookingResult(bookingId, session, { getBooking } = 
     }
 
     if (booking.status === "pending_payment") {
-      const isExpired = booking.expiresAt ? new Date(booking.expiresAt) < new Date() : false;
+      const isExpired = booking.expiresAt ? Date.parse(booking.expiresAt) <= Date.now() : false;
       if (isExpired) {
         return { status: "expired", booking };
       }

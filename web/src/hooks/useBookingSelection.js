@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 
 import {
@@ -27,6 +27,9 @@ const SELECTION_UNAVAILABLE = "A selected court or time range is no longer avail
 
 const CURRENT_DRAFT_VERSION = 1;
 const DRAFT_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const subscribeToHydration = () => () => {};
+const browserIsReady = () => true;
+const serverIsReady = () => false;
 
 function getDraftStorageKey(venueId) {
   return `pb:draft:${venueId}`;
@@ -42,25 +45,21 @@ function readPersistedDraft(venueId, initialDate) {
 
     // Schema versioning & venue isolation check
     if (saved.version !== CURRENT_DRAFT_VERSION || saved.venueId !== venueId) {
-      window.sessionStorage.removeItem(getDraftStorageKey(venueId));
       return null;
     }
 
     // Expiration TTL check (2 hours)
     if (!saved.updatedAt || Date.now() - saved.updatedAt > DRAFT_TTL_MS) {
-      window.sessionStorage.removeItem(getDraftStorageKey(venueId));
       return null;
     }
 
     // Past date check
     if (saved.date && saved.date < initialDate) {
-      window.sessionStorage.removeItem(getDraftStorageKey(venueId));
       return null;
     }
 
     return saved;
   } catch {
-    clearPersistedDraft(venueId);
     return null;
   }
 }
@@ -95,11 +94,10 @@ function clearPersistedDraft(venueId) {
  *
  * @param {object} params
  * @param {object} params.venue
- * @param {object[]} params.courts
  * @param {object} params.initialAvailability - Server-rendered availability snapshot.
  * @param {string} [params.todayDate] - Current date string for venue's timezone to anchor date window.
  */
-export function useBookingSelection({ venue, courts, initialAvailability, todayDate, lastBookableDate }) {
+export function useBookingSelection({ venue, initialAvailability, todayDate, lastBookableDate }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -131,11 +129,6 @@ export function useBookingSelection({ venue, courts, initialAvailability, todayD
     return dates[0]?.iso ?? initialDate;
   }, [urlDate, dates, initialDate]);
 
-  // Lazy draft evaluation for initial state
-  const initialDraft = useMemo(() => {
-    return readPersistedDraft(venueId, initialDate);
-  }, [venueId, initialDate]);
-
   const [availability, setAvailability] = useState({
     date: initialDate, snapshot: initialAvailability, error: "", pending: false,
   });
@@ -145,63 +138,36 @@ export function useBookingSelection({ venue, courts, initialAvailability, todayD
   const availabilityError = matchesDate ? availability.error : "";
   const isFetchingAvailability = !matchesDate || availability.pending;
 
-  const [courtSelections, setCourtSelections] = useState(() => {
-    if (!initialDraft || initialDraft.date !== selectedDate || !Array.isArray(initialDraft.courtSelections)) {
-      return new Map();
-    }
-    if (initialDraft.courtSelections.some((item) => !item?.courtId || !initialAvailability.courts.some((court) => court.courtId === item.courtId))) {
-      return new Map();
-    }
-    const newMap = new Map();
-    for (const item of initialDraft.courtSelections) {
-      if (!item?.courtId || !item.startTime || !item.endTime) continue;
-      const courtAvail = initialAvailability.courts.find((c) => c.courtId === item.courtId);
-      if (!courtAvail) continue;
+  const [courtSelections, setCourtSelections] = useState(() => new Map());
+  const [selectionNotice, setSelectionNotice] = useState(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [appliedCouponCode, setAppliedCouponCode] = useState("");
+  const [draftRestored, setDraftRestored] = useState(false);
+  const browserReady = useSyncExternalStore(subscribeToHydration, browserIsReady, serverIsReady);
 
-      const range = getSlotRange(courtAvail.slots, item.startTime, item.endTime);
-      const allAvailable = range.length > 0 && range.every((s) => s.status === "available");
-
-      if (allAvailable) {
-        newMap.set(item.courtId, { startTime: item.startTime, endTime: item.endTime });
+  if (browserReady && !draftRestored) {
+    setDraftRestored(true);
+    const draft = readPersistedDraft(venueId, initialDate);
+    if (draft?.date === selectedDate) {
+      const restored = new Map();
+      const selections = Array.isArray(draft.courtSelections) ? draft.courtSelections : [];
+      for (const item of selections) {
+        if (!item?.courtId || !item.startTime || !item.endTime) continue;
+        const court = initialAvailability.courts.find(({ courtId }) => courtId === item.courtId);
+        if (!court) continue;
+        const range = getSlotRange(court.slots, item.startTime, item.endTime);
+        if (range.length && range.every(slot => slot.status === "available")) {
+          restored.set(item.courtId, { startTime: item.startTime, endTime: item.endTime });
+        }
+      }
+      if (restored.size === selections.length) setCourtSelections(restored);
+      else setSelectionNotice("Some previously selected slots are no longer available.");
+      if (typeof draft.appliedCouponCode === "string") {
+        setCouponCode(draft.appliedCouponCode);
+        setAppliedCouponCode(draft.appliedCouponCode);
       }
     }
-    return newMap;
-  });
-
-  const [selectionNotice, setSelectionNotice] = useState(() => {
-    if (!initialDraft || initialDraft.date !== selectedDate || !Array.isArray(initialDraft.courtSelections)) {
-      return null;
-    }
-    let hasInvalidSlot = false;
-    for (const item of initialDraft.courtSelections) {
-      if (!item?.courtId || !item.startTime || !item.endTime) {
-        hasInvalidSlot = true;
-        continue;
-      }
-      const courtAvail = initialAvailability.courts.find((c) => c.courtId === item.courtId);
-      if (!courtAvail) {
-        hasInvalidSlot = true;
-        continue;
-      }
-      const range = getSlotRange(courtAvail.slots, item.startTime, item.endTime);
-      const allAvailable = range.length > 0 && range.every((s) => s.status === "available");
-      if (!allAvailable) {
-        hasInvalidSlot = true;
-      }
-    }
-    return hasInvalidSlot ? "Some previously selected slots are no longer available." : null;
-  });
-
-  const [couponCode, setCouponCode] = useState(() => {
-    return initialDraft?.appliedCouponCode && typeof initialDraft.appliedCouponCode === "string"
-      ? initialDraft.appliedCouponCode
-      : "";
-  });
-  const [appliedCouponCode, setAppliedCouponCode] = useState(() => {
-    return initialDraft?.appliedCouponCode && typeof initialDraft.appliedCouponCode === "string"
-      ? initialDraft.appliedCouponCode
-      : "";
-  });
+  }
 
   const [couponNotice, setCouponNotice] = useState("");
   const [quoteRevision, setQuoteRevision] = useState(0);
@@ -272,26 +238,23 @@ export function useBookingSelection({ venue, courts, initialAvailability, todayD
   const selectedCourtsData = useMemo(() => {
     const result = [];
 
-    for (const court of courts) {
-      const selection = courtSelections.get(court.id);
+    for (const { courtId, courtName, slots } of availabilityData) {
+      const selection = courtSelections.get(courtId);
       if (!selection) continue;
 
-      const courtAvailability = availabilityData.find((item) => item.courtId === court.id);
-      if (!courtAvailability) continue;
-
-      const slotsRange = getSlotRange(courtAvailability.slots, selection.startTime, selection.endTime);
+      const slotsRange = getSlotRange(slots, selection.startTime, selection.endTime);
       if (!slotsRange.length || slotsRange.some((slot) => slot.status !== "available")) continue;
 
       result.push({
-        courtId: court.id,
-        courtName: court.name,
+        courtId,
+        courtName,
         slots: slotsRange,
       });
     }
 
     // A refreshed grid must never silently turn a multi-court selection into a partial booking.
     return result.length === courtSelections.size ? result : [];
-  }, [availabilityData, courtSelections, courts]);
+  }, [availabilityData, courtSelections]);
 
   const selectionPayload = useMemo(
     () => buildBookingSelectionPayload({
@@ -320,14 +283,14 @@ export function useBookingSelection({ venue, courts, initialAvailability, todayD
   const draftCoupon = couponRejected ? "" : appliedCouponCode;
 
   useEffect(() => {
-    if (!venueId) return;
+    if (!draftRestored || !venueId) return;
     const serialized = Array.from(courtSelections, ([courtId, range]) => ({ courtId, ...range }));
     if (serialized.length || draftCoupon) {
       persistDraft(venueId, { date: selectedDate, courtSelections: serialized, appliedCouponCode: draftCoupon });
     } else {
       clearPersistedDraft(venueId);
     }
-  }, [venueId, selectedDate, courtSelections, draftCoupon]);
+  }, [draftRestored, venueId, selectedDate, courtSelections, draftCoupon]);
 
   useEffect(() => {
     if (!hasSelection || !selectionPayload.ok) {

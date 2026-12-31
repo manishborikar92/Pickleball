@@ -56,17 +56,16 @@ export function SlotGrid({
     <div aria-busy={isFetching} className={`mt-5 space-y-8 border-t border-line pt-5 sm:mt-6 sm:pt-6 transition-opacity duration-200 ${isFetching ? "opacity-60 pointer-events-none" : "opacity-100"}`}>
       {availability.map((courtAvailability) => {
         const court = courts.find((c) => c.id === courtAvailability.courtId);
-        if (!court) return null;
         return (
           <CourtSlots
-            key={court.id}
-            court={court}
+            key={courtAvailability.courtId}
+            surfaceType={court?.surfaceType}
             availability={courtAvailability}
             isFetching={isFetching}
-            selection={courtSelections.get(court.id) || null}
+            selection={courtSelections.get(courtAvailability.courtId) || null}
             sharedSlotTimes={availability.length > 1 ? sharedSlotTimes : undefined}
-            notice={selectionNotice?.courtId === court.id ? selectionNotice.message : ""}
-            onSlotSelect={(slot) => onSlotSelect(court.id, slot)}
+            notice={selectionNotice?.courtId === courtAvailability.courtId ? selectionNotice.message : ""}
+            onSlotSelect={(slot) => onSlotSelect(courtAvailability.courtId, slot)}
           />
         );
       })}
@@ -97,8 +96,8 @@ function ScheduleNotice({ schedule, slotDurationMins }) {
   );
 }
 
-function CourtSlots({ court, availability, isFetching, selection, sharedSlotTimes, notice, onSlotSelect }) {
-  const { slots, schedule, slotDurationMins } = availability;
+function CourtSlots({ surfaceType, availability, isFetching, selection, sharedSlotTimes, notice, onSlotSelect }) {
+  const { courtId, courtName, environment, slots, schedule, slotDurationMins } = availability;
   // Compute which slots are in the selected range
   const selectedStartIdx = selection
     ? slots.findIndex((s) => s.startTime === selection.startTime)
@@ -113,14 +112,14 @@ function CourtSlots({ court, availability, isFetching, selection, sharedSlotTime
   }
 
   return (
-    <section aria-labelledby={`court-${court.id}-label`}>
+    <section aria-labelledby={`court-${courtId}-label`}>
       <h4
-        id={`court-${court.id}-label`}
+        id={`court-${courtId}-label`}
         className="text-base font-black [overflow-wrap:anywhere] sm:text-lg"
       >
-        {court.name}
+        {courtName}
         <span className="ml-2 text-xs font-medium text-muted">
-        {[court.environment, court.surfaceType].filter(Boolean).join(" · ")}
+        {[environment, surfaceType].filter(Boolean).join(" · ")}
         </span>
       </h4>
 

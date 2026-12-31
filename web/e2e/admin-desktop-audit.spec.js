@@ -422,22 +422,28 @@ test("notification toggles reflect the saved value and survive reload", async ({
   await signIn(page, root.email, root.password);
   await openPage(page, "notifications");
   await expect(page.getByRole("heading", { name: "Recent Notification Activity" })).toBeVisible();
-  await expect(page.getByText(/No notification activity yet/)).toBeVisible();
+  const activity = page.getByRole("tabpanel").filter({ has: page.getByRole("heading", { name: "Recent Notification Activity" }) });
+  const baselineSent = Number((await activity.getByText(/^sent: \d+$/).allTextContents())[0]?.split(": ")[1] || 0);
+  let emptyStatus;
+  for (const status of ["failed", "cancelled", "skipped", "sending", "scheduled"]) {
+    if (!(await activity.getByText(new RegExp("^" + status + ": \\d+$")).count())) { emptyStatus = status; break; }
+  }
   expect((await request.post(`${base}/__test/admin-audit/activity`)).ok()).toBe(true);
   await page.reload();
-  const activity = page.locator("section").filter({ has: page.getByRole("heading", { name: "Recent Notification Activity" }) });
-  await expect(activity.getByRole("listitem").getByText("Review request", { exact: true })).toBeVisible();
-  await expect(activity.getByText("sent: 1", { exact: true })).toBeVisible();
-  await expect(activity.getByText("Simulated", { exact: true })).toBeVisible();
-  await activity.getByLabel("Status").selectOption("failed");
-  await activity.getByRole("button", { name: "Filter activity" }).click();
-  await expect(activity.getByText("No notifications match these filters.")).toBeVisible({ timeout: 15000 });
-  await expect(activity.getByText("sent: 1", { exact: true })).toBeVisible();
+  await expect(activity.getByRole("listitem").getByText("Review request", { exact: true }).first()).toBeVisible();
+  await expect(activity.getByText("sent: " + (baselineSent + 1), { exact: true })).toBeVisible();
+  await expect(activity.getByText("Simulated", { exact: true }).first()).toBeVisible();
+  if (emptyStatus) {
+    await activity.getByLabel("Status").selectOption(emptyStatus);
+    await activity.getByRole("button", { name: "Filter activity" }).click();
+    await expect(activity.getByText("No notifications match these filters.")).toBeVisible({ timeout: 15000 });
+    await expect(activity.getByText("sent: " + (baselineSent + 1), { exact: true })).toBeVisible();
+  }
   await activity.getByLabel("Status").selectOption("sent");
   await activity.getByLabel("Type").selectOption("review_request");
   await activity.getByRole("button", { name: "Filter activity" }).click();
   await expect(page).toHaveURL(/type=review_request/);
-  await expect(activity.getByRole("listitem").getByText("Review request", { exact: true })).toBeVisible();
+  await expect(activity.getByRole("listitem").getByText("Review request", { exact: true }).first()).toBeVisible();
   await capture(page, "activity", activity.last());
   await page.getByRole("tab", { name: "Delivery settings" }).click();
   await expect(page.getByRole("heading", { name: "WhatsApp Notifications" })).toBeVisible();

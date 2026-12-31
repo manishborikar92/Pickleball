@@ -22,7 +22,7 @@ import { getAvailabilitySnapshot } from "@/lib/dal/availability";
 import { getBooking } from "@/lib/dal/bookings";
 import { getWallet } from "@/lib/dal/wallet";
 import { verifySession } from "@/lib/dal/session";
-import { runCheckout, confirmHeldBooking } from "@/lib/services/checkout";
+import { checkoutErrorCode, runCheckout, confirmHeldBooking } from "@/lib/services/checkout";
 import {
   normalizePricePreviewResponse,
   normalizeHoldResponse,
@@ -59,7 +59,7 @@ export async function getAvailabilityAction(venueId, date) {
  * Client-callable booking status read for the payment poll. Delegates to the
  * ownership-checked DAL read; returns only what the poll needs.
  *
- * @returns {Promise<{ ok: true, data: { status: string, payments: object[] } } | { ok: false, error: object }>}
+ * @returns {Promise<{ ok: true, data: { status: string, expiresAt: string|null, payments: object[] } } | { ok: false, error: object }>}
  */
 export async function getBookingStatusAction(bookingId) {
   try {
@@ -67,7 +67,7 @@ export async function getBookingStatusAction(bookingId) {
     if (!booking) {
       return fail(null, { code: "not_found", status: 404, message: "Booking not found." });
     }
-    return ok({ status: booking.status, payments: booking.payments || [] });
+    return ok({ status: booking.status, expiresAt: booking.expiresAt, payments: booking.payments || [] });
   } catch (error) {
     return fail(error);
   }
@@ -239,7 +239,7 @@ export async function confirmHeldBookingAction(bookingId, { useWalletCredits = t
       { bookingId, useWalletCredits },
     );
   } catch (error) {
-    if (error?.code === "gone") {
+    if (checkoutErrorCode(error) === "hold_expired") {
       return { kind: "error", code: "hold_expired", message: "Your booking hold expired before payment. Please reselect your slots." };
     }
     return { kind: "error", code: error?.code || "api_error", message: error?.message || "Could not complete booking." };
@@ -299,6 +299,6 @@ export async function retryPaymentAction(bookingId, { useWalletCredits = true } 
     });
     return normalizePaymentInitiationResponse(payload.data);
   } catch (error) {
-    return { kind: "error", code: error?.code || "api_error", message: error?.message || "Could not restart the payment." };
+    return { kind: "error", bookingId, code: checkoutErrorCode(error), message: error?.message || "Could not restart the payment." };
   }
 }

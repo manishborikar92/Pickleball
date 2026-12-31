@@ -26,7 +26,7 @@ This document tracks the actual implementation status of all features defined in
 
 Gap 10.1 is complete. The root confirmation host serves admin court, schedule, pricing, account, customer management, reward and delivery settings actions and customer profile saves. The admin browser suite passed before the customer rollout. The final verification passed 135 web unit tests, 276 backend unit and route tests, 62 PostgreSQL tests, 16 application browser tests and 10 public browser tests. Chromium exposed one polite, atomic confirmation per representative save. The owner waived the spoken screen-reader check.
 
-The [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks 30 outstanding items across deferred features, planned follow-up and operational checks. Gaps 3.5, 4.4, 6.4, 9.2 and 10.1 are complete. Item 19 retains the checkout presentation work in Gap 6.3. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
+The [feature audit](../audits/01-DOCUMENTED-FEATURE-IMPLEMENTATION-AUDIT.md) tracks 29 outstanding items across deferred features, planned follow-up and operational checks. Gaps 3.4, 3.5, 4.4, 5.4 and 10.1 are complete. Item 19 retains the checkout presentation work in Gap 6.3. The review backend and customer feedback flow remain available. Dynamic landing-page reviews and the admin moderation UI are deferred.
 
 We classify codebase features using the following lifecycle states:
 - **Built**: Fully implemented, unit/integration tested, and verified against design specifications.
